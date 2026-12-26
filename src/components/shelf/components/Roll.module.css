@@ -1,0 +1,10 @@
+.roll {
+  display: inline-block;
+  height: 18px;
+  overflow: hidden;
+  vertical-align: top;
+}
+.roll i {
+  display: block;
+  font-style: normal;
+}

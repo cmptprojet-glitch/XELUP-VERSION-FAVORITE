@@ -1,0 +1,410 @@
+<!--⁠​‌​​​​​‌‌​​‌‌​‌‌‌​​​‌‌​​​​‌​‌​​‌​‌​​‌‌‌‌‌‌​‌‌‌‌​⁠ uberdesigner prompt format v1 · offline-sync-checklist · v1.0.0 -->
+
+# Offline Sync — build prompt
+
+Build the project below exactly, in a new folder named after the project. It is a small Vite app in plain JavaScript (no framework) with one animated component and a loop of 8 seconds.
+Part 1 explains what it is and how it behaves. Part 2 is every text file in full: copy those blocks verbatim, one file per block, at the path in the heading (each file ends with one newline).
+
+---
+
+# Part 1 — what to build
+
+## 1. Goal
+
+**Glass checklist on blue silk: checks made offline queue in a status capsule and fly back to their rows when online.**
+
+A glass checklist, "Evening round · Pier 4 warehouse", with four tasks and an **Offline** capsule above it. The cursor checks the tasks; each check drops a small dot into the capsule's queue and the row says Waiting. The connection returns ("Back online", "All synced"): the dots fly back to their rows, each row says Synced and the button becomes **Start next round** (it reads "Waiting for connection" while offline), and the cursor presses it to reset the list.
+
+What a person can do:
+- **Watch the loop**: it plays by itself, 8 seconds, seamless, with a drawn cursor.
+- `seek(seconds)` in the browser console shows any moment (after `window.ready` is true); the component's `draw(t)` in `src/main.js` sets every element from the time `t`, so the same values can be driven by a click, a drag or real data.
+
+With `?rec` (or `?render`), the clock stops and, once `window.ready` is true, `window.__render(t)` draws the frame at `t` seconds; the same `t` always gives the same frame.
+
+## 2. Stack and setup
+
+- Vite 8, plain JavaScript (one ES module), one CSS file. No framework, no animation library, no other dependency.
+- **A frame is a function of time.** A small engine at the top of `src/main.js` (easing curves, `sg()` / `ud()` time windows, a cursor path, `tr()` / `op()` style writers) and one component object with `html`, `init()` and `draw(t)`. A requestAnimationFrame loop feeds it the real clock.
+- The scene is a 1080 × 1080 stage (`#stage`) scaled to fit the window.
+
+```
+mkdir offline-sync-checklist && cd offline-sync-checklist
+# write every file from Part 2 at its path
+mkdir -p public/assets
+curl -fsSL -o public/assets/Geist.woff2 https://assets.uberdesigner.ai/offline-sync-checklist/Geist.woff2
+curl -fsSL -o public/assets/background.jpg https://assets.uberdesigner.ai/offline-sync-checklist/background.jpg
+npm install
+npm run dev          # the loop
+npm run build        # production build
+```
+
+## 3. Design tokens
+
+Colour: ground #03070C with deep blue silk, glass, text #F1F7FC, synced #E2F3FF.
+
+Type: Geist 500, 28 px rows. One family, no more than three sizes on a screen. All sizes and gaps are even numbers.
+
+The full style system (surfaces, icons, motion rules) is in `STYLE.md` in Part 2.
+
+## 4. Assets
+
+| File | What | Licence |
+|---|---|---|
+| `public/assets/Geist.woff2` | Geist, variable weight 100–900 | SIL OFL 1.1, text in `public/assets/OFL-Geist.txt` |
+| `public/assets/background.jpg` | the soft background photo behind the glass | made for this concept |
+
+The font and images are binary: fetch them with the curl lines in section 2 (from `https://assets.uberdesigner.ai/offline-sync-checklist/`). The licence text is in Part 2. It has no sound.
+
+## 5. Layout
+
+- The stage is 1080 × 1080, positioned with a transform: scale `min(width, height) / 1080`, centred in the window.
+- Phones and portrait tablets (width < 0.8 × height): the view zooms in on the main element, the box `FOCUS` in `src/main.js`, with 20 stage px of margin on each side (before scaling); it never zooms out below the square fit. The background photo layer (`.bgd`) is sized through the CSS variables `--bl`, `--bt`, `--bw`, `--bh` so it covers the whole window, not only the square.
+
+## 6. Interaction and motion
+
+- Curves come from the engine: quartic out `out`, quartic in-out `io`, cubic in-out `io3`, quintic smootherstep `mj`. Every timing and delay is a number in the component's `draw(t)`; those numbers are the spec. `STYLE.md` gives the general rules of the style, which the timings follow loosely.
+- The loop is 8 s and seamless: every value at `t = 8` equals its value at `t = 0`.
+
+What to keep exactly: every value in `src/main.js` and `src/style.css`, the 8-second timeline, the stage size and the fit rules above.
+
+
+## Acceptance
+
+`npm run build` passes. No requests to other hosts; nothing in the console; no horizontal scroll. The same `t` gives the same frame.
+
+---
+
+# Part 2 — files
+
+Copy each block verbatim to the path in its heading. The binary files (Geist.woff2, background.jpg) are not in Part 2; they are fetched with curl in section 2.
+
+## `index.html`
+
+````html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline Sync</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<div id="stage"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
+````
+
+## `package.json`
+
+````json
+{
+  "name": "offline-sync-checklist",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}
+````
+
+## `vite.config.js`
+
+````js
+import { defineConfig } from 'vite';
+
+// relative base: the build works from any folder or sub-path
+export default defineConfig({ base: './' });
+````
+
+## `.gitignore`
+
+````text
+node_modules
+dist
+````
+
+## `README.md`
+
+````markdown
+# Offline Sync — checklist that syncs when back online
+
+A glass checklist for a night round in a warehouse. While offline each check drops into a small queue in the status capsule at the top; when the connection returns the dots fly back to their rows, each row says Synced and the button turns into "Start next round". Fits field service, checklists and offline-first apps.
+
+## Run
+
+```
+npm install
+npm run dev      # open the printed local address
+npm run build    # production build in dist/
+```
+
+## How it works
+
+A self-playing 8-second loop on a 1080 × 1080 stage. `draw(t)` in `src/main.js` sets every element from the time `t`, so the same values can be driven by a click, a drag or your own data. `seek(seconds)` in the console shows any frame; `?render` or `?rec` stops the clock and `window.__render(t)` draws frame `t`.
+
+## Screens
+
+- Desktops and tablets: the stage is scaled to fit the window and centred. The background photo covers the whole window.
+- Phones and portrait tablets: the view zooms in on the main element so it fills the width.
+
+## Files
+
+- `index.html`: the page.
+- `src/main.js`: the timeline engine and the component.
+- `src/style.css`: layout, look and fonts.
+- `public/assets/`: fonts, licence texts and images.
+- `STYLE.md`: the style system: give it to an AI to make new screens in the same style.
+````
+
+## `STYLE.md`
+
+````markdown
+# Offline Sync: style system
+
+## Colour
+ground #03070C with deep blue silk, glass, text #F1F7FC, synced #E2F3FF.
+
+## Type
+Geist 500, 28 px rows. One family, no more than three sizes on a screen. All sizes and gaps are even numbers.
+
+## Surfaces
+Large radii: outer panels 40 to 60 px, inner items 14 to 48 px, round controls. No drop shadows. Glass is a 40 px background blur over a dark image, a 2 px inner line at 7% white and a slightly brighter top edge.
+
+## Icons
+One line set, one stroke weight, 22 to 36 px. No emoji.
+
+## Motion
+- State change 500 to 1000 ms with ease-in-out, entrances with ease-out, no bounce.
+- Elements travel to their new place instead of fading out and in.
+- Stagger 30 to 90 ms, in reading order or outward from the click.
+- Labels change with a short vertical roll.
+
+## Rule of this piece
+Waiting is quiet glass, done is solid light. The scene gets brighter when the network is back.
+````
+
+## `public/assets/OFL-Geist.txt`
+
+````text
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+````
+
+## `src/main.js`
+
+````js
+/* engine: easing, cursor, timeline */
+const cl=(x,a=0,b=1)=>x<a?a:x>b?b:x,lp=(a,b,k)=>a+(b-a)*k;
+const E={out:x=>1-Math.pow(1-x,4),io:x=>x<.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2,io3:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,mj:x=>x*x*x*(10-15*x+6*x*x),lin:x=>x};
+const sg=(t,a,d,e=E.out)=>e(cl((t-a)/d));
+const ud=(t,a,da,b,db,e=E.out,e2=e)=>sg(t,a,da,e)*(1-sg(t,b,db,e2));
+const sp=(t,a,d=.6,b=.5)=>{const x=(t-a)/d;return x<=0?0:1-Math.exp(-6*x)*(Math.cos(6*b*x)+1/b*.6*b*Math.sin(6*b*x))};
+const pr=(t,a)=>cl(sg(t,a-.09,.09,E.io3)-sg(t,a+.04,.2));
+const hash=n=>{const s=Math.sin(n*127.1+311.7)*43758.5453;return s-Math.floor(s)};
+const tr=(e,x=0,y=0,s=1,o)=>{e.style.transform=`translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`+(s!==1?` scale(${s.toFixed(4)})`:'');if(o!==undefined)op(e,o)};
+const op=(e,o)=>{e.style.opacity=o.toFixed(3);e.style.visibility=o<.004?'hidden':'visible'};
+const tx=(e,s)=>{if(e._s!==s){e._s=s;e.textContent=s}};
+const cssv=(e,k,v)=>e.style.setProperty(k,v);
+const mix=(a,b,k)=>`rgb(${a.map((v,i)=>Math.round(lp(v,b[i],cl(k)))).join(',')})`;
+const drift=(e,t,d=8)=>{const w=t/d*6.28318;e.style.transform=`translate(${(Math.sin(w)*22).toFixed(2)}px,${(Math.cos(w)*16-16).toFixed(2)}px)`};
+/* mask roll between stacked labels: k = 0..n-1 */
+const sw=(el,k)=>{[...el.children].forEach((c,i)=>{const d=i-k;c.style.transform=`translateY(${(cl(d,-1,1)*110).toFixed(1)}%)`;c.style.opacity=Math.abs(d)<1?1:0})};
+const fmt=n=>Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,',');
+const CUR='<svg width="44" height="44" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z" fill="FILL" stroke="STROKE" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+/* pts: [t,x,y] — cursor rests on a point until the next leg starts: [tArrive,x,y,travel] */
+const path=(t,pts)=>{let x=pts[0][1],y=pts[0][2];const v=q=>typeof q==='function'?q(t):q;x=v(x);y=v(y);
+ for(let i=1;i<pts.length;i++){const[a,px,py,d=.7]=pts[i];const k=E.mj(cl((t-(a-d))/d));if(k<=0)break;const X=v(px),Y=v(py),dx=X-x,dy=Y-y,b=Math.sin(Math.PI*k)*.06;x=lp(x,X,k)-dy*b;y=lp(y,Y,k)+dx*b}return[x,y]};
+const LIST=[];const C=o=>LIST.push(o);
+let cur=null;
+function mount(c){const st=document.getElementById('stage');st.className=c.id;st.innerHTML=c.html+`<div id="cur">${c.touch?'<i class="touch"></i>':CUR.replace('FILL',c.cur?c.cur[0]:'#0B0B0C').replace('STROKE',c.cur?c.cur[1]:'#fff')}</div>`;
+ document.documentElement.style.background=c.bg;const $=q=>st.querySelector(q),$$=q=>[...st.querySelectorAll(q)];
+ const cu=$('#cur');c.api={$,$$,cursor(x,y,clicks=[],t=0,o=1){let p=0;clicks.forEach(k=>p=Math.max(p,pr(t,k)));cu.style.transform=`translate(${(x-7).toFixed(2)}px,${(y-7).toFixed(2)}px) scale(${1-p*.14})`;op(cu,o);return p}};
+ c.init&&c.init(c.api);cur=c;t0=performance.now();c.draw(0,c.api)}
+const cvs=(el,w,h)=>{const d=Math.max(2,Math.min(3,devicePixelRatio||1));el.width=w*d;el.height=h*d;el.style.width=w+'px';el.style.height=h+'px';const g=el.getContext('2d');g.scale(d,d);return g};
+let t0=0,manual=/[?&]render/.test(location.search);
+const FOCUS=[108, 110, 864, 858];
+const fit=()=>{const n=document.getElementById('nav'),h=innerHeight-(n?n.offsetHeight:0),st=document.getElementById('stage');let s=Math.min(innerWidth/1080,h/1080),cx=540,cy=540;
+ /* phones and portrait tablets: zoom in on the main element instead of shrinking the whole square */
+ if(innerWidth<h*.8){const[fx,fy,fw,fh]=FOCUS,z=Math.min(innerWidth/(fw+40),h/(fh+120));if(z>s){s=z;cx=fx+fw/2;cy=fy+fh/2}}
+ const ox=innerWidth/2-cx*s,oy=h/2-cy*s;st.style.transform=`translate(${ox.toFixed(2)}px,${oy.toFixed(2)}px) scale(${s})`;
+ /* a background photo layer (.bgd), where the piece has one, covers the whole window, not only the square */
+ st.style.setProperty('--bl',(-ox/s-40).toFixed(1)+'px');st.style.setProperty('--bt',(-oy/s-40).toFixed(1)+'px');st.style.setProperty('--bw',(innerWidth/s+80).toFixed(1)+'px');st.style.setProperty('--bh',(h/s+80).toFixed(1)+'px')};
+window.seek=t=>{manual=true;cur.draw(((t%cur.dur)+cur.dur)%cur.dur,cur.api)};
+window.show=i=>{mount(LIST[i]);document.querySelectorAll('#nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j))};
+addEventListener('resize',fit);
+const boot=()=>document.fonts.ready.then(async()=>{await Promise.all([...document.fonts].map(f=>f.load().catch(()=>0)));fit();
+ const n=document.getElementById('nav');if(n){LIST.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.name;b.onclick=()=>show(i);n.append(b)});
+ addEventListener('keydown',e=>{const i=LIST.indexOf(cur);if(e.key==='ArrowRight')show((i+1)%LIST.length);if(e.key==='ArrowLeft')show((i+LIST.length-1)%LIST.length)});fit()}
+ show(0);window.ready=true;const loop=n=>{if(!manual)cur.draw(((n-t0)/1000)%cur.dur,cur.api);requestAnimationFrame(loop)};requestAnimationFrame(loop)});
+
+/* component */
+{const R=[['Lock the north entrance','Ground floor'],['Check the boiler pressure','Basement'],['Water the lobby plants','Ground floor'],['Set the alarm panel','Floor 2']];
+C({id:'c08',file:'08-offline-sync',name:'Offline sync',dur:8,bg:'#03070C',cur:['#fff','#0B0B0C'],
+html:`<div class="bgd"></div><div class="dk"></div><div class="pl gl"><div class="ic"><span><svg class="ico" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /> </svg></span><span><svg class="ico" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h.01" /> <path d="M2 8.82a15 15 0 0 1 20 0" /> <path d="M5 12.859a10 10 0 0 1 14 0" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> </svg></span></div><div class="lb"><span class="sw"><span>Offline</span><span>Back online</span><span>All synced</span><span>Offline</span></span></div></div><div class="pan gl"><div class="ti">Evening round</div><div class="su">Pier 4 warehouse</div>
+${R.map((r,i)=>`<div class="row" style="top:${118+i*116}px"><div class="bx"></div><div class="n">${r[0]}</div><div class="d">${r[1]}</div><div class="sv"><span class="sw" style="justify-items:end"><span></span><span>Waiting</span><span>Synced</span><span></span></span></div></div>`).join('')}
+<div class="bt"><span class="sw" style="justify-items:center"><span>4 tasks left</span><span>Start next round</span></span></div></div>${R.map(()=>`<div class="abs tk"><svg class="ico" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 6 9 17l-5-5" /> </svg></div>`).join('')}${R.map(()=>`<div class="abs tk g"><svg class="ico" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 6 9 17l-5-5" /> </svg></div>`).join('')}`,
+init(a){this.lw=[...a.$$('.pl .sw > span')].map(e=>{const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width/(document.getElementById('stage').getBoundingClientRect().width/1080)});this.k=a.$$('.tk:not(.g)');this.g=a.$$('.tk.g');this.rw=a.$$('.row');this.sv=a.$$('.sv .sw')},
+draw(t,a){const{$}=a;drift($('.bgd'),t);const C1=[.85,1.45,2.05,2.65],on=3.55,back=i=>3.8+i*.13,nx=6.15;
+ const l1=sg(t,on,.4,E.io3),l2=sg(t,4.75,.4,E.io3),l0=sg(t,6.7,.45,E.io3);
+ sw($('.pl .sw'),l1+l2+l0);const q=C1.map((c,i)=>sg(t,c+.12,.6,E.io3)*(1-sg(t,back(i),.62,E.io3)));const n=q.reduce((x,y)=>x+y,0);
+ const lw=lp(lp(lp(this.lw[0],this.lw[1],l1),this.lw[2],l2),this.lw[0],l0),qw=n?14+n*48:0,W=76+lw+36+qw,PLX=540-W/2;
+ const pl=$('.pl');pl.style.width=W.toFixed(1)+'px';pl.style.transform=`translateX(${PLX.toFixed(2)}px)`;op($('.dk'),.3-.3*sg(t,on,1.2,E.io3)*(1-sg(t,6.6,1.2,E.io3)));const fl=ud(t,on,.2,on+.2,1);const gr=l1*(1-l0);pl.style.background=`rgba(${Math.round(12+40*gr+60*fl)},${Math.round(13+90*gr+60*fl)},${Math.round(15+130*gr+60*fl)},${(.46-.06*gr).toFixed(2)})`;
+ const ic=a.$$('.ic span');ic[0].style.opacity=1-gr;ic[1].style.opacity=gr;
+ const PX=540+W/2-28;
+ let tot=0;this.rw.forEach((r,i)=>{const bx=156,by=224+118+i*116+30,ch=sg(t,C1[i],.22),cl0=sg(t,nx+.12+i*.07,.3),syn=sg(t,back(i)+.5,.25);
+  const base=this.k[i];tr(base,bx,by,1,1);const k=ch*(1-cl0);base.style.transform+=` scale(${(.8+.2*k+pr(t,C1[i])*-.06).toFixed(3)})`;base.style.transformOrigin='26px 26px';op(base,k);
+  base.style.background=`rgba(${Math.round(lp(255,226,syn))},${Math.round(lp(255,243,syn))},255,${lp(.16,1,syn).toFixed(3)})`;base.style.color=mix([255,255,255],[4,20,34],syn);
+  const g=this.g[i],f=sg(t,C1[i]+.12,.6,E.io3),b=sg(t,back(i),.62,E.io3);const before=C1.filter((c,j)=>j<i).reduce((s,c,j)=>s+0,0);
+  const qx=PX-48*(Math.max(0,q.slice(i+1).reduce((x,y)=>x+y,0)))-40,qy=136;
+  const x=lp(bx,qx,f*(1-b)),y=lp(by,qy,f*(1-b)),ar=Math.sin(Math.PI*f)*(f<1?64:0)-Math.sin(Math.PI*b)*(b<1?64:0);
+  const sc=lp(1,.77,f*(1-b));tr(g,x+(f<1?ar*.9:-ar*.9),y,sc,t>C1[i]+.1&&b<1?Math.min(1,f*8):0);const gc=sg(t,on,.4);g.style.background=mix([120,146,170],[226,243,255],gc);g.style.color=mix([255,255,255],[4,20,34],gc);
+  sw(this.sv[i],sg(t,C1[i]+.3,.35,E.io3)+syn+cl0);this.sv[i].style.color=`rgba(255,255,255,${(.56+.4*syn).toFixed(2)})`;
+  r.querySelector('.n').style.opacity=(1-k*.4).toFixed(3);tot+=k});
+ const bt=$('.bt'),rd=sg(t,4.75,.4,E.io3)*(1-sg(t,nx+.1,.35,E.io3));bt.style.background=`rgba(255,255,255,${lp(.07,.96,rd).toFixed(3)})`;bt.style.color=rd>.5?'#04101A':'rgba(255,255,255,.62)';bt.style.transform=`scale(${1-pr(t,nx)*.02})`;
+ sw($('.bt .sw'),rd);const left=4-Math.round(t<nx?tot:tot);tx($('.bt .sw').firstChild,left===4?'4 tasks left':left?left+(left>1?' tasks left':' task left'):t<5.8?'Waiting for connection':'4 tasks left');
+ const bx=186,by=i=>224+118+i*116+60;const[x,y]=path(t,[[0,470,1010],[.78,bx,by(0),.75],[1.38,bx+2,by(1),.42],[1.98,bx,by(2),.42],[2.58,bx+2,by(3),.42],[3.5,420,1010,.8],[6.05,580,902,.95],[7.7,470,1010,1]]);
+ a.cursor(x,y,[...C1,nx],t)}})}
+
+/* recording hook: ?rec waits for window.__render(t) (seconds); the same t always gives the same frame */
+if(/[?&]rec/.test(location.search))manual=true;
+window.__render=t=>window.seek(t);
+
+boot();
+````
+
+## `src/style.css`
+
+````css
+@font-face{font-family:'Geist';font-weight:100 900;src:url(/assets/Geist.woff2) format('woff2')}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1080px;overflow:visible;transform-origin:0 0;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;user-select:none;cursor:default}
+:where(#stage) :where(.abs){position:absolute;left:0;top:0;transform-origin:0 0}
+:where(svg.ico){display:block;width:24px;height:24px;flex:none}
+#stage .sw{display:inline-grid;overflow:hidden;clip-path:inset(0)}
+#stage .sw>*{grid-area:1/1;white-space:nowrap}
+#cur{position:absolute;left:0;top:0;z-index:99;transform-origin:8px 8px;pointer-events:none;width:44px;height:44px}
+#cur svg{display:block}
+.touch{position:absolute;left:-21px;top:-21px;width:56px;height:56px;border-radius:50%;background:rgba(150,156,168,.42);border:2px solid rgba(255,255,255,.6)}
+.bgd{position:absolute;left:var(--bl,-40px);top:var(--bt,-40px);width:var(--bw,1160px);height:var(--bh,1160px);background-size:cover;will-change:transform}
+.gl{background:rgba(12,13,15,.46);backdrop-filter:blur(40px) saturate(150%);-webkit-backdrop-filter:blur(40px) saturate(150%);box-shadow:inset 0 0 0 2px rgba(255,255,255,.07),inset 0 2px 0 rgba(255,255,255,.1)}
+
+.c08{background:#03070C;color:#F1F7FC;font-family:Geist,sans-serif;
+.bgd{background-image:url(/assets/background.jpg)}.dk{position:absolute;inset:0;background:#02050A}
+.pl{position:absolute;left:0;top:112px;height:88px;border-radius:44px;overflow:hidden}
+.pl .ic{position:absolute;left:32px;top:30px;width:28px;height:28px}.pl .ic span{position:absolute;left:0;top:0}.pl svg.ico{width:28px;height:28px}
+.pl .lb{position:absolute;left:76px;top:28px;font-size:24px;line-height:32px;font-weight:500}
+.pan{position:absolute;left:108px;top:224px;width:864px;height:744px;border-radius:60px}
+.ti{position:absolute;left:48px;top:44px;font-size:36px;line-height:44px;font-weight:500}.su{position:absolute;right:48px;top:52px;font-size:22px;line-height:30px;color:rgba(255,255,255,.6)}
+.row{position:absolute;left:0;width:864px;height:112px}
+.bx{position:absolute;left:48px;top:30px;width:52px;height:52px;border-radius:26px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.3)}
+.n{position:absolute;left:128px;top:22px;font-size:28px;line-height:36px;font-weight:500;white-space:nowrap}.d{position:absolute;left:128px;top:62px;font-size:20px;line-height:28px;color:rgba(255,255,255,.56)}
+.sv{position:absolute;right:48px;top:42px;font-size:20px;line-height:28px}
+.tk{width:52px;height:52px;border-radius:26px;display:grid;place-items:center}.tk svg.ico{width:28px;height:28px}
+.bt{position:absolute;left:24px;right:24px;bottom:24px;height:96px;border-radius:48px;display:grid;place-items:center;font-size:24px;line-height:32px;font-weight:500}
+}
+````
+
+---
+
+Then: `npm install`, `npm run dev` (or `npm run build` and `npm run preview`). The loop plays by itself. With `?rec`, `window.__render(t)` gives the same frame for the same `t`.

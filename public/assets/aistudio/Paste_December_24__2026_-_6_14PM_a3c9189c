@@ -1,0 +1,1001 @@
+# Orvi Ring (Ferro) — build prompt
+<!--⁠​‌​​​​​‌‌​​‌‌​‌‌‌​​​‌‌​​​​‌​‌​​‌​‌​​‌‌‌‌‌‌​‌‌‌‌​⁠ uberdesigner prompt format v1 · orvi-ring · v1.0.0 · style ferro -->
+
+## Goal
+You're building one UI piece: **a goal-completion card with a progress ring**, played as a 15-second loop.
+On a 1080 × 1080 stage, in the **Ferro** look (below), a card (600 × 680, centre at y 478) sits behind a
+1600-px perspective, with a band of light (or its flat stand-in) along its bottom edge.
+
+Inside the card:
+- **Header** (40 px in, 36 px down): "Synced 4m ago" on the left, a 40-px pill on the right with "Weekly" and a small
+  chevron. 18/24.
+- **The ring** (360 × 360 at y 136, centred): a faint full circle of radius 150, 60 ticks just outside it (every fifth
+  longer and stronger), a 4-px gradient arc from 12 o'clock clockwise, a 10-px blurred twin of the arc under it, and a head: a 6-px dot over a 12-px halo.
+- **The middle**: "Goal completion" (18/24), a big number (96/104)
+  built as two odometer columns (0–9 twice, 104 px a digit, faded top and bottom by a mask) and a "%", then "Ahead of
+  plan by **+12%**" (14/20, the figure in the accent).
+
+The loop: the card rises in and unblurs; the arc runs to 64 % while the number rolls and the light grows; the light
+flares as it lands and the caption rises in; the pill rolls up to "Monthly"; the arc runs on to 92 %, the lead counts
+up to +28 % and the light flares again; then the card fades out and the loop starts over on the empty stage. The card
+tilts toward the pointer.
+
+**The Ferro look.** A strictly black-and-white card with no hue anywhere. The ground is near-black #09090a with a faint graphite lift (#161618) at the centre. The card is brushed dark metal: a graphite diagonal from #0b0b0c through #121214 and #1d1d21 to #2c2c30, fine vertical brush lines, a pale sheen from the right, and a 1-px white rim that is brightest at the bottom and again at the top. A pure white light rises from its bottom edge and spills onto the ground. The ring is a grey-to-white arc with a white head, over a faint white track and ticks. Type is Inter, with a medium-weight 96 px tabular number. The Weekly / Monthly pill is a raised dark key, and white is the only accent, used for the +% figure.
+
+Everything is a **pure function of a moment**: React renders the card once; `paintRing(nodes, t, tilt)` sets every
+transform, opacity, blur, SVG path and attribute and the caption's text. The loop is `window.__render(t)`.
+
+This is the **Ferro theme** of Orvi Ring: its layout, words, motion, tilt and timing are the Original's, frame
+for frame (the same `window.__render(t)` moments); only the look changes: the ground, the card, the light, the
+ring's colours, the pill and the type. It keeps the contract: the live loop, `?rec`, `window.__render(t)`,
+`window.__ready`, `window.__LOOP`, a pause on click or Space and a reduced-motion still. Keep the look, the words
+and the timing as given; the user makes it theirs afterwards.
+
+## Stack and setup
+- Vite + React 19 + TypeScript (strict). Plain CSS: a tokens file, a global file and one stylesheet with the
+  original class names. No CSS framework, no animation library, no icon package: one `requestAnimationFrame` loop.
+  Written against create-vite 9.3 (Vite 8.4, React 19.3.1, TypeScript 7.0.2); later patch and minor versions are fine.
+- Create the project (create-vite 9 is interactive unless you pass `--no-interactive`) and fetch the fonts:
+  ```bash
+  npm create vite@latest orvi-ring -- --template react-ts --no-interactive
+  cd orvi-ring
+  npm install
+  rm -rf src/App.tsx src/App.css src/index.css src/assets public
+  mkdir -p public/fonts src/components src/lib src/styles
+  curl -fsSL -o public/fonts/Inter-400.woff2 https://assets.uberdesigner.ai/orvi-ring-ferro/Inter-400.woff2
+  curl -fsSL -o public/fonts/Inter-500.woff2 https://assets.uberdesigner.ai/orvi-ring-ferro/Inter-500.woff2
+  curl -fsSL -o public/fonts/OFL-Inter.txt https://assets.uberdesigner.ai/orvi-ring-ferro/OFL-Inter.txt
+
+  ```
+  The fonts are open fonts (SIL Open Font License, `OFL-Inter.txt`).
+- Keep the scaffold's `tsconfig.node.json` and `lint` script as they are. Components are **named** exports.
+  `npm run dev` shows it, and `npm run build` and `npm run lint` (the scaffold's oxlint) must pass. Make sure
+  `"strict": true` is in the `compilerOptions` of the scaffold's `tsconfig.app.json` (add it if it isn't written
+  there); leave `tsconfig.json`, `tsconfig.node.json`, `vite.config.ts`, `package.json`, `.gitignore` and the
+  scaffold's `README.md` as the scaffold made them.
+- **Every file below is given in full: copy each one exactly** to the path in its heading (the backticked text).
+  `index.html` preloads the font from `/fonts/…`, so serve the build from the site root. The frames only match the
+  original if every expression and its order stay as they are (see Motion).
+- Folder layout:
+  ```
+  index.html                    title, description, theme colour, empty favicon, font preload
+  public/fonts/                 Inter-400.woff2, Inter-500.woff2, OFL-Inter.txt
+  src/main.tsx                  renders <OrviRing /> in <StrictMode>; imports tokens, global, ring CSS
+  src/content.ts                every word on the card
+  src/styles/tokens.css         every colour of the HTML
+  src/styles/global.css         @font-face, the reset, the fixed body
+  src/styles/ring.css           the stage, the card, the light, the header, the ring and the number, in stage px
+  src/lib/math.ts               clamp, seg, easing, the flare bell
+  src/lib/palette.ts            the ring's SVG colours
+  src/lib/timeline.ts           the stage, every beat, the values, the flares, the ring's geometry
+  src/lib/scene.ts              paintRing: the card at one moment, tilted
+  src/lib/fonts.ts              waits for the faces (at most 3 s)
+  src/lib/engine.ts             fit, the loop, the pointer tilt, pause, ?rec, __render, reduced motion
+  src/components/OrviRing.tsx   the markup: card, pill, ring SVG, odometer
+  ```
+
+### `index.html` (copy this exactly)
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Orvi Ring</title>
+    <meta
+      name="description"
+      content="Orvi Ring: a graphite metal goal-completion card with a white progress ring, a rolling number and a white light rising from its bottom edge, strictly black and white, in a 15-second loop that tilts toward the pointer."
+    />
+    <meta name="theme-color" content="#09090a" />
+    <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/Inter-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/Inter-500.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+### `src/main.tsx` (copy this exactly)
+```tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { OrviRing } from "./components/OrviRing";
+import "./styles/tokens.css";
+import "./styles/global.css";
+import "./styles/ring.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <OrviRing />
+  </StrictMode>,
+);
+```
+
+## Design tokens
+Ground #09090a, stage lights #161618 and #0d0d0f, ink #f2f1ee, muted rgba(242,241,238,.56), faint rgba(242,241,238,.4), accent #ffffff. Card gradient stops #0b0b0c, #121214, #1d1d21, #2c2c30, sheen rgba(255,255,255,.1), brush lines rgba(255,255,255,.06) every 3 px, shadow rgba(0,0,0,.95). Rim whites at .85, .24, .05 and .26. Light and spill are white (#ffffff, #ecece9, spill .14). The pill is a gradient from #202023 to #141416 with a 1-px inset ring and a soft drop shadow. Face: Inter 400 for header, label and caption; Inter 500 for the number (96/104, tracking -3 px, tabular figures), the pill and the +%. palette.ts: arc #6f6f74, #c9c9c6, #ffffff; track rgba(255,255,255,.1); ticks .3 and .12; halo and head #ffffff; chevron #f2f1ee.
+
+### `src/styles/tokens.css` (copy this exactly)
+```css
+/* Every colour and the type of the piece. The ring's SVG strokes and gradient take theirs from src/lib/palette.ts */
+:root {
+  --sans: "Inter", system-ui, sans-serif;
+
+  /* the window and the stage's own light, centre → edges: near-black with one soft white streak of light */
+  --ground: #09090a;
+  --stage-1: #161618;
+  --stage-2: #0d0d0f;
+  --ink: #f2f1ee; /* the big number */
+
+  /* the card: brushed dark metal, a pale sheen from the right over a graphite diagonal */
+  --card-sheen: rgba(255, 255, 255, 0.1);
+  --card-1: #0b0b0c;
+  --card-2: #121214;
+  --card-3: #1d1d21;
+  --card-4: #2c2c30;
+  --card-shadow: rgba(0, 0, 0, 0.95);
+  --card-line: rgba(0, 0, 0, 0.55);
+  --brush: rgba(255, 255, 255, 0.06);
+
+  /* the 1-px rim: white, brightest at the bottom and again at the top */
+  --rim-1: rgba(255, 255, 255, 0.85);
+  --rim-2: rgba(255, 255, 255, 0.24);
+  --rim-3: rgba(255, 255, 255, 0.05);
+  --rim-4: rgba(255, 255, 255, 0.05);
+  --rim-5: rgba(255, 255, 255, 0.26);
+
+  /* the light rising from the card's bottom edge, and its spill on the ground: pure white, no hue */
+  --glow-1: rgba(255, 255, 255, 1);
+  --glow-2: rgba(236, 236, 234, 0.82);
+  --glow-3: rgba(200, 200, 198, 0.3);
+  --glow-4: rgba(255, 255, 255, 0.18);
+  --glow-line: #ffffff;
+  --spill: rgba(255, 255, 255, 0.14);
+
+  /* words */
+  --muted: rgba(242, 241, 238, 0.56); /* header, label */
+  --faint: rgba(242, 241, 238, 0.4); /* caption */
+  --accent: #ffffff; /* the +% in the caption */
+  --accent-glow: rgba(255, 255, 255, 0.28);
+  --num-glow: rgba(255, 255, 255, 0.1);
+
+  /* the period pill: a raised dark key */
+  --pill-1: #202023;
+  --pill-2: #141416;
+  --pill-line: rgba(255, 255, 255, 0.08);
+  --pill-shadow: rgba(0, 0, 0, 0.8);
+}
+```
+
+### `src/styles/global.css` (copy this exactly)
+```css
+/* Inter 400 and 500 (latin), OFL, self-hosted: public/fonts/OFL-Inter.txt */
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  font-display: block;
+  src: url("/fonts/Inter-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 500;
+  font-display: block;
+  src: url("/fonts/Inter-500.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+html {
+  height: 100%;
+  background: var(--ground);
+  overflow: hidden;
+}
+/* The window clips the stage, so a phone never widens its layout to fit it */
+body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ground);
+}
+```
+
+### `src/content.ts` (copy this exactly)
+```ts
+/** Every word on the card */
+export const TEXT = {
+  scene:
+    "A brushed graphite card with a white progress ring: the goal completion runs from 0 to 64 percent on a rolling number, the period switches from Weekly to Monthly, and it runs on to 92 percent, ahead of plan by 28 percent, while a light rises from the card's bottom edge.",
+  synced: "Synced 4m ago",
+  periods: ["Weekly", "Monthly"],
+  label: "Goal completion",
+  ahead: "Ahead of plan by",
+} as const;
+```
+
+## Assets
+- Fonts: the theme's open fonts, SIL Open Font License (texts in `public/fonts/`).
+- No images: the ring, ticks, chevron and light are inline SVG and CSS gradients. Orvi is a made-up product name.
+
+## Layout
+All sizes are stage px; the stage is scaled as a whole (engine.ts), so nothing inside it needs `vw` or media queries.
+The scene finds each moving node by its `data-n` name, so keep those attributes. The SVG ids (`orvi-arc`,
+`orvi-blur`, `orvi-halo`) are page-wide: keep them unique if you place the card twice.
+
+#### `src/styles/ring.css` (copy this exactly)
+```css
+/*
+ * The piece on a 1080 × 1080 stage. Sizes are design pixels: the stage is scaled as a whole to fit the window
+ * (src/lib/engine.ts). Everything that moves is written by paintRing (src/lib/scene.ts); these are the resting styles.
+ */
+
+.stage {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 1080px;
+  height: 1080px;
+  transform-origin: 50% 50%;
+  overflow: hidden;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+  background: radial-gradient(56% 50% at 50% 46%, var(--stage-1) 0%, var(--stage-2) 60%, var(--ground) 100%);
+}
+
+/* the card: 600 × 680, its centre at y 478, seen through a 1600-px perspective */
+.scene {
+  position: absolute;
+  left: 50%;
+  top: 478px;
+  width: 600px;
+  height: 680px;
+  margin: -340px 0 0 -300px;
+  perspective: 1600px;
+}
+.card {
+  position: absolute;
+  inset: 0;
+  border-radius: 56px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
+  background:
+    repeating-linear-gradient(90deg, var(--brush) 0 1px, transparent 1px 3px),
+    radial-gradient(60% 90% at 100% 30%, var(--card-sheen), transparent 70%),
+    linear-gradient(150deg, var(--card-1) 0%, var(--card-2) 34%, var(--card-3) 66%, var(--card-4) 100%);
+  box-shadow:
+    0 60px 120px -40px var(--card-shadow),
+    0 0 0 1px var(--card-line);
+}
+/* the 1-px rim, drawn as a masked gradient border */
+.card:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 56px;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    var(--rim-1) 0%,
+    var(--rim-2) 22%,
+    var(--rim-3) 52%,
+    var(--rim-4) 70%,
+    var(--rim-5) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* the light rising from the bottom edge: a glow (i) and a bright line just under the edge (b) */
+.glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 320px;
+  border-radius: 0 0 56px 56px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.glow i {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(64% 46% at 50% 108%, var(--glow-1) 0%, var(--glow-2) 24%, var(--glow-3) 50%, transparent 78%),
+    radial-gradient(90% 70% at 50% 112%, var(--glow-4), transparent 70%);
+}
+.glow b {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -4px;
+  height: 8px;
+  border-radius: 8px;
+  background: var(--glow-line);
+  filter: blur(8px);
+  opacity: 0.85;
+}
+/* the same light spilling onto the ground under the card */
+.spill {
+  position: absolute;
+  left: 50%;
+  top: 478px;
+  width: 760px;
+  height: 260px;
+  margin-left: -380px;
+  margin-top: 250px;
+  pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 30%, var(--spill), transparent 70%);
+  filter: blur(20px);
+}
+
+/* header: "Synced 4m ago" and the period pill (Weekly rolls up to Monthly) */
+.hd {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  top: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.pill {
+  position: relative;
+  height: 40px;
+  padding: 0 16px 0 18px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(180deg, var(--pill-1), var(--pill-2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px var(--pill-line),
+    0 6px 16px -6px var(--pill-shadow);
+  overflow: hidden;
+}
+.pill {
+  font-weight: 500;
+  color: var(--ink);
+}
+.pill .w {
+  position: relative;
+  height: 24px;
+  overflow: hidden;
+  width: 72px;
+}
+.pill .w span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+}
+.pill svg {
+  opacity: 0.6;
+}
+
+/* the ring: 360 × 360, radius 150, 60 ticks outside it */
+.ring {
+  position: absolute;
+  left: 50%;
+  top: 136px;
+  width: 360px;
+  height: 360px;
+  margin-left: -180px;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.mid {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.lbl {
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--muted);
+}
+/* the number: two odometer columns of 0–9 twice, 104 px a digit, faded at top and bottom */
+.num {
+  display: flex;
+  align-items: flex-start;
+  font-weight: 500;
+  font-size: 96px;
+  line-height: 104px;
+  letter-spacing: -3px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+  text-shadow: 0 0 24px var(--num-glow);
+}
+.col {
+  position: relative;
+  width: 60px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  box-sizing: content-box;
+  height: 104px;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+}
+.col div {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  text-align: center;
+}
+.col div span {
+  display: block;
+  height: 104px;
+}
+.pct {
+  font-size: 96px;
+  margin-left: 2px;
+}
+.cap {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--faint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cap em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--accent);
+  text-shadow: 0 0 12px var(--accent-glow);
+}
+```
+
+#### `src/components/OrviRing.tsx` (copy this exactly)
+```tsx
+import { useEffect, useRef } from "react";
+import { TEXT } from "../content";
+import { createEngine } from "../lib/engine";
+import { ARC, CHEVRON, HALO, HEAD, TICK, TRACK } from "../lib/palette";
+import { RING } from "../lib/timeline";
+
+const params = new URLSearchParams(location.search);
+const REC = params.has("rec") || location.hash === "#rec";
+
+/** 60 ticks around the ring, from 12 o'clock; every fifth one longer and stronger */
+const TICKS = Array.from({ length: RING.ticks }, (_, i) => {
+  const a = (i / RING.ticks) * Math.PI * 2 - Math.PI / 2;
+  const r2 = i % 5 ? RING.tickOut : RING.tickMajor;
+  return {
+    x1: RING.c + Math.cos(a) * RING.tickIn,
+    y1: RING.c + Math.sin(a) * RING.tickIn,
+    x2: RING.c + Math.cos(a) * r2,
+    y2: RING.c + Math.sin(a) * r2,
+    stroke: TICK(i % 5 === 0),
+  };
+});
+
+/** an odometer column: 0–9 twice, so the tens can roll on past 9 */
+const DIGITS = Array.from({ length: 20 }, (_, i) => i % 10);
+function Column({ name }: { name: string }) {
+  return (
+    <div data-n={name}>
+      {DIGITS.map((d, i) => (
+        <span key={i}>{d}</span>
+      ))}
+    </div>
+  );
+}
+
+/** Orvi Ring: a goal-completion card with a progress ring on a 1080 × 1080 stage */
+export function OrviRing() {
+  const stage = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!stage.current) return;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const e = createEngine(stage.current, { rec: REC, reduced });
+    return () => e.dispose();
+  }, []);
+
+  return (
+    <div className="stage" ref={stage} role="img" aria-label={TEXT.scene}>
+      <div className="spill" data-n="spill" />
+      <div className="scene">
+        <div className="card" data-n="card">
+          <div className="glow" data-n="glow">
+            <i data-n="glow-light" />
+            <b />
+          </div>
+
+          <div className="hd" data-n="header">
+            <span>{TEXT.synced}</span>
+            <div className="pill">
+              <div className="w">
+                <span data-n="period-1">{TEXT.periods[0]}</span>
+                <span data-n="period-2">{TEXT.periods[1]}</span>
+              </div>
+              <svg width="12" height="12" viewBox="0 0 12 12">
+                <path
+                  d="M3 4.5 6 7.5 9 4.5"
+                  fill="none"
+                  stroke={CHEVRON}
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <div className="ring" data-n="ring">
+            <svg viewBox="0 0 360 360">
+              <defs>
+                <linearGradient id="orvi-arc" x1="0" y1="1" x2="1" y2="0">
+                  <stop offset="0" stopColor={ARC[0]} />
+                  <stop offset=".55" stopColor={ARC[1]} />
+                  <stop offset="1" stopColor={ARC[2]} />
+                </linearGradient>
+                <filter id="orvi-blur" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="8" />
+                </filter>
+                <filter id="orvi-halo" x="-200%" y="-200%" width="500%" height="500%">
+                  <feGaussianBlur stdDeviation="6" />
+                </filter>
+              </defs>
+              <circle cx={RING.c} cy={RING.c} r={RING.r} fill="none" stroke={TRACK} strokeWidth="2" />
+              <g>
+                {TICKS.map((k, i) => (
+                  <line key={i} {...k} strokeWidth="1.4" strokeLinecap="round" />
+                ))}
+              </g>
+              <path
+                data-n="arc-glow"
+                fill="none"
+                stroke="url(#orvi-arc)"
+                strokeWidth="10"
+                strokeLinecap="round"
+                filter="url(#orvi-blur)"
+                opacity=".55"
+              />
+              <path data-n="arc" fill="none" stroke="url(#orvi-arc)" strokeWidth="4" strokeLinecap="round" />
+              <circle data-n="halo" r="12" fill={HALO} filter="url(#orvi-halo)" opacity=".8" />
+              <circle data-n="head" r="6" fill={HEAD} />
+            </svg>
+
+            <div className="mid" data-n="mid">
+              <div className="lbl">{TEXT.label}</div>
+              <div className="num">
+                <div className="col" data-n="tens-col">
+                  <Column name="tens" />
+                </div>
+                <div className="col">
+                  <Column name="ones" />
+                </div>
+                <span className="pct">%</span>
+              </div>
+              <div className="cap" data-n="caption">
+                {TEXT.ahead} <em data-n="ahead">+12%</em>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+## Motion
+One function, `paintRing(nodes, t, tilt)`, draws the whole card at loop moment t (0 ≤ t < 15). The beats are in
+`BEAT` (`timeline.ts`) as `[from, to]` ramps.
+
+| what | beats (s) |
+|---|---|
+| card in (rise 40 px, tip 10° → 0, scale .96 → 1, blur 12 → 0, quint out) | 0.15 – 1.5 |
+| header in (12 px up) · ring fades in · middle fades in | 0.9 – 1.8 · 1.1 – 2.0 · 1.3 – 2.3 |
+| first run 0 → 64 % (quint in-out); light grows | 1.7 – 5.1; 1.7 – 5.0 |
+| caption rises in (8 px) · first flare (bell at 5.35, width .45, strength .32) | 5.0 – 5.8 · ~4.9 – 5.8 |
+| pill Weekly → Monthly (24-px roll with blur, cubic in-out) | 7.3 – 7.9 |
+| second run 64 → 92 %, lead +12 → +28 %; light grows | 8.2 – 10.9; 8.2 – 11.0 |
+| second flare (bell at 11.1, width .5, strength .42) | ~10.6 – 11.6 |
+| card out (cubic in-out) | 14.1 – 14.9 |
+
+All along: the bottom light and the arc's glow breathe with `sin(t × 1.3)`. The head's halo grows with the value's
+speed (measured ±0.02 s), and so does the odometer's blur. The tens column opens from 0 to 60 px between 8.6 and
+10 %.
+
+#### `src/lib/math.ts` (copy this exactly)
+```ts
+/** Small helpers for a scene drawn as a pure function of a moment (the original's cl, ip and easings) */
+
+/** x held between a and b (0 and 1 by default) */
+export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+/** 0 → 1 as t goes from a to b */
+export const seg = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
+
+/** quint out */
+export const out5 = (x: number) => 1 - Math.pow(1 - x, 5);
+/** cubic in-out */
+export const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+/** quint in-out */
+export const inOut5 = (x: number) => (x < 0.5 ? 16 * x ** 5 : 1 - Math.pow(-2 * x + 2, 5) / 2);
+
+/** a bell: 1 at `at`, falling off with width w (a Gaussian) */
+export const bell = (t: number, at: number, w: number) => Math.exp(-Math.pow((t - at) / w, 2));
+```
+
+#### `src/lib/palette.ts` (copy this exactly)
+```ts
+/** The colours drawn from TypeScript: the ring's SVG (the HTML's colours are in src/styles/tokens.css) */
+
+/** the arc's gradient, from the start (bottom left) to the head (top right): grey to white, no hue */
+export const ARC = ["#6f6f74", "#c9c9c6", "#ffffff"] as const;
+/** the faint full circle under the arc */
+export const TRACK = "rgba(255,255,255,.1)";
+/** ticks: every fifth one stronger and longer */
+export const TICK = (major: boolean) => `rgba(255,255,255,${major ? 0.3 : 0.12})`;
+/** the head: a soft halo and a bright dot */
+export const HALO = "#ffffff";
+export const HEAD = "#ffffff";
+/** the pill's chevron */
+export const CHEVRON = "#f2f1ee";
+```
+
+#### `src/lib/timeline.ts` (copy this exactly)
+```ts
+/** The stage and every beat of the 15-second loop, in seconds */
+
+export const STAGE = { w: 1080, h: 1080 } as const;
+export const LOOP = 15;
+
+export const BEAT = {
+  /** the card rises in, unblurring (quint out) … */
+  cardIn: [0.15, 1.5],
+  /** … and fades away at the end (cubic in-out), so the loop closes on the empty stage */
+  cardOut: [14.1, 14.9],
+  /** the header slides up 12 px */
+  header: [0.9, 1.8],
+  /** the ring and the middle (label + number) fade in */
+  ring: [1.1, 2.0],
+  mid: [1.3, 2.3],
+  /** first run of the value: 0 → 64 % (quint in-out); the light grows with it */
+  run1: [1.7, 5.1],
+  light1: [1.7, 5.0],
+  /** the caption "Ahead of plan by +12%" rises in 8 px */
+  caption: [5.0, 5.8],
+  /** the pill rolls from Weekly up to Monthly (cubic in-out) */
+  period: [7.3, 7.9],
+  /** second run: 64 → 92 %, the caption's lead counts +12 → +28 % */
+  run2: [8.2, 10.9],
+  light2: [8.2, 11.0],
+} as const;
+
+/** the value at each step (percent) */
+export const VALUE = { first: 64, second: 28 } as const;
+/** the caption's lead: from +12 % by +16 % */
+export const AHEAD = { from: 12, by: 16 } as const;
+
+/** a flare of the bottom light as each run arrives: [at, width, strength] */
+export const FLARES: readonly (readonly [number, number, number])[] = [
+  [5.35, 0.45, 0.32],
+  [11.1, 0.5, 0.42],
+];
+
+/** the ring's geometry in its 360 × 360 box */
+export const RING = { c: 180, r: 150, ticks: 60, tickIn: 166, tickOut: 170, tickMajor: 174 } as const;
+/** one odometer digit's height */
+export const DIGIT = 104;
+```
+
+#### `src/lib/scene.ts` (copy this exactly)
+```ts
+/**
+ * paintRing: the whole card at one moment t (0 ≤ t < LOOP), tilted by the pointer. It only writes styles, attributes
+ * and text into the nodes OrviRing rendered (found by their data-n names), so the same t always gives the same frame.
+ */
+import { bell, clamp, inOut, inOut5, out5, seg } from "./math";
+import { AHEAD, BEAT, DIGIT, FLARES, RING, VALUE } from "./timeline";
+
+type El = HTMLElement;
+type Svg = SVGElement;
+
+export type Tilt = { x: number; y: number };
+
+/** the nodes paintRing writes into */
+export function ringNodes(stage: El) {
+  const n = <T extends Element = El>(name: string) => stage.querySelector<T>(`[data-n="${name}"]`)!;
+  return {
+    card: n("card"),
+    glow: n("glow"),
+    glowLight: n("glow-light"),
+    spill: n("spill"),
+    header: n("header"),
+    period1: n("period-1"),
+    period2: n("period-2"),
+    ring: n("ring"),
+    arc: n<Svg>("arc"),
+    arcGlow: n<Svg>("arc-glow"),
+    halo: n<Svg>("halo"),
+    head: n<Svg>("head"),
+    mid: n("mid"),
+    tensCol: n("tens-col"),
+    tens: n("tens"),
+    ones: n("ones"),
+    caption: n("caption"),
+    ahead: n("ahead"),
+  };
+}
+export type RingNodes = ReturnType<typeof ringNodes>;
+
+const at = (t: number, b: readonly [number, number]) => seg(t, b[0], b[1]);
+
+/** the value in percent: 0 → 64 on the first run, + 28 on the second */
+export function value(t: number) {
+  return VALUE.first * inOut5(at(t, BEAT.run1)) + VALUE.second * inOut5(at(t, BEAT.run2));
+}
+
+/** the arc from 12 o'clock, clockwise, to p (0–1) of the circle */
+function arcPath(p: number) {
+  if (p <= 0.0005) return "M180 30";
+  const a = Math.min(p, 0.9999) * Math.PI * 2;
+  const x = RING.c + Math.sin(a) * RING.r;
+  const y = RING.c - Math.cos(a) * RING.r;
+  return `M180 30 A150 150 0 ${a > Math.PI ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}`;
+}
+
+export function paintRing(n: RingNodes, t: number, tilt: Tilt) {
+  // the card: in from below, unblurring and tipping back up; out at the end of the loop
+  const tin = out5(at(t, BEAT.cardIn));
+  const tout = 1 - inOut(at(t, BEAT.cardOut));
+  const rx = (1 - tin) * 10 + tilt.y * -5;
+  const ry = tilt.x * 6;
+  n.card.style.transform = `translateY(${(1 - tin) * 40}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${0.96 + 0.04 * tin})`;
+  n.card.style.opacity = String(tin * tout);
+  n.card.style.filter = `blur(${(1 - tin) * 12}px)`;
+
+  // the bottom light: grows with each run, flares as each arrives, breathes all along
+  let fl = 0;
+  for (const [when, w, k] of FLARES) fl += bell(t, when, w) * k;
+  const amb = 0.06 * Math.sin(t * 1.3);
+  const gI = tin * (0.72 + 0.14 * out5(at(t, BEAT.light1)) + 0.14 * out5(at(t, BEAT.light2)) + fl + amb);
+  n.glow.style.opacity = String(clamp(gI, 0, 1.2));
+  n.glowLight.style.transform = `scaleX(${1 + fl * 0.25}) scaleY(${0.9 + 0.1 * gI + fl * 0.3})`;
+  n.spill.style.opacity = String(tin * (0.6 + fl * 1.2 + amb) * tout);
+
+  // header, and the period pill rolling Weekly → Monthly
+  const hd = out5(at(t, BEAT.header));
+  n.header.style.opacity = String(hd);
+  n.header.style.transform = `translateY(${(1 - hd) * 12}px)`;
+  const sw = inOut(at(t, BEAT.period));
+  n.period1.style.transform = `translateY(${-sw * 24}px)`;
+  n.period1.style.opacity = String(1 - sw);
+  n.period1.style.filter = `blur(${sw * 4}px)`;
+  n.period2.style.transform = `translateY(${(1 - sw) * 24}px)`;
+  n.period2.style.opacity = String(sw);
+  n.period2.style.filter = `blur(${(1 - sw) * 4}px)`;
+
+  // the ring: the arc to the value, its blurred twin, and the head that glows while it moves
+  const v = value(t);
+  const p = v / 100;
+  n.arc.setAttribute("d", arcPath(p));
+  n.arcGlow.setAttribute("d", arcPath(p));
+  n.ring.style.opacity = String(out5(at(t, BEAT.ring)));
+  const a = p * Math.PI * 2;
+  const hx = RING.c + Math.sin(a) * RING.r;
+  const hy = RING.c - Math.cos(a) * RING.r;
+  for (const dot of [n.halo, n.head]) {
+    dot.setAttribute("cx", String(hx));
+    dot.setAttribute("cy", String(hy));
+  }
+  const mv = Math.abs(value(t + 0.02) - value(t - 0.02)) / 0.04; // speed, percent per second
+  n.halo.setAttribute("r", String(10 + clamp(mv / 20) * 6 + fl * 10));
+  n.halo.style.opacity = String(0.55 + clamp(mv / 20) * 0.35 + fl);
+  n.arcGlow.style.opacity = String(0.42 + fl * 0.8 + 0.05 * Math.sin(t * 1.3));
+
+  // the odometer: the ones roll with the value, the tens roll over in the last tenth of each ten;
+  // the tens column opens from 0 width once the value passes ~9, and both blur with speed
+  const tens = Math.floor(v / 10) + clamp((v % 10) - 9);
+  const ones = v % 10;
+  const bl = clamp(mv / 14) * 3;
+  const z = clamp((v - 8.6) / 1.4);
+  n.tensCol.style.width = 60 * inOut(z) + "px";
+  n.tensCol.style.opacity = String(z);
+  n.tens.style.transform = `translateY(${-tens * DIGIT}px)`;
+  n.ones.style.transform = `translateY(${-ones * DIGIT}px)`;
+  n.tens.style.filter = `blur(${bl * 0.5}px)`;
+  n.ones.style.filter = `blur(${bl}px)`;
+  n.mid.style.opacity = String(out5(at(t, BEAT.mid)));
+
+  // the caption: rises in after the first run; its lead counts up during the second
+  n.ahead.textContent = "+" + Math.round(AHEAD.from + AHEAD.by * inOut(at(t, BEAT.run2))) + "%";
+  const cp = out5(at(t, BEAT.caption));
+  n.caption.style.opacity = String(cp);
+  n.caption.style.transform = `translateY(${(1 - cp) * 8}px)`;
+}
+```
+
+#### `src/lib/fonts.ts` (copy this exactly)
+```ts
+/** The faces the card uses: Inter 400 and 500 */
+const FACES = ["400 16px 'Inter'", "500 16px 'Inter'"];
+const WAIT_AT_MOST = 3000; // ms: a slow or blocked font doesn't hold the piece back for longer
+
+/** Resolves once the face is in, or after 3 s, or at once if it fails to load */
+export function fontsIn(): Promise<void> {
+  return Promise.race([
+    Promise.all(FACES.map((face) => document.fonts.load(face))),
+    new Promise((done) => setTimeout(done, WAIT_AT_MOST)),
+  ]).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+```
+
+#### `src/lib/engine.ts` (copy this exactly)
+```ts
+/**
+ * Runs the card: fits the 1080 × 1080 stage to the window, plays the 15-s loop on the real clock and tilts the card
+ * toward the pointer.
+ *
+ * - The pointer tilts the card (up to 6° sideways, 5° back and forth), eased; it settles flat when the pointer leaves.
+ * - A click on the page or Space pauses and resumes the loop (the tilt still follows).
+ * - Recording: ?rec stops the autoplay and the tilt; window.__render(t) draws loop moment t (a pure function of t),
+ *   window.__ready resolves when the font is in, window.__LOOP = 15.
+ * - Reduced motion: no loop and no tilt, one still moment (STILL_T).
+ */
+import { fontsIn } from "./fonts";
+import { paintRing, ringNodes, type Tilt } from "./scene";
+import { LOOP, STAGE } from "./timeline";
+
+declare global {
+  interface Window {
+    __render?: (t: number) => void;
+    __ready?: Promise<boolean>;
+    __LOOP?: number;
+  }
+}
+
+/** The still for reduced motion: Monthly, 92 %, ahead of plan by +28 % */
+export const STILL_T = 12;
+/** how fast the tilt follows the pointer: 6 % of the way per 60-Hz frame */
+const FOLLOW = 0.06;
+
+export function createEngine(stage: HTMLElement, opts: { rec: boolean; reduced: boolean }) {
+  const n = ringNodes(stage);
+  const flat: Tilt = { x: 0, y: 0 };
+  const draw = (t: number, tilt: Tilt = flat) => paintRing(n, ((t % LOOP) + LOOP) % LOOP, tilt);
+
+  // the stage is centred and scaled as a whole to fit the window
+  const fit = () => {
+    stage.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / STAGE.w, innerHeight / STAGE.h)})`;
+  };
+  fit();
+  addEventListener("resize", fit);
+
+  window.__render = (t: number) => draw(t);
+  window.__LOOP = LOOP;
+  draw(opts.reduced ? STILL_T : 0);
+
+  let disposed = false;
+  let raf = 0;
+  let t = 0;
+  let last = 0;
+  let paused = false;
+  const tilt: Tilt = { x: 0, y: 0 };
+  const aim: Tilt = { x: 0, y: 0 }; // the pointer, -0.5 … 0.5 across the window
+
+  const tick = (ms: number) => {
+    if (disposed) return;
+    const at = ms / 1000;
+    const dt = Math.min(at - last, 0.1); // a long gap (a hidden tab) doesn't jump the loop
+    if (!paused) t = (t + dt) % LOOP;
+    last = at;
+    const k = 1 - Math.pow(1 - FOLLOW, dt * 60);
+    tilt.x += (aim.x - tilt.x) * k;
+    tilt.y += (aim.y - tilt.y) * k;
+    draw(t, tilt);
+    raf = requestAnimationFrame(tick);
+  };
+
+  const live = !opts.rec && !opts.reduced;
+  const onMove = (e: PointerEvent) => {
+    aim.x = e.clientX / innerWidth - 0.5;
+    aim.y = e.clientY / innerHeight - 0.5;
+  };
+  const onLeave = () => {
+    aim.x = aim.y = 0;
+  };
+  const toggle = () => {
+    if (live) paused = !paused;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === "Space") {
+      e.preventDefault();
+      toggle();
+    }
+  };
+  addEventListener("pointermove", onMove);
+  document.documentElement.addEventListener("pointerleave", onLeave);
+  addEventListener("pointerdown", toggle);
+  addEventListener("keydown", onKey);
+
+  window.__ready = fontsIn().then(() => {
+    if (disposed) return false;
+    if (live) {
+      last = performance.now() / 1000;
+      raf = requestAnimationFrame(tick);
+    }
+    return true;
+  });
+
+  return {
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", fit);
+      removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+      removeEventListener("pointerdown", toggle);
+      removeEventListener("keydown", onKey);
+    },
+  };
+}
+```
+
+### What to keep exactly
+- The order of every arithmetic expression in `scene.ts`: the original computes them this way, and a reordered sum
+  moves a sub-pixel edge.
+- The arc path's two decimals and the 0.9999 cap (a full circle would collapse the SVG arc).
+- The DOM order: the spill before the card; inside the card the light first, then the header, then the ring.
+
+### Playback, tilt and the recording switch
+- The loop plays on the real clock from the moment the fonts are in, repeating every 15 s. A click anywhere or Space
+  pauses and resumes it. A gap longer than 0.1 s (a hidden tab) doesn't jump it.
+- The pointer's place across the window (−0.5 … 0.5) is the tilt's aim; the tilt eases 6 % of the way per 60-Hz
+  frame (frame-rate independent) and goes back to flat when the pointer leaves the page. Pointer right turns the card
+  right (`rotateY` up to 3°); pointer up tips it back (`rotateX` up to 2.5°).
+- `?rec` (or `#rec`): no autoplay, no tilt. `window.__render(t)` draws loop moment t, a pure function of t;
+  `window.__ready` resolves once the font is in; `window.__LOOP` is 15.
+
+### Reduced motion (`prefers-reduced-motion: reduce`)
+No loop and no tilt: one still at t = 12 (Monthly, 92 %, ahead of plan by +28 %).
+
+## Build order
+1. Create the project, fetch the font, delete the demo files, and add `index.html`, `main.tsx`, the three stylesheets
+   and `content.ts`.
+2. Add the component and the `lib/` files. Now it compiles: run it with `?rec`, await `window.__ready`, check the
+   moments below, then without it: the loop plays and the card tilts.
+3. Check reduced motion, a resize, phone and wide windows.
+
+## Done when
+- [ ] `npm run build` passes with TypeScript strict and `npm run lint` exits 0; the production build logs no console
+      messages and makes no requests outside the page.
+- [ ] At 1080 × 1080 with `?rec` after `__ready`, the stage fills the window (scale 1). `__render(t)`:
+      t = 0: the stage empty (the card at opacity 0);
+      t = 3.4: the card flat at full opacity, 32 % (tens `translateY(-312px)`, ones `translateY(-208px)`), the tens
+      column 60 px wide, the head at cx ≈ 315.72, cy ≈ 243.87;
+      t = 5.5: 64 %, "Weekly", "Ahead of plan by +12%";
+      t = 12: "Monthly", 92 %, "+28%", the head at cx ≈ 107.74, cy ≈ 48.55 (upper left).
+      `__render(t)` twice gives the same pixels; `__render(15)` equals `__render(0)`.
+- [ ] Without `?rec`: the loop plays at about 60 frames a second and repeats every 15 s; a click pauses it, Space
+      resumes it; moving the pointer tilts the card.
+- [ ] 1920 × 1080: the stage is 1080 × 1080 at x 420; 768 × 1024: 768 × 768 at y 128; 390 × 844 (phone emulation):
+      390 × 390 at y 227; no scroll at any size; resizing re-fits at once.

@@ -1,0 +1,57 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--stage);
+}
+
+/* soft background light */
+.blobs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.blobs i {
+  position: absolute;
+  border-radius: 50%;
+}
+.blobs i:nth-child(1) {
+  width: 1400px;
+  height: 900px;
+  left: -500px;
+  top: -520px;
+  background: radial-gradient(closest-side, var(--blob-violet), var(--blob-violet-0));
+}
+.blobs i:nth-child(2) {
+  width: 900px;
+  height: 700px;
+  left: -360px;
+  bottom: -420px;
+  background: radial-gradient(closest-side, var(--blob), transparent);
+}
+.blobs i:nth-child(3) {
+  width: 900px;
+  height: 520px;
+  right: -120px;
+  top: -300px;
+  background: radial-gradient(closest-side, var(--blob-white), var(--blob-white-0));
+}
+
+.main {
+  position: absolute;
+  left: 304px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--main);
+}
+.bloom {
+  position: absolute;
+  right: 120px;
+  top: -120px;
+  width: 340px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--bloom), var(--bloom-0));
+  pointer-events: none;
+}

@@ -1,0 +1,86 @@
+.it {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.ic {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 168px;
+  height: 136px;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.nm {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  will-change: transform;
+}
+.mt {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--acc);
+  white-space: nowrap;
+  display: flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  will-change: transform;
+}
+.mt.f {
+  color: var(--ink-42);
+}
+/* list-row extras: Modified, Kind, and the row's rule */
+.ex {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1536px;
+  height: 64px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ex span {
+  position: absolute;
+  top: 22px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-50);
+  white-space: nowrap;
+}
+.ex i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* the photo file's tile */
+.file {
+  position: absolute;
+  left: 16px;
+  top: 0;
+  width: 136px;
+  height: 136px;
+  border-radius: 16px;
+  padding: 6px;
+  background: var(--file);
+  box-shadow: 0 14px 28px -8px rgba(0, 0, 0, 0.6), inset 0 1px 0 #fff;
+}
+.file img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 11px;
+}

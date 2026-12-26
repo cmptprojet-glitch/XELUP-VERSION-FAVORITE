@@ -1,0 +1,117 @@
+/* Fonts (self-hosted, SIL Open Font License). */
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+[data-shelf-root],
+[data-shelf-root] *,
+[data-shelf-root] *::before,
+[data-shelf-root] *::after {
+  box-sizing: border-box;
+}
+
+[data-shelf-root] {
+  --sans: "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", monospace;
+
+  /* Page and stage */
+  --page: #07080d;
+  --stage: #08090e;
+  --ink: #eef2f1;
+  --ink-strong: #f1f2fa;
+  --ink-82: rgba(238, 242, 241, 0.82);
+  --ink-60: rgba(238, 242, 241, 0.6);
+  --ink-50: rgba(238, 242, 241, 0.5);
+  --ink-42: rgba(238, 242, 241, 0.42);
+  --ink-40: rgba(238, 242, 241, 0.4);
+  --ink-38: rgba(238, 242, 241, 0.38);
+  --ink-36: rgba(238, 242, 241, 0.36);
+  --hairline: rgba(255, 255, 255, 0.06);
+  --grain-opacity: 0.07;
+
+  /* Glass controls (search, buttons, segmented toggle, tint, storage) */
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+
+  /* Background light: a violet wash top left, a white bloom top right (the tint adds a third, --blob) */
+  --blob-violet: rgba(128, 124, 230, 0.3);
+  --blob-violet-0: rgba(128, 124, 230, 0);
+  --blob-white: rgba(205, 205, 255, 0.16);
+  --blob-white-0: rgba(205, 205, 255, 0);
+  --bloom: rgba(215, 215, 255, 0.22);
+  --bloom-0: rgba(215, 215, 255, 0);
+
+  /* Sidebar and main panel */
+  --side: linear-gradient(180deg, rgba(26, 27, 44, 0.62), rgba(12, 13, 20, 0.86) 55%, rgba(10, 11, 17, 0.92));
+  --side-edge: rgba(170, 172, 255, 0.08);
+  --side-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(200, 200, 255, 0.1);
+  --main: linear-gradient(180deg, rgba(14, 15, 23, 0.86), rgba(9, 10, 15, 0.97) 40%);
+  --tool-glint: rgba(190, 190, 255, 0.22);
+  --online: #49e3b4;
+  --online-ring: #0b0c12;
+  --avatar-ring: rgba(10, 11, 17, 1);
+
+  /* Folder papers and the photo file */
+  --paper: linear-gradient(180deg, #fbfbff, #e4e6f0);
+  --paper-2: linear-gradient(180deg, #eceef6, #d6d9e6);
+  --paper-line: rgba(10, 20, 18, 0.14);
+  --paper-line-2: rgba(10, 20, 18, 0.08);
+  --paper-line-3: rgba(10, 20, 18, 0.06);
+  --print: #fff;
+  --file: linear-gradient(180deg, #fdfdfd, #e9ecea);
+
+  /* Cursor */
+  --cursor-fill: #fff;
+  --cursor-edge: #0a0c0d;
+
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+}
+
+[data-shelf-root] [data-tint="mint"] {
+  --b1: #2fb48c;
+  --b2: #166b54;
+  --f1: #b4f8e0;
+  --f2: #4dd1a7;
+  --glow: #49e3b4;
+  --acc: #7cebc6;
+  --accA: rgba(124, 235, 198, 0.1);
+  --accB: rgba(124, 235, 198, 0.24);
+  --blob: rgba(73, 227, 180, 0.16);
+  --badge-ink: #06201a;
+  --mark-ink: #0a1a16;
+  --dust-1: #a6f6da;
+  --dust-2: #43cfa3;
+  --dust-3: #33b88f;
+  --dust-4: #1a7d60;
+  --dust-5: #f2f6f4;
+}
+
+[data-shelf-root] [data-tint="lav"] {
+  --b1: #7d80ea;
+  --b2: #3c3d99;
+  --f1: #e2e2ff;
+  --f2: #9d9ff6;
+  --glow: #9290ff;
+  --acc: #b8b9ff;
+  --accA: rgba(184, 185, 255, 0.1);
+  --accB: rgba(184, 185, 255, 0.24);
+  --blob: rgba(146, 144, 255, 0.2);
+  --badge-ink: #16163a;
+  --mark-ink: #0a1a16;
+  --dust-1: #e2e2ff;
+  --dust-2: #9d9ff6;
+  --dust-3: #7d80ea;
+  --dust-4: #3c3d99;
+  --dust-5: #ffffff;
+}

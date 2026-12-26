@@ -1,0 +1,1564 @@
+# Voice to Text (Dots) — build prompt
+<!--⁠‌​‌‌‌‌‌​‌​‌​‌‌​​​‌​​​‌‌‌‌‌‌​‌​‌‌‌‌‌​​‌‌‌‌‌​‌‌​​​⁠ uberdesigner prompt format v1 · voice-to-text · v1.0.0 · style dots -->
+
+## Goal
+You're building one full-screen UI motion piece: **a voice note that turns into its own transcript**. On a light grey
+stage (`#E9E9EB`) with three soft glows drifting across it (near-white at the top, a faint coral glow bottom right)
+and a fine 6 % film grain over the whole window sits a flat white voice-note card, 720 px wide with 20 px corners and
+one soft shadow. Above it, small: **"Mira Okafor"** (500, ink) and **" · voice note · 09:41"** (grey). Everything is
+Host Grotesk, and every quantity is drawn in round dots: in the card sit an ink rounded-square play button, a
+waveform of 32 columns of whole round dots (played ones coral `#F2542D`, the rest grey), **"0:00 / 0:14"** in grey
+tabular numerals and a round pale-grey transcribe button with a "Tт" icon. Once transcribed the card shows three
+lines of text, Host Grotesk 22 px:
+**"Landed early, so I’m grabbing a coffee near gate twelve and heading straight to the studio. Bring the printed
+proofs — I want to see the blues on real paper before we sign off."** and an **"EN · transcript"** chip. The sender is
+invented: keep her.
+
+One **10-second loop** plays by itself (t = seconds into the loop):
+1. **0 – 0.8 s:** the note comes in (fades up, un-blurs from 8 px, rises 20 px). A pointer comes in from the bottom
+   right and clicks **play at 0.7 s**: the icon cross-fades to pause and the bars bounce round the playhead, played
+   bars turning coral. The time runs to 0:01.
+2. **1.9 s:** the pointer clicks **transcribe** (the button turns ink, its icon white). Over the next second each
+   bar hands over to its words (34 words spread over the 32 bars, so two bars carry two): a word-sized skeleton (a
+   small field of dots) stretches out of the bar, slides to where its word sits and, in the last quarter of its move,
+   resolves into the real word, rising 6 px out of a blur. The card grows from 120 to 288 px (staying centred), a
+   field of dots with a lit coral row takes the waveform's place as the progress track and the chip rises in. The pointer follows the button down, then leaves (gone by 3.8 s).
+3. **3.2 – 7.7 s:** karaoke playback: the word being spoken is dark coral (`#C23E1C`) on a pale coral pill
+   (`#FFF0EB`) that glides from word to word along a line (and jumps at a line break); spoken words turn ink, the rest
+   are pale grey. The time runs to
+   0:14. At 7.7 s pause turns back to play.
+4. **8.1 – 9.2 s:** the text folds back: the words blur away into skeletons that fly back into their bars, last word
+   first, the other bars grow back, the transcribe button turns pale grey again and the card shrinks back. At 8.7 s the time
+   resets to 0:00. **9.2 – 9.35 s:** the waveform card at rest. **9.35 – 9.9 s:** the note fades out, blurring and
+   sinking 12 px; the stage is empty until the loop starts again.
+
+The library has another voice-note piece; this is not it. **voice-tasks** is a *dark* widget lit emerald from
+inside that *records* a note, streams a live transcript and turns it into three tasks with checkboxes and a toast.
+**voice to text** is a light, self-playing study of *playing back* a received note: its own waveform bars become the
+transcript's words, the text is read back karaoke-style, then folds back into the waveform. No recording, no tasks.
+
+The original is a self-playing 1080 × 1080 motion concept (one HTML file, no libraries). This build matches it frame
+for frame inside the 1080 square: every value is computed from the loop's time with the original's expressions, the
+DOM is rendered once by React and one frame loop writes the moving values. It keeps the original's recording hooks
+(`window.__render(t)`, `window.__LOOP`, `window.__MANUAL`) and its Space / R restart. It fixes the original's centring
+(on a window smaller than 1080 px in either direction the original sat off-centre with a side cut off), carries the
+light on past the square to the window's edges (the original showed the square's edge on wide windows), waits for
+the font (at most 3 s) before it starts, hides the scene until its first frame, draws a reduced-motion still, adds
+`?rec`, and leaves Cmd / Ctrl + R to the browser. There are no files besides code: the font loads from Google Fonts.
+
+## Stack and setup
+- Vite + React 19 + TypeScript (strict). Plain CSS: global tokens, fonts and reset files plus CSS Modules per
+  component. No CSS framework and no animation library: one `requestAnimationFrame` loop draws everything. Written
+  against create-vite 9.3 (Vite 8.3.5, React 19.3.1, TypeScript 7.0.2); later minor versions are fine.
+- Create the project (create-vite 9 is interactive unless you pass `--no-interactive`):
+  ```bash
+  npm create vite@latest voice-to-text -- --template react-ts --no-interactive
+  cd voice-to-text
+  npm install
+  ```
+  Delete the scaffold's demo files (`src/App.css`, `src/index.css`, the `src/assets/` folder with `hero.png`,
+  `react.svg` and `vite.svg`, and `public/favicon.svg` and `public/icons.svg`: whatever the scaffold put in `public/`),
+  then write the files below; leave the scaffold's `README.md`, `.oxlintrc.json` (if it made one), `tsconfig.node.json` and
+  `lint` script as they are. Every component and `App` is a **named** export (`export function App`), so `main.tsx`
+  imports `{ App }`. `npm run dev` shows it, and `npm run build` and `npm run lint` (the scaffold's oxlint) must pass (oxlint prints nothing and exits 0 when
+  clean). The scaffold's other `tsconfig.app.json` options (`verbatimModuleSyntax`, `noUnusedLocals`,
+  `erasableSyntaxOnly`…) stay on: the code passes with them.
+  Add `"strict": true` to the `compilerOptions` of the scaffold's `tsconfig.app.json` (TypeScript 7 is strict by
+  default; say it anyway); leave `tsconfig.node.json`, `tsconfig.json`, `vite.config.ts` and `package.json` as the
+  scaffold made them.
+- **Every file below is given in full: copy each one exactly.** The motion only lines up frame for frame if every
+  expression, every order of operations and every number format is the same (see Motion → What to keep exactly).
+- Folder layout:
+  ```
+  index.html                          title, description, empty favicon, the Google Fonts link for Host Grotesk
+  src/main.tsx                        renders <App /> in <StrictMode>, imports fonts.css, tokens.css, global.css
+  src/App.tsx                         renders <VoiceToText />
+  src/content.ts                      every piece of copy
+  src/styles/fonts.css                a one-line comment (the font comes from index.html)
+  src/styles/tokens.css               every static colour, size and shadow
+  src/styles/global.css               the page reset
+  src/lib/geometry.ts                 the positions the code needs; how the stage fits the window
+  src/lib/math.ts                     clamp, lerp, easing curves, the bell, colour mixing, m:ss
+  src/lib/motion.ts                   every motion number and the colours that animate
+  src/lib/waveform.ts                 the 32 bar heights (seeded), which bar each word grows from
+  src/lib/backdrop.ts                 the drifting light, drawn on a canvas
+  src/lib/fonts.ts                    waits for the fonts (at most 3 s)
+  src/lib/voiceNote.ts                the engine: draws the whole piece from the loop's time
+  src/components/VoiceToText.tsx      the scene; starts the engine
+  src/components/Stage.tsx            the window and the scaled stage (+ Stage.module.css)
+  src/components/Backdrop.tsx         the stage's canvas and the surround canvas (+ Backdrop.module.css)
+  src/components/Note.tsx             the sender's line and the card (+ Note.module.css)
+  src/components/PlayButton.tsx       play / pause (+ PlayButton.module.css)
+  src/components/TranscribeButton.tsx the transcribe button (+ TranscribeButton.module.css)
+  src/components/Transcript.tsx       bars, skeletons, words (+ Transcript.module.css)
+  src/components/Measure.tsx          the off-stage copy the words are measured from (+ Measure.module.css)
+  src/components/Cursor.tsx           the pointer (+ Cursor.module.css)
+  ```
+
+## Design tokens
+- **Stage:** 1080 × 1080 px, scaled as a whole (`transform: translate(-50%, -50%) scale(s)`, s = min(window width,
+  window height) / 1080) and centred. All sizes are stage px. The page is `#E9E9EB`.
+- **Colours:** ground `#E9E9EB`; card `#FFFFFF`; ink `#111111` (sender, play tile, spoken words, transcribe button when
+  active, pointer); accent `#F2542D` (played dots, lit progress row); accent ink `#C23E1C` (the word being spoken);
+  accent tint `#FFF0EB` (the pill behind it); well `#F3F3F4` (transcribe button at rest); muted `#8E8E93` (meta line,
+  time); unplayed dots `rgb(200,200,205)`; skeleton dots at rest end `rgb(226,226,230)`; unspoken words
+  `rgb(173,173,178)`; unlit progress dots `#E4E4E8`; chip `#EFEFF1` with text `#77777C`.
+- **Light:** a 1080 × 1080 canvas on the stage, redrawn every frame: `#E9E9EB`, then three radial gradients from a
+  colour to `rgba(233,233,235,0)`: `rgba(250,250,251,.9)` (radius 520) round (540 + 120 cos p, 300 + 60 sin p);
+  `rgba(247,247,248,.35)` (radius 460) round (300 + 80 sin p, 820); coral `rgba(255,120,90,.2)` (radius 420) round
+  (860, 760 + 70 cos p); p = 2π t / 10. Behind the stage a second canvas draws the same light 300 px past each side of
+  the square (all glows end 280 px out), so wide and tall windows show no seam. Over the whole window sits a film
+  grain: an inline SVG `feTurbulence` noise (baseFrequency .9, 2 octaves, 200 px tile) at 6 % opacity with
+  `mix-blend-mode: overlay`, drawn on the viewport so it has no square edge.
+- **Fonts:** **Host Grotesk** (SIL OFL, Google Fonts, https://fonts.google.com/specimen/Host+Grotesk), loaded from
+  Google Fonts in `index.html` with `display=block`. 400 (words, meta, time, chip), 500 (the sender). One family
+  throughout; no monospace. The time uses tabular numerals (`font-variant-numeric: tabular-nums`).
+- **Note:** 720 wide at x 180; its top centres the card (round(540 − card height / 2)). Meta line at (4, −32): 14 px
+  / 20, `#8E8E93`, the sender 500 `#111111`.
+- **Card:** flat white, radius 20, one shadow `0 1px 2px rgba(20,20,30,.04), 0 12px 32px -18px rgba(20,20,30,.14)`
+  (no inset highlight, no ring); 120 px tall with the waveform, 288 px with the three lines of text (112 + 3 × 32 + 24
+  + 24 + 32).
+- **Play button:** 56 px rounded square, radius 18, `#111111` at (32, 32), white 20 px icons at (18, 18) inside it.
+- **Dots:** a bar or a skeleton is masked with a round dot: `radial-gradient(circle at center, #000 2.75px,
+  transparent 3.05px)` centred in an 8 × 7 px cell, repeated with `space` so only whole dots show (5.5 px dots; the
+  element's own corner rounding is switched off so it doesn't cut the outer dots).
+- **Waveform:** 32 columns of dots, 6 px wide, every 12 px from x 112, centred on y 60; heights 6 – 38 px (seeded,
+  taller in the middle), so each column holds one to five dots and gains or loses dots as it bounces. Unplayed
+  `rgb(200,200,205)`, played `rgb(242,84,45)` (`#F2542D`).
+- **Time:** (512, 50), Host Grotesk 14 px / 20, tabular numerals, `#8E8E93`, "m:ss / 0:14".
+- **Transcribe button:** 40 px circle at (648, 40), `#F3F3F4` → ink `#111111`; a 20 px stroked "Tт" icon (stroke 1.5,
+  round caps and joins), ink → white.
+- **Progress track:** 378 × 40 at (112, 40): a 32 × 5 field of unlit dots (radius 1.6, `#E4E4E8`, on a 12 × 8 px pitch,
+  shifted −3 px so the columns line up with the bars). Its middle row (6 px tall, from y 17) lights up in `#F2542D`
+  dots (radius 2.75, 12 px pitch) up to the playhead, which is an ink `#111111` dot 10 px wide at the end of the lit
+  row (right −5, top −2) ringed by a 2.5 px white ring and a 4 px ring of `rgba(17,17,17,.18)`.
+- **Words:** Host Grotesk 22 px / 32, letter-spacing −0.2 px; laid out by the browser 656 px wide with `text-wrap:
+  pretty` from (32, 112) in the card; unspoken `rgb(173,173,178)`, spoken ink `rgb(17,17,17)`, current `rgb(194,62,28)`.
+  Skeletons: 24 px tall pills 4 px wider each side than the word, drawn as a field of the same dots, ending at
+  `rgb(226,226,230)`. Highlight pill: 32 px tall, radius 16, `#FFF0EB`, 6 px wider each side than the word.
+- **Chip:** 24 px tall, radius 12, 10 px side padding, `#EFEFF1`, Host Grotesk 12 px `#77777C`, at x 32, 24 px under
+  the text.
+- **Pointer:** a 32 px `#111` arrow with a 1.6 px white outline.
+
+Set these up first, as below, and use only them.
+
+### `src/styles/tokens.css` (copy this exactly)
+```css
+/* Every static design value. Sizes are stage px: the 1080 × 1080 stage is scaled as a whole to fit the window, so 1px
+   here is one pixel of the 1080² design. The motion (times, easing, the colours that animate) is in
+   src/lib/motion.ts, and the positions the code needs are in src/lib/geometry.ts. */
+:root {
+  --stage: 1080px;
+
+  /* the page: a cool light grey, with soft light drifting across it (drawn on a canvas, src/lib/backdrop.ts) */
+  --page: #e9e9eb;
+  --grain-opacity: 0.06;
+
+  /* type */
+  --font-sans: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "Host Grotesk", system-ui, sans-serif;
+  --ink: #111111;
+  --hot: #f2542d;
+  --hot-ink: #c23e1c;
+  --hot-tint: #fff0eb;
+  --well: #f3f3f4;
+  --dot-ghost: #e4e4e8;
+  --muted: #8e8e93;
+
+  /* the note: 720 px wide, centred on the stage (its top and height follow the motion) */
+  --note-x: 180px;
+  --note-width: 720px;
+
+  /* the line above the card: sender, kind, time */
+  --meta-x: 4px;
+  --meta-y: -32px;
+  --meta-size: 14px;
+  --meta-line: 20px;
+  --meta-strong-weight: 500;
+
+  /* the card */
+  --card-radius: 20px;
+  --card-fill: #ffffff;
+  --card-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px -18px rgba(20, 20, 30, 0.14);
+
+  /* the rounded-square play / pause button, top left */
+  --play-x: 32px;
+  --play-y: 32px;
+  --play-size: 56px;
+  --play-fill: #111111;
+  --play-radius: 18px;
+  --play-icon-inset: 18px;
+  --icon-size: 20px;
+
+  /* waveform bars and word skeletons (sizes, places and colours move: src/lib/motion.ts) */
+  --bar-width: 6px;
+  --bar-radius: 3px;
+  /* both are drawn as round dots: one 5.5 px dot per 8 × 7 px cell, whole dots only */
+  --dot-mask: radial-gradient(circle at center, #000 2.75px, transparent 3.05px);
+  --dot-cell: 8px 7px;
+
+  /* the words of the transcript, and the off-stage copy they are measured from */
+  --word-size: 22px;
+  --word-line: 32px;
+  --word-tracking: -0.2px;
+  --text-width: 656px;
+
+  /* the pale coral pill behind the word being spoken */
+  --highlight-height: 32px;
+  --highlight-radius: 16px;
+  --highlight-fill: #fff0eb;
+
+  /* the playback time, right of the waveform */
+  --time-x: 512px;
+  --time-y: 50px;
+  --time-size: 14px;
+  --time-line: 20px;
+
+  /* the transcribe button, top right */
+  --transcribe-x: 648px;
+  --transcribe-y: 40px;
+  --transcribe-size: 40px;
+  --transcribe-fill: #f3f3f4;
+  --transcribe-stroke: 1.5;
+
+  /* the thin progress track that stands in for the waveform while the text shows */
+  /* a 32 × 5 field of unlit dots where the waveform stood (12 × 8 px pitch); its middle row lights up to the playhead */
+  --track-x: 112px;
+  --track-y: 40px;
+  --track-width: 378px;
+  --track-height: 40px;
+  --track-row-y: 17px;
+  --track-row: 6px;
+
+  /* the language chip under the text (its top follows the text's height) */
+  --chip-x: 32px;
+  --chip-height: 24px;
+  --chip-padding: 0 10px;
+  --chip-radius: 12px;
+  --chip-fill: #efeff1;
+  --chip-size: 12px;
+  --chip-color: #77777c;
+
+  /* the pointer */
+  --cursor-size: 32px;
+}
+```
+
+### `src/styles/fonts.css` (copy this exactly)
+```css
+/* Host Grotesk 400 / 500 comes from Google Fonts (index.html), display=block: the words are measured once it is in. */
+```
+
+### `src/styles/global.css` (copy this exactly)
+```css
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--page);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+```
+
+### `src/content.ts` (copy this exactly)
+```ts
+// Every piece of copy. The sender is invented.
+
+/** the line above the card: the sender (bold), then the note's kind and time */
+export const SENDER = "Mira Okafor";
+export const META = " · voice note · 09:41";
+
+/** the transcript the waveform turns into; each space-separated piece is one word (and grows out of one bar) */
+export const TRANSCRIPT =
+  "Landed early, so I’m grabbing a coffee near gate twelve and heading straight to the studio. Bring the printed proofs — I want to see the blues on real paper before we sign off.";
+export const WORDS = TRANSCRIPT.split(" ");
+
+/** the chip under the transcript */
+export const LANGUAGE = "EN · transcript";
+
+/** what the stage shows, for screen readers */
+export const DESCRIPTION =
+  "A voice note from Mira Okafor. Its waveform bars stretch into word-sized skeletons and resolve into the transcript, playback highlights the words one by one, then the text folds back into the waveform.";
+```
+
+## Assets
+No images and no font files to download. The one font is **Host Grotesk** (SIL Open Font License), loaded from Google
+Fonts by the stylesheet link in `index.html` (weights 400 and 500, `display=block`):
+- https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&display=block
+- Family page: https://fonts.google.com/specimen/Host+Grotesk
+
+Use this family: another font can wrap or measure the words a pixel differently, which shifts the transcript's lines.
+
+## Layout — section by section
+
+### 1. Page and stage (`Stage.tsx`, `src/lib/geometry.ts`)
+A fixed full-window viewport (page colour, `overflow: hidden`) holds the 1080 stage, centred with `left/top: 50%` and
+`translate(-50%, -50%) scale(var(--scale))`; `--scale` is set on the viewport from `fitScale()` on mount and on every
+resize. The stage doesn't clip (its surround canvas reaches past it). The viewport also carries the film grain, a full-window
+`::after` layer (opacity `var(--grain-opacity)` = 0.06, `mix-blend-mode: overlay`, no pointer events). Its children stay hidden until the engine has
+drawn the first frame (`data-live`). The stage is `role="img"` with the description from `content.ts`.
+
+#### `src/lib/geometry.ts` (copy this exactly)
+```ts
+// The positions the code needs (the rest are in tokens.css), and how the stage fits the window.
+
+/** the stage: 1080 × 1080 design px */
+export const STAGE = 1080;
+/** the stage's scale: the whole square fits the window */
+export const fitScale = () => Math.min(window.innerWidth, window.innerHeight) / STAGE;
+
+/** the backdrop canvas reaches this far past each side of the square, so its light runs on to the window's edges
+    (every glow has faded out by 280 px past the square) */
+export const BACKDROP_OVERHANG = 300;
+
+/** the note's left edge on the stage (= --note-x); its top is chosen each frame to centre the card */
+export const NOTE_X = 180;
+/** the card's height with the waveform only */
+export const CARD_HEIGHT = 120;
+
+/** the transcript's first line, in the card (its words are laid out by the browser, 656 px wide, 32 px lines) */
+export const TEXT_X = 32;
+export const TEXT_Y = 112;
+export const LINE = 32;
+/** under the text: a gap, the 24-px language chip, then the card's bottom padding */
+export const CHIP_GAP = 24;
+export const CHIP_HEIGHT = 24;
+export const CARD_PADDING = 32;
+
+/** the waveform: 32 bars, 6 px wide every 12 px from x = 112, centred on y = 60 */
+export const BARS = 32;
+export const BAR_X = 112;
+export const BAR_STEP = 12;
+export const BAR_CENTRE = 60;
+export const BAR_WIDTH = 6;
+/** the thin track's width (= --track-width) */
+export const TRACK_WIDTH = 378;
+
+/** the centres of the two buttons, in the card */
+export const PLAY_CENTRE: readonly [number, number] = [60, 60];
+export const TRANSCRIBE_CENTRE: readonly [number, number] = [668, 60];
+/** the pointer's tip within its 32-px icon */
+export const CURSOR_TIP: readonly [number, number] = [6, 3.5];
+```
+
+#### `src/components/Stage.tsx` (copy this exactly)
+```tsx
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { DESCRIPTION } from "../content";
+import { fitScale } from "../lib/geometry";
+import s from "./Stage.module.css";
+
+// The window and the 1080 × 1080 stage in its centre, scaled to fit. The stage doesn't clip: its backdrop canvas runs
+// on past the square to the window's edges. ref: the outermost element, which the engine searches for its parts.
+export function Stage({ children, ref }: { children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const fit = () => el.style.setProperty("--scale", String(fitScale()));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
+  // the viewport carries --scale, and is also the element handed to the caller's ref
+  const setViewport = (el: HTMLDivElement | null) => {
+    viewport.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  };
+
+  return (
+    <div ref={setViewport} className={s.viewport}>
+      <div className={s.stage} data-part="stage" role="img" aria-label={DESCRIPTION}>
+        {children}
+      </div>
+    </div>
+  );
+}
+```
+
+#### `src/components/Stage.module.css` (copy this exactly)
+```css
+/* the window: the stage sits in its centre (--scale is set from src/lib/geometry.ts) */
+.viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--page);
+}
+
+/* a 6 % film grain, over the whole window */
+.viewport::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .7 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* the 1080 × 1080 design, centred and scaled as a whole */
+.stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--stage);
+  height: var(--stage);
+  transform: translate(-50%, -50%) scale(var(--scale, 1));
+}
+
+/* hidden until the engine has drawn the first frame */
+.stage:not([data-live]) > * {
+  visibility: hidden;
+}
+```
+
+### 2. Light (`Backdrop.tsx`, `src/lib/backdrop.ts`)
+Two canvases, one canvas px per stage px: first (behind) the surround, 1680 × 1680 at (−300, −300); then the stage's
+own 1080 × 1080 at (0, 0), which is exactly the original's. Both get the same drawing every frame (the surround
+translated by 300). Keep them separate: one big canvas shifts the gradients' dithering inside the square by up to 3
+levels.
+
+#### `src/lib/backdrop.ts` (copy this exactly)
+```ts
+// The page's light: three soft glows drifting once round per loop over the grey, drawn on canvases each frame:
+// the stage's own 1080 × 1080 canvas, and behind it a surround canvas that reaches BACKDROP_OVERHANG px past the
+// square on every side, so the light runs on to the window's edges. Coordinates here are stage px.
+import { BACKDROP_OVERHANG, STAGE } from "./geometry";
+import { LOOP } from "./motion";
+
+const PAGE = "#E9E9EB";
+const CLEAR = "rgba(233,233,235,0)";
+
+/** each glow: its centre at loop phase p (radians), its radius and its colour at the centre */
+const GLOWS: { at: (p: number) => [number, number]; r: number; color: string }[] = [
+  { at: (p) => [540 + Math.cos(p) * 120, 300 + Math.sin(p) * 60], r: 520, color: "rgba(250,250,251,.9)" },
+  { at: (p) => [300 + Math.sin(p) * 80, 820], r: 460, color: "rgba(247,247,248,.35)" },
+  { at: (p) => [860, 760 + Math.cos(p) * 70], r: 420, color: "rgba(255,120,90,.2)" },
+];
+
+/** the surround canvas's side, stage px */
+export const SURROUND_SIZE = STAGE + 2 * BACKDROP_OVERHANG;
+
+/** draw the light at loop time t on a canvas whose top-left corner is `overhang` px up and left of the stage's */
+export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number, overhang = 0) {
+  const size = STAGE + 2 * overhang;
+  ctx.setTransform(1, 0, 0, 1, overhang, overhang);
+  ctx.fillStyle = PAGE;
+  ctx.fillRect(-overhang, -overhang, size, size);
+  const p = (t / LOOP) * Math.PI * 2;
+  for (const glow of GLOWS) {
+    const [x, y] = glow.at(p);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, glow.r);
+    g.addColorStop(0, glow.color);
+    g.addColorStop(1, CLEAR);
+    ctx.fillStyle = g;
+    ctx.fillRect(-overhang, -overhang, size, size);
+  }
+}
+```
+
+#### `src/components/Backdrop.tsx` (copy this exactly)
+```tsx
+import { SURROUND_SIZE } from "../lib/backdrop";
+import { BACKDROP_OVERHANG, STAGE } from "../lib/geometry";
+import s from "./Backdrop.module.css";
+
+// The drifting light behind the note, redrawn by the engine every frame, one canvas px per stage px: the stage's
+// canvas, and behind it the surround, which carries the same light on past the square's edges.
+export function Backdrop() {
+  return (
+    <>
+      <canvas
+        className={s.canvas}
+        data-part="surround"
+        width={SURROUND_SIZE}
+        height={SURROUND_SIZE}
+        style={{ left: -BACKDROP_OVERHANG, top: -BACKDROP_OVERHANG, width: SURROUND_SIZE, height: SURROUND_SIZE }}
+        aria-hidden="true"
+      />
+      <canvas className={s.canvas} data-part="backdrop" width={STAGE} height={STAGE} style={{ left: 0, top: 0 }} />
+    </>
+  );
+}
+```
+
+#### `src/components/Backdrop.module.css` (copy this exactly)
+```css
+.canvas {
+  position: absolute;
+  display: block;
+}
+```
+
+### 3. The note (`Note.tsx`, `PlayButton.tsx`, `TranscribeButton.tsx`)
+The note (x 180, 720 wide) holds the meta line and the card. Inside the card, back to front (this order is the
+stacking order): the play button (play icon, then pause icon), the progress dot field, the highlight pill, the transcript layer
+(section 4), the time, the transcribe button, the chip.
+
+#### `src/components/Note.tsx` (copy this exactly)
+```tsx
+import { LANGUAGE, META, SENDER } from "../content";
+import { PlayButton } from "./PlayButton";
+import { Transcript } from "./Transcript";
+import { TranscribeButton } from "./TranscribeButton";
+import s from "./Note.module.css";
+
+// The voice note: the sender's line above a white card. In the card, back to front: the play button, the thin track,
+// the highlight pill, the waveform / skeletons / words, the time, the transcribe button and the language chip. The
+// engine sets the note's top, opacity and blur, and the card's height, every frame.
+export function Note() {
+  return (
+    <div className={s.note} data-part="note">
+      <div className={s.meta}>
+        <b className={s.sender}>{SENDER}</b>
+        {META}
+      </div>
+      <div className={s.card} data-part="card">
+        <PlayButton />
+        <div className={s.track} data-part="track">
+          <i className={s.trackFill} data-part="track-fill" />
+        </div>
+        <div className={s.highlight} data-part="highlight" />
+        <Transcript />
+        <div className={s.time} data-part="time">
+          0:00
+        </div>
+        <TranscribeButton />
+        <div className={s.chip} data-part="chip">
+          {LANGUAGE}
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+#### `src/components/Note.module.css` (copy this exactly)
+```css
+/* the note: 720 px wide; its top, opacity, blur and lift are set every frame */
+.note {
+  position: absolute;
+  left: var(--note-x);
+  top: 0;
+  width: var(--note-width);
+  will-change: transform, opacity, filter;
+}
+
+.meta {
+  position: absolute;
+  left: var(--meta-x);
+  top: var(--meta-y);
+  font-size: var(--meta-size);
+  line-height: var(--meta-line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sender {
+  font-weight: var(--meta-strong-weight);
+  color: var(--ink);
+}
+
+/* the card: its height is set every frame */
+.card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--note-width);
+  border-radius: var(--card-radius);
+  background: var(--card-fill);
+  box-shadow: var(--card-shadow);
+}
+
+.track {
+  position: absolute;
+  left: var(--track-x);
+  top: var(--track-y);
+  width: var(--track-width);
+  height: var(--track-height);
+  border-radius: var(--track-radius);
+  background: radial-gradient(circle at center, var(--dot-ghost) 1.6px, transparent 2.1px) -3px 0 / 12px 8px;
+}
+
+.trackFill {
+  position: absolute;
+  left: 0;
+  top: var(--track-row-y);
+  height: var(--track-row);
+  background: radial-gradient(circle at center, var(--hot) 2.75px, transparent 3.15px) -3px 0 / 12px 6px repeat-x;
+}
+
+/* the playhead: a selected dot, ink with a faint ring */
+.trackFill::after {
+  content: "";
+  box-sizing: border-box;
+  position: absolute;
+  right: -5px;
+  top: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2.5px #fff, 0 0 0 4px rgba(17, 17, 17, 0.18);
+}
+
+.highlight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: var(--highlight-height);
+  border-radius: var(--highlight-radius);
+  background: var(--highlight-fill);
+}
+
+.time {
+  position: absolute;
+  left: var(--time-x);
+  top: var(--time-y);
+  font-size: var(--time-size);
+  line-height: var(--time-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* the language chip: its top is set once the words are measured */
+.chip {
+  position: absolute;
+  left: var(--chip-x);
+  height: var(--chip-height);
+  padding: var(--chip-padding);
+  border-radius: var(--chip-radius);
+  background: var(--chip-fill);
+  font-size: var(--chip-size);
+  line-height: var(--chip-height);
+  color: var(--chip-color);
+  white-space: nowrap;
+}
+```
+
+#### `src/components/PlayButton.tsx` (copy this exactly)
+```tsx
+import s from "./PlayButton.module.css";
+
+// The rounded-square play / pause button; the engine cross-fades the two icons and dips the button on the click.
+export function PlayButton() {
+  return (
+    <div className={s.play} data-part="play">
+      <svg className={s.icon} data-part="play-icon" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M6 3.6v12.8c0 .8.9 1.3 1.6.8l9.4-6.4a1 1 0 0 0 0-1.6L7.6 2.8C6.9 2.3 6 2.8 6 3.6z" fill="#fff" />
+      </svg>
+      <svg className={s.icon} data-part="pause-icon" viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="5" y="3" width="3.6" height="14" rx="1.2" fill="#fff" />
+        <rect x="11.4" y="3" width="3.6" height="14" rx="1.2" fill="#fff" />
+      </svg>
+    </div>
+  );
+}
+```
+
+#### `src/components/PlayButton.module.css` (copy this exactly)
+```css
+.play {
+  position: absolute;
+  left: var(--play-x);
+  top: var(--play-y);
+  width: var(--play-size);
+  height: var(--play-size);
+  border-radius: var(--play-radius);
+  background: var(--play-fill);
+}
+
+.icon {
+  position: absolute;
+  left: var(--play-icon-inset);
+  top: var(--play-icon-inset);
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+```
+
+#### `src/components/TranscribeButton.tsx` (copy this exactly)
+```tsx
+import s from "./TranscribeButton.module.css";
+
+// The transcribe button: a "T" with a small "t". The engine turns it ink with a white icon while the text shows.
+export function TranscribeButton() {
+  return (
+    <div className={s.button} data-part="transcribe">
+      <svg
+        className={s.icon}
+        data-part="transcribe-icon"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="#111"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 5h9M7.5 5v11M12 10h5M14.5 10v6" />
+      </svg>
+    </div>
+  );
+}
+```
+
+#### `src/components/TranscribeButton.module.css` (copy this exactly)
+```css
+.button {
+  position: absolute;
+  left: var(--transcribe-x);
+  top: var(--transcribe-y);
+  width: var(--transcribe-size);
+  height: var(--transcribe-size);
+  border-radius: calc(var(--transcribe-size) / 2);
+  background: var(--transcribe-fill);
+  display: grid;
+  place-items: center;
+}
+
+.icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+```
+
+### 4. Waveform, skeletons and words (`Transcript.tsx`, `Measure.tsx`, `src/lib/waveform.ts`)
+One plain `<div>` holds, in this order, the 32 bars, the 34 skeletons and the 34 words (all absolutely placed in the
+card by the engine). Bars and skeletons are shown through the dot mask (see Transcript.module.css): a bar is a column
+of round dots, a skeleton a small field of them; the engine still sizes, places and colours them as plain boxes. The transcript is split on spaces into 34 words ("—" is one). A second copy of the text sits off
+stage (x −9999, 656 px wide, the words' type, `text-wrap: pretty`), one `<span>` per word with a space between: once
+the fonts are in, the engine reads each span's `offsetLeft`, `offsetTop` and `offsetWidth` (whole px) and places word
+j at (32 + offsetLeft, 112 + offsetTop). Host Grotesk sets the transcript on three lines (`offsetTop` steps
+of 32 px), so the card is 288 px tall. Word j grows out of bar round(j × 31 / 33): every bar carries at least one word, so the
+`FOLD` branch in the engine (bars with no word shrinking away) never runs with this transcript; keep it for shorter
+ones.
+
+#### `src/lib/waveform.ts` (copy this exactly)
+```ts
+// The waveform's 32 bar heights (seeded, the same every load) and which bar each word grows out of.
+import { WORDS } from "../content";
+import { BARS } from "./geometry";
+
+/** taller in the middle; 6 px minimum, even px */
+const SEED = 9;
+let seed = SEED;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+export const BAR_HEIGHTS = [...Array(BARS)].map((_, i) => {
+  const envelope = 0.45 + 0.55 * Math.sin((Math.PI * (i + 0.5)) / BARS);
+  return Math.max(6, Math.round(((8 + random() * 30) * envelope) / 2) * 2);
+});
+
+/** word j grows out of bar SOURCE[j], spread evenly over the bars; those bars hand over to their word */
+export const SOURCE = WORDS.map((_, j) => Math.round((j * (BARS - 1)) / (WORDS.length - 1)));
+export const SOURCE_BARS = new Set(SOURCE);
+```
+
+#### `src/components/Transcript.tsx` (copy this exactly)
+```tsx
+import { WORDS } from "../content";
+import { BARS } from "../lib/geometry";
+import s from "./Transcript.module.css";
+
+// The waveform's 32 bars, then one skeleton and one word per word of the transcript. The engine places, sizes and
+// colours all of them every frame.
+export function Transcript() {
+  return (
+    <div>
+      {Array.from({ length: BARS }, (_, i) => (
+        <div key={`b${i}`} className={s.bar} data-part="bar" />
+      ))}
+      {WORDS.map((_, j) => (
+        <div key={`s${j}`} className={s.skeleton} data-part="skeleton" />
+      ))}
+      {WORDS.map((word, j) => (
+        <div key={`w${j}`} className={s.word} data-part="word">
+          {word}
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+#### `src/components/Transcript.module.css` (copy this exactly)
+```css
+.bar,
+.skeleton {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, width, height;
+}
+
+/* every quantity is a dot: a bar is a column of whole dots, a skeleton a small field of them */
+.bar,
+.skeleton {
+  -webkit-mask: var(--dot-mask) center / var(--dot-cell) space;
+  mask: var(--dot-mask) center / var(--dot-cell) space;
+  border-radius: 0 !important; /* the engine's pill corners would cut the outer dots */
+}
+
+.bar {
+  width: var(--bar-width);
+  border-radius: var(--bar-radius);
+}
+
+.word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: var(--word-size);
+  line-height: var(--word-line);
+  white-space: nowrap;
+  letter-spacing: var(--word-tracking);
+  will-change: opacity, filter, transform;
+}
+```
+
+#### `src/components/Measure.tsx` (copy this exactly)
+```tsx
+import { Fragment } from "react";
+import { WORDS } from "../content";
+import s from "./Measure.module.css";
+
+// The transcript laid out off stage, 656 px wide with the browser's own wrapping (text-wrap: pretty): the engine
+// reads each word's place and width from it once the fonts are in.
+export function Measure() {
+  return (
+    <div className={s.measure} aria-hidden="true">
+      {WORDS.map((word, j) => (
+        <Fragment key={j}>
+          {j > 0 && " "}
+          <span data-part="measure-word">{word}</span>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+```
+
+#### `src/components/Measure.module.css` (copy this exactly)
+```css
+.measure {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: var(--text-width);
+  font-size: var(--word-size);
+  line-height: var(--word-line);
+  letter-spacing: var(--word-tracking);
+  text-wrap: pretty;
+}
+```
+
+### 5. Pointer, scene and app (`Cursor.tsx`, `VoiceToText.tsx`, `App.tsx`, `main.tsx`, `index.html`, `src/lib/fonts.ts`)
+The scene, back to front: the two canvases, the note, the off-stage copy, the pointer (z-index 50). On mount the
+scene creates the engine, waits for the font (Host Grotesk 400 and 500; at most 3 s), then starts the loop,
+or with reduced motion draws one still.
+
+#### `src/components/Cursor.tsx` (copy this exactly)
+```tsx
+import s from "./Cursor.module.css";
+
+// The pointer that clicks play, then transcribe; the engine moves, dips and fades it.
+export function Cursor() {
+  return (
+    <svg className={s.cursor} data-part="cursor" viewBox="0 0 32 32" aria-hidden="true">
+      <path
+        d="M6 3.5v21l5.6-5.2 3.6 8.2 3.6-1.6-3.6-8h7.6z"
+        fill="#111"
+        stroke="#fff"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+```
+
+#### `src/components/Cursor.module.css` (copy this exactly)
+```css
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cursor-size);
+  height: var(--cursor-size);
+  z-index: 50;
+  pointer-events: none;
+}
+```
+
+#### `src/components/VoiceToText.tsx` (copy this exactly)
+```tsx
+import { useLayoutEffect, useRef } from "react";
+import { fontsReady } from "../lib/fonts";
+import { createVoiceNote } from "../lib/voiceNote";
+import { Backdrop } from "./Backdrop";
+import { Cursor } from "./Cursor";
+import { Measure } from "./Measure";
+import { Note } from "./Note";
+import { Stage } from "./Stage";
+
+// The scene, back to front: the drifting light, the note (the sender's line and the card), the off-stage copy the
+// words are measured from, and the pointer. The engine (src/lib/voiceNote.ts) takes it over at mount and, once the
+// fonts are in, loops for ever. With reduced motion it draws one still instead.
+export function VoiceToText() {
+  const root = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    const note = createVoiceNote(root.current);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    void fontsReady().then(() => (still ? note.still() : note.start())); // after an unmount, both do nothing
+    return () => note.dispose();
+  }, []);
+
+  return (
+    <Stage ref={root}>
+      <Backdrop />
+      <Note />
+      <Measure />
+      <Cursor />
+    </Stage>
+  );
+}
+```
+
+#### `src/lib/fonts.ts` (copy this exactly)
+```ts
+// Wait for Host Grotesk (400 and 500), at most 3 s.
+const FACES = ['400 1em "Host Grotesk"', '500 1em "Host Grotesk"'];
+
+export function fontsReady(): Promise<void> {
+  const loads = Promise.all(FACES.map((face) => document.fonts.load(face).catch(() => [])));
+  const cap = new Promise((resolve) => window.setTimeout(resolve, 3000));
+  return Promise.race([loads, cap]).then(() => undefined);
+}
+```
+
+#### `src/App.tsx` (copy this exactly)
+```tsx
+import { VoiceToText } from "./components/VoiceToText";
+
+export function App() {
+  return <VoiceToText />;
+}
+```
+
+#### `src/main.tsx` (copy this exactly)
+```tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./styles/fonts.css";
+import "./styles/tokens.css";
+import "./styles/global.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+```
+
+#### `index.html` (copy this exactly)
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice to Text</title>
+    <meta
+      name="description"
+      content="Voice to Text: a voice note's waveform bars stretch into word skeletons and resolve into the transcript, playback highlights the words, then the text folds back into the waveform."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&display=block" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+## Motion
+One frame loop. Each frame: t = (seconds since the fonts were in) wrapped to the 10-s loop, then everything is drawn
+from t. "Quintic out", "cubic in-out" and "cubic in" are the curves in `math.ts`, each clamping its input to 0 … 1.
+m is the morph (waveform → text), 0 → 1 over 1.9 – 2.9 s and 1 → 0 over 8.1 – 9.1 s; p is the playback position.
+
+| t (s) | What happens | How |
+|---|---|---|
+| 0 – 0.8 | the note comes in: opacity 0 → 1, blur 8 → 0 px, 20 px → 0 lower | quintic out |
+| 0.1 – 0.4 | the pointer fades in, then moves (keyframes 0.15 → 0.62) from (980, 1000) to the play button's centre, hopping 40 px up on moves over 200 px | cubic in-out |
+| 0.7 | play click: the pointer dips to 86 % and the button to 94 % (bells 0.07 / 0.08 s wide); play → pause cross-fade over 0.25 s, each icon scaling from 0.8 | quintic out |
+| 0.7 – 1.9 | p 0 → 0.12 (time 0:00 → 0:01 at about 1.41 s); bars within ~2 of the playhead bounce: height × (1 + 0.28 × bell × sin(18 t + 1.7 i)) | linear |
+| 1.5 – 1.85 | the pointer moves to the transcribe button | cubic in-out |
+| 1.9 | transcribe click: the button dips to 92 %, turns ink `#111` over 0.3 s (icon white) | quintic out |
+| 1.9 – 3.2 | p creeps 0.12 → 0.14 | linear |
+| 1.9 – 2.7 | the card grows 120 → 288 px, re-centred each frame (the note's top 480 → 396) | cubic in-out |
+| 1.9 – 2.9 | m 0 → 1: every bar carries a word, so all 32 hide as m passes 0.001 (a bar with no word, with a shorter transcript, would shrink and fade, left to right: `FOLD`); word j's skeleton runs e = cubic in-out(1.6 m − 0.018 j) from its bar to the word's box, paling to the skeleton grey; from e 0.75 the word fades in, un-blurs 6 → 0 px and rises 6 px, the skeleton fading to 0.001 | cubic in-out |
+| 2.4 – 3.0 | the pointer follows the button down as the card grows; 3.0 – 3.7 it leaves to (1020, 1040), fading out over 3.5 – 3.8 | cubic in-out |
+| m 0.55 – 0.85 / 0.8 – 1 | the dot-field track fades in (its coral row lengthens with p, in 12 px steps of whole dots); the chip fades in and rises 8 px | linear |
+| 3.2 – 7.7 | p 0.14 → 1 (0:01 → 0:14); f = 34 p: word ⌊f⌋ dark coral `rgb(194,62,28)` on the pill, words before it ink, after it pale `rgb(173,173,178)`; the pill (fading in over 3.2 – 3.5) glides from the previous word over the first 0.3 of each word on the same line, jumps at a line start | cubic in-out |
+| 7.7 | pause → play over 0.25 s; the pill is gone | quintic out |
+| 8.1 – 9.1 | m 1 → 0: the same moves backwards, last word first (stagger 0.018 × (33 − j)); the transcribe button turns back to `#F3F3F4` over 0.3 s | cubic in-out |
+| 8.4 – 9.2 | the card shrinks 288 → 120 px | cubic in-out |
+| 8.7 | p resets to 0 (0:00) | switch |
+| 9.2 – 9.35 | the waveform card at rest | |
+| 9.35 – 9.9 | the note fades out: opacity → 0, blur → 6 px, 12 px lower | cubic in |
+| 9.9 – 10 | the empty stage; the loop starts again | |
+
+### `src/lib/math.ts` (copy this exactly)
+```ts
+// Small helpers and the easing curves the motion uses (each clamps its input to 0 … 1).
+
+export type Rgb = readonly [number, number, number];
+
+export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** quintic out */
+export const easeOut = (t: number) => {
+  t = clamp(t);
+  return 1 - Math.pow(1 - t, 5);
+};
+/** cubic in-out */
+export const easeInOut = (t: number) => {
+  t = clamp(t);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+/** cubic in */
+export const easeIn = (t: number) => {
+  t = clamp(t);
+  return t * t * t;
+};
+/** a bell, 1 at x = 0 and about 0.37 at x = ±w */
+export const bell = (x: number, w: number) => Math.exp(-Math.pow(x / w, 2));
+
+/** a colour between a and b, each channel rounded */
+export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
+  Math.round(lerp(a[0], b[0], t)),
+  Math.round(lerp(a[1], b[1], t)),
+  Math.round(lerp(a[2], b[2], t)),
+];
+export const rgb = (c: Rgb) => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+/** m:ss, rounded down to the second */
+export const clock = (s: number) => {
+  s = Math.floor(s);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+};
+```
+
+### `src/lib/motion.ts` (copy this exactly)
+```ts
+// Every motion number, in seconds of the 10-s loop unless said otherwise, and the colours that animate.
+import type { Rgb } from "./math";
+
+export const LOOP = 10;
+/** the voice note's own length, shown as 0:14 (playback runs through it faster than real time) */
+export const NOTE_SECONDS = 14;
+/** the reduced-motion still: the whole transcript read, the play icon back */
+export const STILL_AT = 8;
+
+/** the beats: play is clicked, transcribe is clicked, the text is in and the highlight starts, playback ends, and the
+    text starts to fold back into the waveform */
+export const T_PLAY = 0.7;
+export const T_TRANSCRIBE = 1.9;
+export const T_TEXT = 3.2;
+export const T_END = 7.7;
+export const T_BACK = 8.1;
+
+/** playback position, 0 → 1: to 12% by the transcribe click, a creep of 2% while the words form, then on to the end;
+    it holds at the end, then resets to 0 this long after T_BACK */
+export const PROGRESS = { atTranscribe: 0.12, creep: 0.02, atText: 0.14, resetAfter: 0.6 };
+
+/** the note comes in (blurred, from 20 px lower) and, at the end of the loop, goes out (blurring, sinking 12 px) */
+export const ENTER = { duration: 0.8, blur: 8, rise: 20 };
+export const EXIT = { at: 9.35, duration: 0.55, blur: 6, drop: 12 };
+
+/** the waveform ⇄ text morph takes 1 s each way; the card's height leads it on the way out and follows it, 0.3 s late,
+    on the way back */
+export const MORPH = { duration: 1.0 };
+export const GROW = { duration: 0.8, backDelay: 0.3 };
+
+/** play ⇄ pause icon cross-fade (each scales from 0.8) and the transcribe button's colour swap */
+export const ICON = { duration: 0.25, scaleFrom: 0.8, scaleBy: 0.2 };
+export const TRANSCRIBE = { duration: 0.3 };
+/** the thin track fades in over this stretch of the morph */
+export const TRACK = { from: 0.55, over: 0.3 };
+
+/** while playing, the bars round the playhead bounce */
+export const BOUNCE = { gain: 0.28, width: 1.6, speed: 18, phase: 1.7 };
+/** the bars no word grows from shrink and fade away, left to right (with this transcript every bar has a word) */
+export const FOLD = { rate: 2.2, stagger: 0.6 };
+
+/** each word's skeleton: it leaves its bar after a stagger (word by word, the other way on the way back), grows to the
+    word's box (4 px wider each side, 4 px in from the line's top, 24 px tall), pales to the skeleton grey, and in the
+    last quarter of its move the real word blurs and rises 6 px into place over it */
+export const SKELETON = { rate: 1.6, stagger: 0.018, padX: 4, padY: 4, height: 24, pale: 1.3, wordFrom: 0.75, wordOver: 0.25, keep: 0.999 };
+export const WORD = { blur: 6, rise: 6 };
+
+/** the pill behind the spoken word: shown once the morph is 90% done and fading in from T_TEXT; it glides to the
+    next word (on the same line) over the first 0.3 of a word, 6 px of padding each side */
+export const HIGHLIGHT = { from: 0.9, over: 0.1, fadeIn: 0.3, glide: 0.3, pad: 6 };
+/** the language chip rises 8 px in over the end of the morph */
+export const CHIP = { from: 0.8, over: 0.2, rise: 8 };
+
+/** buttons dip when clicked */
+export const PRESS = { width: 0.08, play: 0.06, transcribe: 0.08 };
+
+/** the pointer: keyframes (time, place) eased in-out, with a 40-px hop on long moves. "off" is outside the card at
+    the bottom right; the tip goes to the play button, then the transcribe button, follows it as the card grows, then
+    leaves. It fades in and out, and dips on each click (the beats in CLICKS). */
+export const CURSOR = {
+  away: [980, 1000] as const,
+  gone: [1020, 1040] as const,
+  hopOver: 200,
+  hop: 40,
+  fadeIn: { at: 0.1, over: 0.3 },
+  fadeOut: { at: 3.5, over: 0.3 },
+  press: { width: 0.07, depth: 0.14 },
+  // the times of the keyframes, in order: away, away, play, play, play, transcribe, transcribe (grown), hold, gone, gone
+  times: [0, 0.15, 0.62, 0.9, 1.5, 1.85, 2.4, 3.0, 3.7, 10],
+};
+export const CLICKS = [T_PLAY, T_TRANSCRIBE];
+
+/** colours that animate */
+export const INK: Rgb = [17, 17, 17];
+/** played waveform dots: the one accent */
+export const HOT: Rgb = [242, 84, 45];
+export const GREY: Rgb = [200, 200, 205];
+export const SKELETON_GREY: Rgb = [226, 226, 230];
+/** the word being spoken: accent ink on the accent tint pill */
+export const BLUE: Rgb = [194, 62, 28];
+export const MUTED: Rgb = [173, 173, 178];
+export const BUTTON: Rgb = [243, 243, 244];
+export const WHITE: Rgb = [255, 255, 255];
+```
+
+### `src/lib/voiceNote.ts` (copy this exactly)
+```ts
+// The engine: one function draws the whole piece from the loop's time, and a frame loop calls it with the seconds
+// since the start. Each draw writes the parts' styles directly (the DOM is rendered once by React), in a fixed order:
+// the backdrop (surround, then the stage's canvas), the note and its card, the buttons and time, the waveform, the skeletons and words, the highlight,
+// the language chip and the pointer.
+//
+// Recording: window.__render(t) draws loop time t (any t, wrapped), window.__LOOP is the loop's length, and if
+// window.__MANUAL is truthy when the engine starts (or the page has ?rec), there is no frame loop: it draws t = 0 and
+// waits for __render calls. Space or R (without a modifier) restarts the loop.
+import { drawBackdrop } from "./backdrop";
+import {
+  BACKDROP_OVERHANG,
+  BAR_CENTRE,
+  BAR_STEP,
+  BAR_WIDTH,
+  BAR_X,
+  BARS,
+  CARD_HEIGHT,
+  CARD_PADDING,
+  CHIP_GAP,
+  CHIP_HEIGHT,
+  CURSOR_TIP,
+  LINE,
+  NOTE_X,
+  PLAY_CENTRE,
+  STAGE,
+  TEXT_X,
+  TEXT_Y,
+  TRACK_WIDTH,
+  TRANSCRIBE_CENTRE,
+} from "./geometry";
+import { bell, clamp, clock, easeIn, easeInOut, easeOut, lerp, mix, rgb } from "./math";
+import * as M from "./motion";
+import { BAR_HEIGHTS, SOURCE, SOURCE_BARS } from "./waveform";
+
+declare global {
+  interface Window {
+    __render?: (t: number) => void;
+    __LOOP?: number;
+    __MANUAL?: unknown;
+  }
+}
+
+export type VoiceNote = {
+  /** measure the words, then start the loop now (t = 0: the stage just before the note comes in) */
+  start(): void;
+  /** measure the words and draw the reduced-motion still, no loop */
+  still(): void;
+  /** stop the loop; start() and still() do nothing afterwards */
+  dispose(): void;
+};
+
+type Word = { x: number; y: number; w: number };
+type Point = readonly [number, number];
+
+/** playback position, 0 → 1 */
+function progress(t: number) {
+  const P = M.PROGRESS;
+  if (t < M.T_PLAY) return 0;
+  if (t < M.T_TRANSCRIBE) return lerp(0, P.atTranscribe, (t - M.T_PLAY) / (M.T_TRANSCRIBE - M.T_PLAY));
+  if (t < M.T_TEXT) return P.atTranscribe + P.creep * ((t - M.T_TRANSCRIBE) / (M.T_TEXT - M.T_TRANSCRIBE));
+  if (t < M.T_END) return lerp(P.atText, 1, (t - M.T_TEXT) / (M.T_END - M.T_TEXT));
+  return t < M.T_BACK + P.resetAfter ? 1 : 0;
+}
+
+/** the waveform → text morph, 0 → 1 (and back to 0 from T_BACK) */
+const morph = (t: number) =>
+  t < M.T_BACK ? clamp((t - M.T_TRANSCRIBE) / M.MORPH.duration) : 1 - clamp((t - M.T_BACK) / M.MORPH.duration);
+
+/** the note's top for a card of height h: the card is centred on the stage */
+const noteTop = (h: number) => Math.round(STAGE / 2 - h / 2);
+
+/** the pointer's tip at time t, for the card's top before (top0) and after (top1) it grows */
+function cursorAt(t: number, top0: number, top1: number): Point {
+  const C = M.CURSOR;
+  const play: Point = [NOTE_X + PLAY_CENTRE[0], top0 + PLAY_CENTRE[1]];
+  const transcribe: Point = [NOTE_X + TRANSCRIBE_CENTRE[0], top0 + TRANSCRIBE_CENTRE[1]];
+  const grown: Point = [NOTE_X + TRANSCRIBE_CENTRE[0], top1 + TRANSCRIBE_CENTRE[1]];
+  const places: Point[] = [C.away, C.away, play, play, play, transcribe, grown, grown, C.gone, C.gone];
+  for (let i = 0; i < places.length - 1; i++) {
+    const a = C.times[i];
+    const b = C.times[i + 1];
+    const pa = places[i];
+    const pb = places[i + 1];
+    if (t >= a && t <= b) {
+      const e = easeInOut((t - a) / (b - a));
+      const hop = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > C.hopOver ? C.hop : 0;
+      return [lerp(pa[0], pb[0], e), lerp(pa[1], pb[1], e) - Math.sin(Math.PI * e) * hop];
+    }
+  }
+  return places[places.length - 1];
+}
+
+export function createVoiceNote(root: HTMLElement): VoiceNote {
+  const one = <T extends Element = HTMLElement>(name: string): T => {
+    const el = root.querySelector<T>(`[data-part="${name}"]`);
+    if (!el) throw new Error(`voice-to-text: no [data-part="${name}"]`);
+    return el;
+  };
+  const all = <T extends Element = HTMLElement>(name: string) => [...root.querySelectorAll<T>(`[data-part="${name}"]`)];
+
+  const stage = one("stage");
+  const surround = one<HTMLCanvasElement>("surround").getContext("2d");
+  const backdrop = one<HTMLCanvasElement>("backdrop").getContext("2d");
+  const note = one("note");
+  const card = one("card");
+  const playIcon = one<SVGSVGElement>("play-icon");
+  const pauseIcon = one<SVGSVGElement>("pause-icon");
+  const playButton = one("play");
+  const time = one("time");
+  const transcribe = one("transcribe");
+  const transcribeIcon = one<SVGSVGElement>("transcribe-icon");
+  const track = one("track");
+  const trackFill = one("track-fill");
+  const bars = all("bar");
+  const skeletons = all("skeleton");
+  const words = all("word");
+  const highlight = one("highlight");
+  const chip = one("chip");
+  const measure = all("measure-word");
+  const cursor = one<SVGSVGElement>("cursor");
+
+  const N = words.length;
+  const LENGTH = " / " + clock(M.NOTE_SECONDS);
+  // set by setup(), once the fonts are in
+  let WORDS: Word[] = [];
+  let FULL_HEIGHT = CARD_HEIGHT;
+
+  let disposed = false;
+  let live = false;
+  let raf = 0;
+  let t0 = 0;
+
+  function render(time_: number) {
+    const t = ((time_ % M.LOOP) + M.LOOP) % M.LOOP;
+    if (surround) drawBackdrop(surround, t, BACKDROP_OVERHANG);
+    if (backdrop) drawBackdrop(backdrop, t);
+
+    // 1. the note comes in and goes out; the card's height follows the morph (leading it out, following it back)
+    const enter = easeOut(t / M.ENTER.duration);
+    const exit = easeIn((t - M.EXIT.at) / M.EXIT.duration);
+    const vis = enter * (1 - exit);
+    const m = morph(t);
+    const grow =
+      t < M.T_BACK
+        ? easeInOut((t - M.T_TRANSCRIBE) / M.GROW.duration)
+        : 1 - easeInOut((t - M.T_BACK - M.GROW.backDelay) / M.GROW.duration);
+    const H = lerp(CARD_HEIGHT, FULL_HEIGHT, grow);
+    const top = noteTop(H);
+    note.style.opacity = String(vis);
+    note.style.top = top + "px";
+    note.style.filter = `blur(${((1 - enter) * M.ENTER.blur + exit * M.EXIT.blur).toFixed(2)}px)`;
+    note.style.transform = `translateY(${((1 - enter) * M.ENTER.rise + exit * M.EXIT.drop).toFixed(2)}px)`;
+    card.style.height = H.toFixed(2) + "px";
+
+    // 2. play ⇄ pause, the time, the transcribe button
+    const p = progress(t);
+    const playing = t > M.T_PLAY && t < M.T_END;
+    const pz =
+      t < M.T_PLAY
+        ? 0
+        : playing
+          ? easeOut((t - M.T_PLAY) / M.ICON.duration)
+          : 1 - easeOut((t - M.T_END) / M.ICON.duration);
+    playIcon.style.opacity = String(1 - pz);
+    pauseIcon.style.opacity = String(pz);
+    playIcon.style.transform = `scale(${M.ICON.scaleFrom + M.ICON.scaleBy * (1 - pz)})`;
+    pauseIcon.style.transform = `scale(${M.ICON.scaleFrom + M.ICON.scaleBy * pz})`;
+    time.textContent = clock(p * M.NOTE_SECONDS) + LENGTH;
+    const ta =
+      t < M.T_BACK
+        ? easeOut((t - M.T_TRANSCRIBE) / M.TRANSCRIBE.duration)
+        : 1 - easeOut((t - M.T_BACK) / M.TRANSCRIBE.duration);
+    transcribe.style.background = rgb(mix(M.BUTTON, M.INK, ta));
+    transcribeIcon.style.stroke = rgb(mix(M.INK, M.WHITE, ta));
+
+    // 3. the thin track stands in for the waveform once there is text
+    track.style.opacity = String(clamp((m - M.TRACK.from) / M.TRACK.over));
+    trackFill.style.width = (p * TRACK_WIDTH).toFixed(1) + "px";
+
+    // 4. the bars: played ones coral, the rest grey; they bounce round the playhead; the ones no word grows from fold away
+    const ph = p * BARS;
+    bars.forEach((bar, i) => {
+      const played = i + 0.5 < ph;
+      let h = BAR_HEIGHTS[i];
+      if (playing && m < 0.01) {
+        const B = M.BOUNCE;
+        h *= 1 + B.gain * bell(i - ph, B.width) * Math.sin(t * B.speed + i * B.phase);
+      }
+      if (SOURCE_BARS.has(i)) bar.style.opacity = m > 0.001 ? "0" : "1";
+      else {
+        const k = clamp(m * M.FOLD.rate - (i / BARS) * M.FOLD.stagger);
+        h *= 1 - easeInOut(k);
+        bar.style.opacity = String(1 - k);
+      }
+      bar.style.height = h.toFixed(2) + "px";
+      bar.style.background = rgb(played ? M.HOT : M.GREY);
+      bar.style.transform = `translate(${BAR_X + i * BAR_STEP}px,${(BAR_CENTRE - h / 2).toFixed(2)}px)`;
+    });
+
+    // 5. each word's skeleton leaves its bar, grows to the word's box and pales; the word resolves over it
+    const forward = t < M.T_BACK;
+    const S = M.SKELETON;
+    skeletons.forEach((skeleton, j) => {
+      const W = WORDS[j];
+      const bi = SOURCE[j];
+      const e = easeInOut(m * S.rate - (forward ? j : N - 1 - j) * S.stagger);
+      if (m <= 0.001) {
+        skeleton.style.opacity = "0";
+        return;
+      }
+      const bh = BAR_HEIGHTS[bi];
+      const x = lerp(BAR_X + bi * BAR_STEP, W.x - S.padX, e);
+      const y = lerp(BAR_CENTRE - bh / 2, W.y + S.padY, e);
+      const ww = lerp(BAR_WIDTH, W.w + 2 * S.padX, e);
+      const hh = lerp(bh, S.height, e);
+      const played = bi + 0.5 < ph;
+      skeleton.style.width = ww.toFixed(2) + "px";
+      skeleton.style.height = hh.toFixed(2) + "px";
+      skeleton.style.borderRadius = Math.min(ww, hh) / 2 + "px";
+      skeleton.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`;
+      skeleton.style.background = rgb(mix(played ? M.HOT : M.GREY, M.SKELETON_GREY, clamp(e * S.pale)));
+      const wv = clamp((e - S.wordFrom) / S.wordOver);
+      skeleton.style.opacity = String(1 - wv * S.keep);
+      const word = words[j];
+      word.style.opacity = String(wv);
+      word.style.filter = `blur(${((1 - wv) * M.WORD.blur).toFixed(2)}px)`;
+      word.style.transform = `translate(${W.x}px,${(W.y + (1 - wv) * M.WORD.rise).toFixed(2)}px)`;
+    });
+    if (m <= 0.001) words.forEach((word) => (word.style.opacity = "0"));
+
+    // 6. karaoke: words spoken so far turn ink, the current one dark coral on a pale pill that glides along the line
+    const f = p * N;
+    words.forEach((word, j) => {
+      const k = clamp(f - j);
+      word.style.color = rgb(j <= f && f < j + 1 ? M.BLUE : mix(M.MUTED, M.INK, k >= 1 ? 1 : 0));
+    });
+    const HL = M.HIGHLIGHT;
+    const hlO =
+      clamp((m - HL.from) / HL.over) * (p > 0 && p < 1 && t < M.T_END ? 1 : 0) * clamp((t - M.T_TEXT) / HL.fadeIn);
+    if (hlO > 0) {
+      const k = Math.min(N - 1, Math.floor(f));
+      const e = easeInOut((f - k) / HL.glide);
+      const A = WORDS[Math.max(0, k - 1)];
+      const B = WORDS[k];
+      const ee = A.y === B.y ? e : 1;
+      highlight.style.opacity = String(hlO);
+      highlight.style.width = (lerp(A.w, B.w, ee) + 2 * HL.pad).toFixed(2) + "px";
+      highlight.style.transform = `translate(${(lerp(A.x, B.x, ee) - HL.pad).toFixed(2)}px,${lerp(A.y, B.y, ee)}px)`;
+    } else highlight.style.opacity = "0";
+
+    // 7. the language chip
+    const lo = clamp((m - M.CHIP.from) / M.CHIP.over);
+    chip.style.opacity = String(lo);
+    chip.style.transform = `translateY(${((1 - lo) * M.CHIP.rise).toFixed(2)}px)`;
+
+    // 8. the pointer, and the buttons dipping as it clicks
+    const C = M.CURSOR;
+    const [cx, cy] = cursorAt(t, noteTop(CARD_HEIGHT), noteTop(FULL_HEIGHT));
+    const press = M.CLICKS.reduce((a, c) => Math.max(a, bell(t - c, C.press.width)), 0);
+    cursor.style.transform = `translate(${(cx - CURSOR_TIP[0]).toFixed(1)}px,${(cy - CURSOR_TIP[1]).toFixed(1)}px) scale(${(1 - C.press.depth * press).toFixed(3)})`;
+    cursor.style.opacity = String(
+      clamp(easeOut((t - C.fadeIn.at) / C.fadeIn.over) * (1 - easeOut((t - C.fadeOut.at) / C.fadeOut.over))),
+    );
+    playButton.style.transform = `scale(${(1 - M.PRESS.play * bell(t - M.T_PLAY, M.PRESS.width)).toFixed(3)})`;
+    transcribe.style.transform = `scale(${(1 - M.PRESS.transcribe * bell(t - M.T_TRANSCRIBE, M.PRESS.width)).toFixed(3)})`;
+  }
+
+  function draw(t: number) {
+    if (disposed) return;
+    render(t);
+    if (!live) {
+      live = true;
+      stage.setAttribute("data-live", "");
+    }
+  }
+
+  /** lay the words out from the browser's own wrapping of the off-stage copy, size the card for them, place each word
+      and the chip; publish the recorder hooks */
+  function setup() {
+    WORDS = measure.map((s) => ({ x: TEXT_X + s.offsetLeft, y: TEXT_Y + s.offsetTop, w: s.offsetWidth }));
+    const lines = Math.round((Math.max(...WORDS.map((w) => w.y)) - TEXT_Y) / LINE) + 1;
+    const textHeight = lines * LINE;
+    FULL_HEIGHT = TEXT_Y + textHeight + CHIP_GAP + CHIP_HEIGHT + CARD_PADDING;
+    chip.style.top = TEXT_Y + textHeight + CHIP_GAP + "px";
+    words.forEach((word, j) => (word.style.transform = `translate(${WORDS[j].x}px,${WORDS[j].y}px)`));
+    window.__LOOP = M.LOOP;
+    window.__render = draw;
+  }
+
+  const tick = () => {
+    draw((performance.now() - t0) / 1000);
+    raf = requestAnimationFrame(tick);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; // leave Cmd / Ctrl + R to the browser
+    if (e.code === "Space" || e.code === "KeyR") {
+      t0 = performance.now();
+      e.preventDefault();
+    }
+  };
+
+  return {
+    start() {
+      if (disposed) return;
+      setup();
+      if (new URLSearchParams(window.location.search).has("rec")) window.__MANUAL = 1;
+      t0 = performance.now();
+      window.addEventListener("keydown", onKey);
+      if (!window.__MANUAL) raf = requestAnimationFrame(tick);
+      else draw(0);
+    },
+    still() {
+      if (disposed) return;
+      setup();
+      draw(M.STILL_AT);
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKey);
+      if (window.__render === draw) {
+        delete window.__render;
+        delete window.__LOOP;
+      }
+    },
+  };
+}
+```
+
+### What to keep exactly
+- **Expressions and their order.** Every value is a fixed function of t, written as a string the way the original
+  wrote it: `toFixed(2)` for heights, places and blurs, `toFixed(1)` for the track and the pointer's place,
+  `toFixed(3)` for the dips, full precision for the icons' scale, the skeletons' radius and the pill's y. Don't
+  reorder the arithmetic, merge constants (e.g. `0.8 + 0.2 × x` stays two constants, `.12 + .02 × x` too) or swap the
+  curves: the floating-point results then match the original exactly.
+- **The words' places come from the browser**, measured once the fonts are in: whole px from `offsetLeft` /
+  `offsetTop` / `offsetWidth` of the off-stage spans. Measure, don't hard-code.
+- **The seed** in `waveform.ts` (9, a Park–Miller generator) and its 32 calls in bar order.
+- **The DOM order:** surround canvas, stage canvas, note (meta, card), off-stage copy, pointer; inside the card the
+  order in Layout 3; in the transcript layer the bars, then the skeletons, then the words. `will-change` stays on the
+  note, the bars, skeletons and words.
+- The DOM is rendered once; nothing in React state changes while it plays. Every frame writes every value.
+
+### Recording (`window.__render`, `window.__LOOP`, `window.__MANUAL`)
+Once the engine starts, `window.__render(t)` draws loop time t (any number; it wraps) and `window.__LOOP` is 10.
+If `window.__MANUAL` is truthy at that moment (set it before the page loads, e.g. in a recorder's init script), or
+the URL has `?rec`, there is no frame loop: the engine draws t = 0 and then only draws on `__render` calls. Setting
+`__MANUAL` later doesn't stop a running loop (as in the original). Space or R restarts the loop from t = 0; with
+Cmd, Ctrl or Alt held, or as a held key repeats, they do nothing (so Cmd / Ctrl + R still reloads the page).
+
+### Reduced motion (`prefers-reduced-motion: reduce`)
+Read once on mount. One still at t = 8.0 (the whole transcript read, all ink, "0:14 / 0:14", the play icon back, no
+pointer), drawn once the fonts are in; no frame loop.
+
+## Build order
+1. Create the project, delete the demo files, add `index.html`, `fonts.css`, `tokens.css`,
+   `global.css`, `main.tsx`, `content.ts`, `geometry.ts`, `math.ts`, `motion.ts`, `waveform.ts`, `backdrop.ts`.
+2. Add `Stage`, `Backdrop`, `PlayButton`, `TranscribeButton`, `Transcript`, `Note`, `Measure`, `Cursor`, `App`, and
+   `VoiceToText` as given but with its `useLayoutEffect` left out (and its now-unused imports), so it only renders the
+   stage. Temporarily delete the `.stage:not([data-live]) > *` rule in `Stage.module.css` (keep `root` and
+   `ref={root}`): at 1080 × 1080 you see a white 720-wide box with no height (only its shadow line) at the top of the
+   stage under "Mira Okafor · voice note · 09:41" (cut off above the stage), the play button and the transcribe button
+   in it, all 34 words piled up at the top left, the time and the chip, the pointer at the top left, and no light
+   (the canvases are blank until drawn; the grain layer sits over everything). Put the rule back.
+3. Add `fonts.ts` and `voiceNote.ts` and restore the given `VoiceToText.tsx`: the loop plays as in the timeline.
+4. Check reduced motion, `__MANUAL` / `?rec`, a resize mid-play, phone and wide windows, and the Done-when list.
+After steps 2, 3 and 4: run the project and check it before going on (after step 1 it can't build yet: `App.tsx`
+comes in step 2).
+
+## Done when
+- [ ] `npm run build` passes with TypeScript strict and `npm run lint` reports nothing; no console errors or warnings
+      in the production build.
+- [ ] 32 bars, 34 skeletons and 34 words are in the DOM; the off-stage spans make three lines (`offsetTop` steps of 32 px
+      from the first line); the chip's `top` is `232px` and the card is 288 px tall once the text shows.
+- [ ] With `__MANUAL` set before load, these read exactly in Chrome (the element's `style` as Chrome reads it back):
+      `__render(0.5)` → note top `480px`, opacity `0.992584`, filter `blur(0.06px)`; pointer
+      `translate(283.3px, 558.8px) scale(1)`; `__render(2.5)` → time `0:01 / 0:14`, track fill `48.8px`, pointer
+      `translate(842px, 452.5px) scale(1)`; `__render(5)` → card `288px`, note top `396px`, time `0:06 / 0:14`, track
+      fill `183px`, highlight opacity `1`; `__render(8.5)` → card `286.69px`, transcribe button `rgb(243, 243, 244)`.
+      (The words' own places and sizes follow the font's metrics: read them from the page, don't compare them.)
+- [ ] Playing in real time: one animation frame per display refresh (60 a second on a 60 Hz screen); the time label
+      changes from "0:00 / 0:14" to "0:01 / 0:14" about 1.41 s after the first frame and again every 10 s (the label
+      is rewritten every frame: compare its text, don't count mutations); Space and R restart the loop, Cmd / Ctrl
+      + R reloads the page.
+- [ ] 1440 × 900: a 900 px square, centred (nothing cut off); 1920 × 1080 and 2560 × 1080: no edge or colour step at
+      the square's sides; 390 × 844: the square fills the width, centred; no scroll at any size.
+- [ ] In development (`npm run dev`, StrictMode) the loop runs once per display refresh (60 a second on a 60 Hz screen, not
+      twice that).
+- [ ] Reduced motion shows the still described above, with no movement and no animation frames.
+
+## Make it yours
+- **Copy:** `src/content.ts`: the sender and the line after her name, the transcript (any length: the card grows to
+  fit its lines; with more or fewer words the bars are shared out evenly), the chip, and what a screen reader hears.
+- **Look:** `src/styles/tokens.css` for the card, buttons, dots, type and chip (the accent `--hot`, `--hot-ink` and
+  `--hot-tint` live there too, and the grain in `--grain-opacity`); the animated colours (ink, grey, skeleton
+  grey, the accent for played dots, the dark coral of the spoken word, the pale words) in `src/lib/motion.ts`; the light in `src/lib/backdrop.ts` (change
+  `--page` with it); the font in the `index.html` link and `--font-sans`.
+- **Timing:** `src/lib/motion.ts`, in seconds of the loop: `T_PLAY` and `T_TRANSCRIBE` are the clicks (the pointer's
+  keyframe times in `CURSOR.times` follow them), `T_TEXT` when the highlight starts, `T_END` when playback ends,
+  `T_BACK` when the text folds back.
+- **Another waveform:** `SEED` in `src/lib/waveform.ts`.
+- **Recording:** load the page with `?rec` and call `window.__render(t)` per frame, e.g. t = i / 60 for 600 frames,
+  for a frame-exact video of one loop.

@@ -1,0 +1,786 @@
+# Runloom Flip Pricing (Glow) — build prompt
+<!--⁠‌​‌‌‌‌‌​‌​‌​‌‌​​​‌​​​‌‌‌‌‌‌​‌​‌‌‌‌‌​​‌‌‌‌‌​‌‌​​​⁠ uberdesigner prompt format v1 · runloom-flip-pricing · v1.0.0 · style glow -->
+
+## Goal
+You're building one UI piece from Runloom (a made-up platform for running agents): **pricing plans on a split-flap
+board**. Switch the period from Monthly to Yearly and every price rolls in digit by digit, left to right, like a
+split-flap or LED board, landing on the yearly figure, while the billing notes and the feature rows reprint. It is
+shown on one dark screen (`#0E0E0E`) as an 11-second demo. In it:
+- **the switch**: a small segmented control at the top right, Monthly / Yearly −20 %, the active item filled with ink;
+- **three plans** side by side on an 8-px cell grid, each a card (`#161616`, a 1-px `#2A2A2A` line, radius 12, at
+  least 520 px tall): Starter ($0, "for one engineer"), Team ($49, "up to ten seats", the featured plan) and Scale
+  ($249, "for platform teams"); the name in Geist, the price in Geist Pixel Square (72 px), "/ month" and the notes in
+  Geist Mono, a hairline, the features each led by a pixel cross, and a full-width button at the bottom;
+- **the featured plan** set in the opposite theme (a white card, dark ink), with a "most teams" tag (a green
+  `#8FDC5C` cell and the words in a pill) and a green signal button; the other buttons are light ink;
+- **the roll**: when the period changes, each digit steps through a few figures (every 36 ms) and lands, one after
+  another from the left; the yearly price is the monthly × 0.8 rounded to whole dollars ($39, $199), and the note
+  turns into "billed $468 a year" / "billed $2,388 a year";
+- **the reprint**: the note and each feature row print in from the left in 12 steps (280 ms), the rows 40 ms apart;
+- **a drawn cursor**: a light block caret (8 × 16, difference blend) that becomes a 24-px cell frame over anything
+  clickable and shrinks a little when it presses.
+
+How the demo plays (seconds in the 11-s loop): the board mounts and its prices roll in from zeros; **1.1** the cursor
+glides to Yearly and **2.2** clicks it: the prices roll down by 20 % and the notes and rows reprint; **4.0–5.0** it moves
+onto Team’s button (the button takes its hover look: ink fill); **6.0** back to Monthly and **7.2** clicks it: the
+prices roll back; **8.6** it moves onto Scale's button; **9.9** it drifts back to rest at the bottom right. At 11 s the
+board mounts afresh, so the loop ends where it began. The cursor sends real pointer events (over, move, down, up,
+click) to the element under it, so the board can't tell it from a mouse. Any real input (a move, a touch, a key, the
+wheel) takes over at once and hides the cursor; after six quiet seconds the demo starts again from the top. Reduced
+motion: no demo, no roll, no reprint; the content is simply there.
+
+The original came as a React + Vite project; this build keeps the component and its demo as they were, loads the fonts
+from one stylesheet, makes the stage scroll wherever the plans stack, and adds frame-exact recording: `?rec` installs a
+virtual clock (`setTimeout`, `setInterval` and `requestAnimationFrame` wait in queues) and `window.__render(t)` steps it
+in 1/60-s frames up to second t (stepping on when t grows, restarting from 0 when it goes back), running what is due
+inside `flushSync` and pausing every CSS animation and transition at its exact time, so the same t always gives the
+same frame; `window.__ready`, `window.__duration` (11), `window.__fps` (60). No sound. Keep the look, the words, the
+motion and the timing as given; the user makes it theirs afterwards.
+
+**The Glow look.** Pure black ground with no pattern; the only thing on it is colour spilling out under the cards. The three plan cards are near-black, very round panels lit from inside: a coloured light rises from the bottom edge, spills up both sides and is held back from the text by a dark shade, with a thin lit rim and fine film grain. Starter glows emerald, Team iris, Scale coral. Team, the featured plan, burns at full strength with a bigger bloom and the only white button, a glowing pill. Prices are large white Inter figures, tabular, still rolling digit by digit. The switch is a glass pill with a white selected half; other buttons are glass pills, the tag a glass chip with a glowing green dot. Feature rows lose their cross for a small lit dot, the hairline becomes a dotted line, and the cursor is a soft caret that turns into a glass touch disc. This look replaces the colours, materials and type described above.
+
+This is the **Glow theme** of Runloom Flip Pricing: its layout, words, interactions, motion and timing are the Original's,
+frame for frame (the same `window.__render(t)` moments); only the look changes: the page, the cards, the featured
+plan, the switch, the buttons, the accents, the cursor and the type. Keep the look, the words and the timing as given;
+the user makes it theirs afterwards.
+
+## Stack and setup
+- Vite + React 18, plain JavaScript (JSX) and plain CSS; no other dependencies. Written against Vite 5.4,
+  @vitejs/plugin-react 4.3 and React 18.3; later patch and minor versions of those are fine.
+- Create the folder `runloom-flip-pricing`, put `package.json` in it (its full text is the first block under
+  **Files**, near the end of this prompt), then install and fetch the fonts:
+  ```bash
+  cd runloom-flip-pricing   # package.json is already here
+  npm install
+  mkdir -p src/assets/fonts src/components src/demo src/styles
+  curl -fsSL -o "src/assets/fonts/Inter-Variable.woff2" "https://assets.uberdesigner.ai/runloom-flip-pricing-glow/Inter-Variable.woff2"
+  curl -fsSL -o "src/assets/fonts/OFL-Inter.txt" "https://assets.uberdesigner.ai/runloom-flip-pricing-glow/OFL-Inter.txt"
+  ```
+  The fonts are open fonts (SIL Open Font License, `OFL-Inter.txt`): Geist 400 / 500, Geist Mono 400 / 500 and Geist Pixel
+  Square. `tokens.css` imports them with relative URLs, so Vite bundles them and the build runs from any path,
+  offline. No font CDN.
+- `npm run dev` for development, `npm run build` then `npx vite preview` to check the build.
+
+## Design tokens
+Ground #000000, cursor #FBFAF8. Card #050505, radius 48px, shade rgba(5,5,5,.96), rim 1.5px from rgba(255,255,255,.2) to the light's hot tint. Ink #FBFAF8, secondary rgba(251,250,248,.74), muted rgba(251,250,248,.56). Glass rgba(255,255,255,.08) with a 1px inset ring rgba(255,255,255,.12). White #FFFFFF, ink on white #0A0A0A, white glow 0 0 34px rgba(255,255,255,.3). Status green #6EE7A8. Lights as edge / hot / deep: emerald 46 224 170 / 200 255 228 / 8 120 110, iris 138 107 255 / 226 214 255 / 70 40 200, coral 255 98 120 / 255 220 214 / 180 30 70; --pb-lit .76 (Team 1). Changed: --pb-r-card 48px, --pb-r-tag 99px, --pb-fs-display 64px at weight 600, -0.04em, --pb-fs-h3 28px at 600, body 15px, label 13px, buttons 52px high. Type: Inter variable only.
+
+### `src/styles/tokens.css` (copy this exactly)
+
+```css
+/* Glow: the font (self-hosted, SIL OFL) and the page ground. The component's own tokens are at the top of
+   src/components/pricing-board.css (--pb-*). */
+@font-face { font-family: "Inter"; src: url(../assets/fonts/Inter-Variable.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --page: #000000; --cursor: #FBFAF8; }
+html, body { margin: 0; background: var(--page); }
+```
+
+### `src/components/pricing-board.css` (copy this exactly)
+
+```css
+/* Drop-in contract: one prefix (.pb), every token is declared on the component root and can be overridden by the
+   host (defaults sit in :where(), so any host rule wins). No bare selectors, no page-level rules. */
+:where(.pb) {
+  /* colour: Glow, near-black cards lit from inside, warm-white ink, glass chips */
+  --pb-bg: #000000; --pb-surface: #050505; --pb-surface-2: rgba(255,255,255,.08); --pb-line: rgba(255,255,255,.12);
+  --pb-ink: #FBFAF8; --pb-ink-2: rgba(251,250,248,.74); --pb-ink-3: rgba(251,250,248,.56);
+  --pb-glass: rgba(255,255,255,.08); --pb-glass-ring: rgba(255,255,255,.12); --pb-white: #FFFFFF; --pb-ink-on-white: #0A0A0A;
+  --pb-signal: #6EE7A8; --pb-on-signal: #0A0A0A; --pb-on-signal-2: #06231B;
+  /* the light of one card: edge (sides, bloom), hot (core, rim), deep (falloff) as r g b; --lit 0..1 */
+  --pb-e: 138 107 255; --pb-h: 226 214 255; --pb-d: 70 40 200; --pb-lit: .76;
+  /* type: Inter only, tabular figures; the host may swap it here */
+  --pb-font-pixel: "Inter", system-ui, sans-serif; --pb-font-sans: "Inter", system-ui, sans-serif; --pb-font-mono: "Inter", system-ui, sans-serif;
+  --pb-fs-display: 64px; --pb-lh-display: 1; --pb-ls-display: -0.04em;
+  --pb-fs-h2: 44px; --pb-lh-h2: 1.05; --pb-ls-h2: -0.04em;
+  --pb-fs-h3: 28px; --pb-lh-h3: 1.1; --pb-ls-h3: -0.04em;
+  --pb-fs-body-l: 18px; --pb-lh-body-l: 1.45; --pb-ls-body-l: -0.01em;
+  --pb-fs-body: 15px; --pb-lh-body: 1.5; --pb-fs-label: 13px; --pb-fs-label-l: 15px; --pb-lh-label: 1.3;
+  /* grid: one cell = 8 px */
+  --pb-cell: 8px; --pb-s-1: 4px; --pb-s-2: 8px; --pb-s-3: 16px; --pb-s-4: 24px; --pb-s-5: 32px; --pb-s-6: 48px; --pb-s-7: 80px; --pb-gutter: 16px; --pb-margin: 24px;
+  --pb-r-tag: 99px; --pb-r-card: 48px; --pb-r-panel: 20px; --pb-r-pill: 999px; --pb-stroke: 1px;
+  /* motion */
+  --pb-ease-main: cubic-bezier(0.5, 0, 0, 1); --pb-ease-fast: cubic-bezier(0.16, 1, 0.3, 1); --pb-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --pb-dur-main: 600ms; --pb-dur-fast: 300ms; --pb-dur-press: 160ms;
+}
+/* Glow has one set: the cards are always lit from inside, so data-theme="light" keeps it */
+.pb, .pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
+:where(.pb) { color: var(--pb-ink); font-family: var(--pb-font-sans); font-size: var(--pb-fs-body); line-height: var(--pb-lh-body); -webkit-font-smoothing: antialiased; }
+:where(.pb) a { color: inherit; }
+.pb :focus-visible { outline: 1.5px solid rgba(255,255,255,.45); outline-offset: 3px; }
+/* type */
+.pb-label { font-family: var(--pb-font-mono); font-weight: 500; font-size: var(--pb-fs-label-l); line-height: var(--pb-lh-label); margin: 0; }
+.pb-label-s { font-family: var(--pb-font-mono); font-weight: 500; font-size: var(--pb-fs-label); line-height: var(--pb-lh-label); margin: 0; }
+.pb-num { font-variant-numeric: tabular-nums; }
+.pb-title-s { font-weight: 600; font-size: var(--pb-fs-h3); line-height: var(--pb-lh-h3); letter-spacing: var(--pb-ls-h3); margin: 0; }
+.pb-display-m { font-family: var(--pb-font-pixel); font-weight: 600; font-variant-numeric: tabular-nums; font-size: var(--pb-fs-display); line-height: var(--pb-lh-display); letter-spacing: var(--pb-ls-display); margin: 0; }
+@media (max-width: 700px) { .pb-display-m { font-size: 44px; } }
+.pb-body { font-size: var(--pb-fs-body); line-height: var(--pb-lh-body); margin: 0; }
+/* buttons: glass pills, one white pill for the ready plan; heights 52 / 40 */
+.pb-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--pb-s-2); height: 52px; padding: 0 24px; border-radius: var(--pb-r-pill); border: var(--pb-stroke) solid transparent;
+  font-family: var(--pb-font-mono); font-weight: 500; font-size: var(--pb-fs-label-l); line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--pb-dur-fast) var(--pb-ease-fast), box-shadow var(--pb-dur-fast) var(--pb-ease-fast), color var(--pb-dur-fast) var(--pb-ease-fast), border-color var(--pb-dur-fast) var(--pb-ease-fast), transform var(--pb-dur-press) var(--pb-ease-out); }
+.pb-btn:active { transform: scale(0.96); }
+.pb-btn-s { height: 40px; padding: 0 var(--pb-s-3); }
+.pb-btn-signal { background: var(--pb-white); color: var(--pb-ink-on-white); box-shadow: 0 0 34px rgba(255,255,255,.3); }
+.pb-btn-ink { background: var(--pb-glass); color: var(--pb-ink); box-shadow: inset 0 0 0 1px var(--pb-glass-ring); }
+.pb-btn-line { background: var(--pb-glass); color: var(--pb-ink); box-shadow: inset 0 0 0 1px var(--pb-glass-ring); }
+.pb-btn[aria-disabled="true"], .pb-btn:disabled { opacity: .4; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .pb-btn-signal:hover { box-shadow: 0 0 48px rgba(255,255,255,.55); }
+  .pb-btn-ink:hover, .pb-btn-line:hover { background: var(--pb-white); color: var(--pb-ink-on-white); box-shadow: 0 0 34px rgba(255,255,255,.3); }
+}
+@media (prefers-reduced-motion: reduce) { .pb-btn:active { transform: none; } }
+
+/* PricingBoard */
+.pb { container-type: inline-size; isolation: isolate; color: var(--pb-ink); }
+.pb[aria-disabled] { opacity: .5; }
+.pb__bar { display: flex; justify-content: flex-end; margin-bottom: var(--pb-s-4); }
+.pb__plans { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pb-gutter); }
+.pb__plan { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 520px; padding: var(--pb-s-4); background: transparent; border: var(--pb-stroke) solid transparent; border-radius: var(--pb-r-card);
+  box-shadow: 0 64px 84px -44px rgb(var(--pb-e) / calc(.42 * var(--pb-lit))); }
+/* a light, one hue per card: core rising from the bottom edge, spill up the sides, a dark shade holding it back from the text, film grain on top */
+.pb__plan::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(75% 58% at 50% 38%, rgba(5,5,5,.96) 0%, rgba(5,5,5,.6) 60%, transparent 85%),
+    radial-gradient(80% 50% at -6% 72%, rgb(var(--pb-e) / calc(.32 * var(--pb-lit))), transparent 60%),
+    radial-gradient(80% 50% at 106% 72%, rgb(var(--pb-e) / calc(.32 * var(--pb-lit))), transparent 60%),
+    radial-gradient(120% 70% at 50% 112%, rgb(var(--pb-h) / calc(.9 * var(--pb-lit))) 0%, rgb(var(--pb-e) / calc(.82 * var(--pb-lit))) 24%, rgb(var(--pb-d) / calc(.5 * var(--pb-lit))) 44%, transparent 68%),
+    #050505;
+  background-blend-mode: overlay, normal, normal, normal, normal, normal; }
+/* the lit rim: white at the top, the light's hot tint at the bottom */
+.pb__plan::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,.04) 40%, rgb(var(--pb-h) / calc(.7 * var(--pb-lit))) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.pb__plan:nth-child(1) { --pb-e: 46 224 170; --pb-h: 200 255 228; --pb-d: 8 120 110; }
+.pb__plan:nth-child(2) { --pb-e: 138 107 255; --pb-h: 226 214 255; --pb-d: 70 40 200; }
+.pb__plan:nth-child(3) { --pb-e: 255 98 120; --pb-h: 255 220 214; --pb-d: 180 30 70; }
+/* the featured plan: its light at full strength, a brighter rim, a larger bloom */
+.pb__plan[data-featured] { --pb-lit: 1; --pb-ink-2: rgba(251,250,248,.82); box-shadow: 0 72px 96px -36px rgb(var(--pb-e) / .5), 0 0 0 1px rgba(255,255,255,.06); }
+.pb__head { display: flex; align-items: center; justify-content: space-between; gap: var(--pb-s-2); min-height: 36px; }
+.pb__head h3 { margin: 0; }
+.pb__tag { display: inline-flex; align-items: center; gap: var(--pb-s-2); height: 28px; padding: 0 var(--pb-s-3) 0 var(--pb-s-2); border-radius: var(--pb-r-pill); background: var(--pb-glass); box-shadow: inset 0 0 0 1px var(--pb-glass-ring); color: var(--pb-ink); white-space: nowrap; }
+.pb__tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--pb-signal); box-shadow: 0 0 10px rgba(110,231,168,.9); }
+.pb__price { margin: var(--pb-s-4) 0 0; display: flex; align-items: baseline; gap: var(--pb-s-2); }
+.pb__price .pb-label-s { color: var(--pb-ink-3); }
+.pb__note { margin: var(--pb-s-2) 0 0; color: var(--pb-ink-3); min-height: 16px; animation: pb-print 280ms steps(12, end) both; }
+.pb__list { list-style: none; margin: var(--pb-s-4) 0 var(--pb-s-4); padding: var(--pb-s-4) 0 0; border-top: var(--pb-stroke) solid transparent; background: linear-gradient(90deg, rgba(255,255,255,.3) 50%, transparent 50%) top left / 8px 2px repeat-x border-box; display: grid; gap: var(--pb-s-3); }
+.pb__list li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: var(--pb-s-2); align-items: start; font-size: var(--pb-fs-body); line-height: var(--pb-lh-body); color: var(--pb-ink-2); animation: pb-print 280ms steps(12, end) both; animation-delay: calc(var(--i) * 40ms); }
+/* list marker: a small lit dot in the card's own light */
+.pb__list i { width: 6px; height: 6px; margin: 8px 0 0 2px; border-radius: 50%; background: rgb(var(--pb-h)); box-shadow: 0 0 10px rgb(var(--pb-e) / .7); }
+.pb__cta { margin-top: auto; width: 100%; }
+.pb__ent { margin-top: var(--pb-gutter); display: flex; align-items: center; justify-content: space-between; gap: var(--pb-s-4); padding: var(--pb-s-4); background: var(--pb-glass); box-shadow: inset 0 0 0 1px var(--pb-glass-ring); border-radius: 22px; }
+.pb__ent h3 { margin: 0 0 var(--pb-s-1); }
+.pb__ent p { margin: 0; color: var(--pb-ink-2); max-width: 56ch; }
+@keyframes pb-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@container (max-width: 880px) { .pb__plans { grid-template-columns: 1fr; } .pb__plan { min-height: 0; } .pb__list { margin-bottom: var(--pb-s-5); } .pb__bar { justify-content: flex-start; } }
+@container (max-width: 520px) { .pb__ent { flex-direction: column; align-items: stretch; } }
+@media (prefers-reduced-motion: reduce) { .pb__note, .pb__list li { animation: none; } }
+/* entrance (prop enter): the cards ride up from below, one after another */
+.pb[data-enter] .pb__plan, .pb[data-enter] .pb__ent { transition: transform 720ms var(--pb-ease-fast), opacity 200ms linear; transition-delay: calc(var(--k) * 100ms); }
+.pb[data-enter="wait"] .pb__plan, .pb[data-enter="wait"] .pb__ent { opacity: 0; transform: translateY(96px); }
+.pb[data-enter="wait"] .pb__list li, .pb[data-enter="wait"] .pb__note { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .pb[data-enter] .pb__plan, .pb[data-enter] .pb__ent { transition: none; opacity: 1; transform: none; } }
+
+/* segmented switch (Segmented.jsx) */
+.seg { display: inline-flex; gap: var(--pb-s-1); padding: var(--pb-s-1); border-radius: var(--pb-r-pill); background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), inset 0 1px 0 rgba(255,255,255,.08); }
+.seg[aria-disabled] { opacity: .5; }
+.seg button { display: inline-flex; align-items: center; gap: var(--pb-s-2); height: 32px; padding: 0 var(--pb-s-3); border: 0; border-radius: var(--pb-r-tag); background: transparent; color: var(--pb-ink-3); cursor: pointer; white-space: nowrap;
+  transition: background-color var(--pb-dur-fast) var(--pb-ease-fast), box-shadow var(--pb-dur-fast) var(--pb-ease-fast), color var(--pb-dur-fast) var(--pb-ease-fast), transform var(--pb-dur-press) var(--pb-ease-out); }
+.seg[data-size="s"] button { height: 24px; padding: 0 var(--pb-s-2); }
+.seg button[aria-checked="true"] { background: var(--pb-white); color: var(--pb-ink-on-white); box-shadow: 0 0 24px rgba(255,255,255,.35); }
+.seg button:active { transform: scale(0.96); }
+.seg button:disabled { cursor: default; }
+.seg__note { opacity: .7; }
+@media (hover: hover) and (pointer: fine) { .seg button:not([aria-checked="true"]):not(:disabled):hover { color: var(--pb-ink); background: var(--pb-surface-2); } }
+@media (prefers-reduced-motion: reduce) { .seg button:active { transform: none; } }
+@media (pointer: coarse) { .seg[data-size="s"] button { height: 32px; } }
+
+
+/* the same hover look for a scripted pointer (data-hot): the demo cursor marks what it is over */
+.pb-btn-signal[data-hot] { box-shadow: 0 0 48px rgba(255,255,255,.55); }
+.pb-btn-ink[data-hot], .pb-btn-line[data-hot] { background: var(--pb-white); color: var(--pb-ink-on-white); box-shadow: 0 0 34px rgba(255,255,255,.3); }
+.seg button:not([aria-checked="true"]):not(:disabled)[data-hot] { color: var(--pb-ink); background: var(--pb-surface-2); }
+```
+
+## Assets
+No images; only the fonts, self-hosted (no font CDN). Download them into `src/assets/fonts/` and use these URLs as they are:
+
+| Asset | URL | Used in |
+|---|---|---|
+| `src/assets/fonts/Inter-Variable.woff2` | https://assets.uberdesigner.ai/runloom-flip-pricing-glow/Inter-Variable.woff2 | @font-face in `src/styles/tokens.css` |
+| `src/assets/fonts/OFL-Inter.txt` | https://assets.uberdesigner.ai/runloom-flip-pricing-glow/OFL-Inter.txt | licence text |
+
+
+## Layout
+- One screen: the board centred, up to 1,060 px wide, zoomed 1.12 on screens at least 1200 × 780 px (padding 56 /
+  64 px), the switch right-aligned above three equal columns with 16-px gutters.
+- The board answers its own width (a container query): under 880 px the plans stack in one column and the switch moves
+  to the left; below 1024 px the frame grows with them and the stage scrolls. The page itself never scrolls.
+
+### `index.html` (copy this exactly)
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="Runloom Flip Pricing in Glow: three plan cards on pure black, each lit from inside by its own colour, with a monthly / yearly switch; the prices roll digit by digit and the notes reprint." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 fill=%27%23000000%27/%3E%3Crect x=%274%27 y=%274%27 width=%278%27 height=%278%27 fill=%27%236EE7A8%27/%3E%3C/svg%3E" />
+    <title>Runloom Flip Pricing</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+```
+
+### `src/main.jsx` (copy this exactly)
+
+```jsx
+import './demo/rec.js' // ?rec: the virtual clock, before anything starts a timer
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import './styles/tokens.css'
+import Demo from './demo/Demo.jsx'
+
+createRoot(document.getElementById('root')).render(<Demo />)
+```
+
+### `src/components/PricingBoard.jsx` (copy this exactly)
+
+```jsx
+import { useState } from 'react'
+import Segmented from './Segmented.jsx'
+import Digits from './Digits.jsx'
+import './pricing-board.css'
+
+/* PricingBoard — plans set as a Runloom board: switch the period and prices and rows flip like an LED panel.
+   plans: [{ id, name, monthly, note, features[], cta, featured }]. Yearly price = monthly × (1 − discount), whole dollars.
+   enter (optional): false keeps the cards below their place, true lets them ride in one after another; leave it out for no entrance.
+   Works on its own; tokens only. Root: data-component="pricing-board". */
+export default function PricingBoard({ theme, plans, enterprise, discount = 0.2, currency = '$', defaultPeriod = 'monthly', disabled = false, enter, onChoose, className = '' }) {
+  const [period, setPeriod] = useState(defaultPeriod)
+  const price = (p) => (period === 'yearly' ? Math.round(p.monthly * (1 - discount)) : p.monthly)
+  return (
+    <div className={`pb ${className}`} data-component="pricing-board" data-theme={theme} data-period={period} data-enter={enter === undefined ? undefined : enter ? 'in' : 'wait'} aria-disabled={disabled || undefined}>
+      <div className="pb__bar">
+        <Segmented label="Billing period" value={period} onChange={setPeriod} disabled={disabled}
+          options={[{ id: 'monthly', label: 'Monthly' }, { id: 'yearly', label: 'Yearly', note: `−${Math.round(discount * 100)}%` }]} />
+      </div>
+      <ul className="pb__plans">
+        {plans.map((p, pi) => (
+          <li key={p.id} className="pb__plan" style={{ '--k': pi }} data-featured={p.featured || undefined}>
+            <header className="pb__head">
+              <h3 className="pb-title-s">{p.name}</h3>
+              {p.featured && <span className="pb__tag pb-label-s"><i aria-hidden="true" />most teams</span>}
+            </header>
+            <p className="pb__price">
+              <Digits className="pb-display-m" value={`${currency}${price(p)}`} step={36} start={enter !== false} />
+              <span className="pb-label-s">/ month</span>
+            </p>
+            <p className="pb__note pb-label-s" key={period}>
+              {p.monthly === 0 ? p.note : period === 'yearly' ? `billed ${currency}${(price(p) * 12).toLocaleString('en-US')} a year` : p.note}
+            </p>
+            <ul className="pb__list" key={'l' + period}>
+              {p.features.map((f, i) => <li key={f} style={{ '--i': i + pi }}><i aria-hidden="true" /><span>{f}</span></li>)}
+            </ul>
+            <a className={`pb-btn ${p.featured ? 'pb-btn-signal' : 'pb-btn-ink'} pb__cta`} href={p.href ?? '#start'} aria-disabled={disabled || undefined} onClick={(e) => { if (onChoose) { e.preventDefault(); onChoose(p, period) } }}>{p.cta}</a>
+          </li>
+        ))}
+      </ul>
+      {enterprise && (
+        <div className="pb__ent" style={{ '--k': plans.length }}>
+          <div>
+            <h3 className="pb-title-s">{enterprise.name}</h3>
+            <p className="pb-body">{enterprise.text}</p>
+          </div>
+          <a className="pb-btn pb-btn-line" href={enterprise.href ?? '#contact'} aria-disabled={disabled || undefined}>{enterprise.cta}</a>
+        </div>
+      )}
+    </div>
+  )
+}
+```
+
+### `src/components/Segmented.jsx` (copy this exactly)
+
+```jsx
+
+/* Segmented control; its styles live in the component stylesheet (container radius 8, items radius 4, active item filled). Arrow keys move the choice. */
+export default function Segmented({ options, value, onChange, label, size = 'm', disabled = false, className = '' }) {
+  const onKey = (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    e.preventDefault()
+    const i = options.findIndex((o) => o.id === value)
+    const next = options[(i + (e.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length]
+    onChange?.(next.id)
+    e.currentTarget.querySelector(`[data-id="${next.id}"]`)?.focus()
+  }
+  return (
+    <div className={`seg ${className}`} data-size={size} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKey}>
+      {options.map((o) => (
+        <button key={o.id} type="button" role="radio" data-id={o.id} aria-checked={o.id === value} tabIndex={o.id === value ? 0 : -1} disabled={disabled} className="pb-label-s" onClick={() => onChange?.(o.id)}>
+          {o.label}{o.note && <span className="seg__note">{o.note}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+```
+
+### `src/demo/Demo.jsx` (copy this exactly)
+
+```jsx
+import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
+import Stage from './Stage.jsx'
+import PricingBoard from '../components/PricingBoard.jsx'
+import { REC, frame, resetClock, whenReady, markReady } from './rec.js'
+import './frame.css'
+
+/* The demo: monthly → yearly — the prices roll down like a split-flap board, the notes reprint; then back. */
+const PLANS = [
+  { id: 'starter', name: 'Starter', monthly: 0, note: 'for one engineer', cta: 'Start free', features: ['2,000 runs a month', '3 agents', '7 days of traces', 'Community support'] },
+  { id: 'team', name: 'Team', monthly: 49, note: 'up to ten seats', cta: 'Start 14-day trial', featured: true, features: ['50,000 runs a month', 'Unlimited agents', '30 days of traces', 'Budgets and alerts', 'Slack and webhook notices'] },
+  { id: 'scale', name: 'Scale', monthly: 249, note: 'for platform teams', cta: 'Choose Scale', features: ['500,000 runs a month', '1 year of traces', 'SSO and audit log', 'Private workers', 'Dedicated support'] },
+]
+const SCRIPT = [
+  { at: 1.1, to: '[data-id="yearly"]', dur: 0.9 },
+  { at: 2.2, click: true },                    // yearly: the prices roll down by 20 %
+  { at: 4.0, to: '.pb__plan:nth-child(2) .pb__cta', dur: 1.0, point: [0.7, 0.6] },
+  { at: 6.0, to: '[data-id="monthly"]', dur: 1.0 },
+  { at: 7.2, click: true },                    // and back
+  { at: 8.6, to: '.pb__plan:nth-child(3) .pb__cta', dur: 0.9, point: [0.7, 0.6] },
+  { at: 9.9, to: null, dur: 0.8 },
+]
+const LOOP = 11, FPS = 60
+
+if (REC) { window.__ready = whenReady; window.__duration = LOOP; window.__fps = FPS }
+
+export default function Demo() {
+  const [epoch, setEpoch] = useState(0)
+  // ?rec: window.__render(t) steps the virtual clock frame by frame up to t (restarting from 0 when t goes back),
+  // so the same t always gives the same frame.
+  useEffect(() => {
+    if (!REC) return
+    let f = -1
+    window.__render = (t) => {
+      const to = Math.round(t * FPS)
+      if (to < f) { resetClock(); flushSync(() => setEpoch((e) => e + 1)); f = -1 }
+      while (f < to) { f++; frame((f * 1000) / FPS) }
+    }
+    document.fonts.ready.then(markReady)
+  }, [])
+  return (
+    <Stage key={epoch} loop={LOOP} script={SCRIPT}>
+      <div className="dm" style={{ '--dm-w': '1060px' }}><PricingBoard plans={PLANS} onChoose={() => {}} /></div>
+    </Stage>
+  )
+}
+```
+
+### `src/demo/frame.css` (copy this exactly)
+
+```css
+/* demo only: the frame around the component. A little larger on big screens; where the plans stack (below 1024 px)
+   the frame grows with them and the stage scrolls. */
+.dm { position: absolute; inset: 0; display: grid; place-items: center; padding: 56px 64px; }
+.dm > * { width: min(var(--dm-w, 1200px), 100%); }
+@media (min-width: 1200px) and (min-height: 780px) { .dm { zoom: 1.12; } }
+@media (max-width: 1023px) { .dm { position: relative; min-height: 100%; padding: 40px 32px; } }
+@media (max-width: 700px) { .dm { padding: 24px 16px; } }
+```
+
+## Motion
+The roll lives in `Digits.jsx`: on each new value every digit steps through `spins` pseudo-random figures on a timer
+and lands, one position later than its left neighbour, so the number settles from left to right. The reprint is a CSS
+`clip-path` animation in 12 steps; the notes and rows are re-keyed on each period change, so they print again. Buttons
+and the switch ease their colours in 300 ms. The demo stage (`Stage.jsx`) runs its script on requestAnimationFrame,
+moves the cursor with an ease-in-out cubic, fires real pointer events at the element under it and marks what it is
+over with `data-hot` (the CSS gives that the hover look). `rec.js` puts those timers, frames and CSS animations on a
+virtual clock in `?rec`.
+
+### `src/components/Digits.jsx` (copy this exactly)
+
+```jsx
+import { useEffect, useRef, useState } from 'react'
+const prefersReduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/* Numbers "roll in by cells": every character steps through a few values and lands, left to right, like an LED board.
+   value is a ready string ("$1,719.96"); changing it rolls again. */
+const POOL = '0123456789'
+export default function Digits({ value, start = true, step = 40, spins = 6, className = '', ...rest }) {
+  const [text, setText] = useState(() => (prefersReduced() ? value : value.replace(/\d/g, '0')))
+  const done = useRef(false)
+  useEffect(() => {
+    if (!start) return
+    if (prefersReduced()) { setText(value); return }
+    let i = 0
+    const chars = [...value]
+    const id = setInterval(() => {
+      i++
+      setText(chars.map((c, k) => (!/\d/.test(c) || i >= spins + k ? c : POOL[(k * 7 + i * 3) % 10])).join(''))
+      if (i >= spins + chars.length) { clearInterval(id); done.current = true }
+    }, step)
+    return () => clearInterval(id)
+  }, [value, start])
+  return <span className={`num ${className}`} aria-label={value} style={{ visibility: start ? 'visible' : 'hidden' }} {...rest}><span aria-hidden="true">{text}</span></span>
+}
+```
+
+### `src/demo/Stage.jsx` (copy this exactly)
+
+```jsx
+import { useEffect, useRef, useState } from 'react'
+import './stage.css'
+
+/* Demo stage: the component alone, full frame (16:10 recording, the central 16:9 is safe for X).
+   A drawn cursor plays a short loop with the same actions a visitor has: the element under it gets real pointer
+   events (over, move, down, up, click), so the component cannot tell it from a mouse. Any real input takes over at
+   once; after six quiet seconds (no input at all) the loop starts again. At the end of a loop the component is mounted afresh
+   (remount={false} keeps it, for a component whose loop already returns to its first frame).
+
+   script — steps sorted by time (seconds):
+     { at, to: [x, y] | 'css selector' | (root) => element | null, dur, point: [fx, fy] }  move (x, y: 0–1 of the frame; null = park)
+     { at, down: true } / { at, up: true }   press and release where the cursor is (a click = down + up)
+     { at, click: true }                      down + up + click
+     { at, run: (root) => {} }                anything else the demo needs (calls a component's ref, for example) */
+const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2)
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const HOT = 'a, button, input, [role="option"], [role="row"], [role="tab"], [role="radio"], [data-hot-target]'
+
+export default function Stage({ loop, script, park = [0.86, 0.9], bg, remount = true, children }) {
+  const [auto, setAuto] = useState(() => !reduced())
+  const [run, setRun] = useState(0)
+  const stage = useRef(null), mid = useRef(null), vc = useRef(null)
+
+  useEffect(() => {
+    if (reduced()) return
+    const el = stage.current, cur = vc.current
+    const S = { t: 0, i: 0, clock: 0, auto: true, quiet: 0, x: 0, y: 0, fx: 0, fy: 0, m0: 0, dur: 0, to: undefined, pt: null, over: null, hot: null, down: false, downAt: -1, placed: false }
+    let raf = 0, last = 0, loops = 0
+    const box = () => el.getBoundingClientRect()
+    const where = (to, pt) => {
+      const s = box()
+      if (to == null) return [park[0] * s.width, park[1] * s.height]
+      if (Array.isArray(to)) return [to[0] * s.width, to[1] * s.height]
+      const node = typeof to === 'function' ? to(mid.current) : mid.current.querySelector(to)
+      if (!node) return [S.x, S.y]
+      const r = node.getBoundingClientRect(), f = pt || [0.5, 0.5]
+      return [r.left - s.left + r.width * f[0], r.top - s.top + r.height * f[1]]
+    }
+    const fire = (node, type, extra = {}) => {
+      const s = box()
+      const init = { bubbles: true, cancelable: true, composed: true, clientX: s.left + S.x, clientY: s.top + S.y, pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons: S.down ? 1 : 0, ...extra }
+      node.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, init) : new MouseEvent(type, init))
+    }
+    const under = () => { const s = box(); const n = S.auto ? document.elementFromPoint(s.left + S.x, s.top + S.y) : null; return n && mid.current.contains(n) ? n : null }
+    const feel = () => {
+      const node = under()
+      if (node !== S.over) {
+        if (S.over?.isConnected) { fire(S.over, 'pointerout', { relatedTarget: node }); fire(S.over, 'pointerleave', { relatedTarget: node, bubbles: false }); fire(S.over, 'mouseout', { relatedTarget: node }) }
+        if (node) { fire(node, 'pointerover', { relatedTarget: S.over }); fire(node, 'pointerenter', { relatedTarget: S.over, bubbles: false }); fire(node, 'mouseover', { relatedTarget: S.over }) }
+        S.over = node
+      }
+      if (node) { fire(node, 'pointermove'); fire(node, 'mousemove') }
+      // the window hears the move too, for components that listen there
+      fire(window, 'pointermove')
+      const hot = node ? node.closest(HOT) : null
+      if (hot !== S.hot) { S.hot?.removeAttribute('data-hot'); S.hot = hot }
+      if (hot && !hot.hasAttribute('data-hot')) hot.setAttribute('data-hot', '')
+    }
+    const press = (on) => {
+      const node = under(); S.down = on; if (on) S.downAt = S.clock
+      const t = node || window
+      fire(t, on ? 'pointerdown' : 'pointerup'); fire(t, on ? 'mousedown' : 'mouseup')
+      if (!on && node) { if (node.matches('input, textarea')) node.focus({ preventScroll: true }); fire(node, 'click') }
+    }
+    const restart = () => {
+      if (S.over?.isConnected) fire(S.over, 'pointerleave', { bubbles: false })
+      S.hot?.removeAttribute('data-hot')
+      if (document.activeElement && mid.current.contains(document.activeElement)) document.activeElement.blur()
+      Object.assign(S, { t: 0, i: 0, to: undefined, pt: null, placed: false, over: null, hot: null, down: false })
+      if (remount) setRun((n) => n + 1)               // a fresh component each loop, unless its loop already ends where it began
+      el.dataset.loop = String(++loops)                              // a recorder can wait for the start of a loop
+    }
+    const frame = (now) => {
+      raf = requestAnimationFrame(frame)
+      if (document.hidden) { last = 0; return }
+      const dt = Math.min(0.05, last ? (now - last) / 1000 : 0); last = now
+      S.clock += dt
+      if (!S.auto) {
+        cur.style.opacity = '0'
+        if (S.clock - S.quiet > 6) { S.auto = true; setAuto(true); restart() }
+        return
+      }
+      if (!S.placed) { [S.x, S.y] = where(null); S.placed = true }
+      S.t += dt
+      if (S.t >= loop - 1e-6) { restart(); return }
+      while (S.i < script.length && script[S.i].at <= S.t) {
+        const st = script[S.i++]
+        if (st.run) st.run(mid.current)
+        else if (st.click) { press(true); press(false) }
+        else if (st.down) press(true)
+        else if (st.up) press(false)
+        else { S.fx = S.x; S.fy = S.y; S.m0 = S.t; S.dur = st.dur || 0.8; S.to = st.to; S.pt = st.point || null }
+      }
+      if (S.to !== undefined) {
+        const to = where(S.to, S.pt), k = Math.min(1, (S.t - S.m0) / S.dur)
+        S.x = S.fx + (to[0] - S.fx) * ease(k); S.y = S.fy + (to[1] - S.fy) * ease(k)
+      }
+      feel()
+      cur.style.opacity = '1'
+      cur.style.transform = `translate3d(${Math.round(S.x)}px, ${Math.round(S.y)}px, 0)`
+      cur.dataset.mode = S.hot ? 'frame' : 'caret'
+      if (S.down || S.clock - S.downAt < 0.16) cur.dataset.down = ''; else delete cur.dataset.down
+    }
+    raf = requestAnimationFrame(frame)
+    // a real hand takes over at once (only trusted events count)
+    const take = (e) => {
+      if (!e.isTrusted) return
+      S.quiet = S.clock
+      if (S.auto) { if (S.down) press(false); S.x = -9999; feel(); S.auto = false; setAuto(false) }
+    }
+    const evs = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']
+    evs.forEach((n) => el.addEventListener(n, take, { passive: true }))
+    return () => { cancelAnimationFrame(raf); evs.forEach((n) => el.removeEventListener(n, take)) }
+  }, [])
+
+  return (
+    <div className="st" ref={stage} data-auto={auto || undefined} style={{ background: bg }}>
+      <div className="st__mid" ref={mid} key={run}>{children}</div>
+      <div className="st__cursor" ref={vc} aria-hidden="true"><i /></div>
+    </div>
+  )
+}
+```
+
+### `src/demo/stage.css` (copy this exactly)
+
+```css
+/* Demo stage only: the component's own stylesheet does not depend on anything here. */
+.st { position: relative; background: var(--page, #000); width: 100%; height: 100vh; height: 100svh; min-height: 480px; overflow: hidden; }
+.st[data-auto] { cursor: none; }
+.st__mid { position: absolute; inset: 0; }
+/* the drawn cursor: a soft caret that becomes a glass touch disc over anything clickable */
+.st__cursor { position: absolute; left: 0; top: 0; z-index: 10; pointer-events: none; opacity: 0; mix-blend-mode: difference; will-change: transform; }
+.st__cursor i { position: absolute; left: -4px; top: -8px; width: 8px; height: 16px; border-radius: 4px; background: var(--cursor, #FBFAF8); border: 0 solid var(--cursor, #FBFAF8); }
+.st__cursor[data-mode="frame"] i { left: -20px; top: -20px; width: 40px; height: 40px; border-radius: 50%; background: rgba(251,250,248,.22); border-width: 1.5px; }
+.st__cursor[data-down] i { transform: scale(0.75); }
+
+/* where the plans stack, the frame scrolls when the component is taller than the screen */
+@media (max-width: 1023px) { .st { overflow-y: auto; } }
+```
+
+### `src/demo/rec.js` (copy this exactly)
+
+```js
+// ?rec: a virtual clock for frame-exact video. Imported first by main.jsx, before anything starts a timer.
+// In ?rec, setTimeout / setInterval and requestAnimationFrame wait in queues, and frame(ms) moves the clock to ms and
+// runs what is due (timers first, then frame callbacks), each inside flushSync so React commits at once. Then every CSS
+// animation and transition on the page (the reprint, the hovers, the switch) is paused and set to the time it has been
+// running on the virtual clock. So the rolls, the demo cursor and the CSS all advance exactly one frame per step.
+import { flushSync } from 'react-dom'
+
+export const REC = new URLSearchParams(location.search).has('rec')
+
+const BASE = 1000                     // frame callbacks get BASE + the virtual time (never 0: the stage reads 0 as "no last frame")
+let vt = 0, nextId = 1
+const timers = new Map(), frames = new Map()
+let starts = new WeakMap()
+
+if (REC) {
+  document.documentElement.classList.add('rec')
+  const add = (fn, ms, every, a) => { const i = nextId++; timers.set(i, { fn, at: vt + (every || Math.max(0, +ms || 0)), every, a }); return i }
+  window.setTimeout = (fn, ms, ...a) => add(fn, ms, 0, a)
+  window.setInterval = (fn, ms, ...a) => add(fn, ms, Math.max(1, +ms || 0), a)
+  window.clearTimeout = window.clearInterval = (i) => { timers.delete(i) }
+  window.requestAnimationFrame = (cb) => { const i = nextId++; frames.set(i, cb); return i }
+  window.cancelAnimationFrame = (i) => { frames.delete(i) }
+}
+
+let ready
+/** Resolves when the first frame can be rendered (the demo calls markReady once it is mounted and the fonts are in). */
+export const whenReady = new Promise((r) => { ready = r })
+export const markReady = () => ready()
+
+/** Back to time 0 with nothing pending (the demo remounts after this). */
+export function resetClock() { vt = 0; timers.clear(); frames.clear(); starts = new WeakMap() }
+
+/** Move the clock to `ms`: run the timers that are due, then the waiting frame callbacks, then seek the CSS. */
+export function frame(ms) {
+  vt = ms
+  for (;;) {
+    let id = 0, t = null
+    for (const [i, x] of timers) if (x.at <= vt && (!t || x.at < t.at)) { id = i; t = x }
+    if (!t) break
+    if (t.every) t.at += t.every; else timers.delete(id)
+    flushSync(() => t.fn(...t.a))
+  }
+  const cbs = [...frames.values()]; frames.clear()
+  for (const cb of cbs) flushSync(() => cb(BASE + vt))
+  for (const a of document.getAnimations()) {
+    if (!starts.has(a)) starts.set(a, vt)
+    const run = vt - starts.get(a), end = a.effect?.getComputedTiming().endTime ?? 0
+    if (run >= end) { a.cancel(); continue }   // done: its end state is the element's own style
+    a.pause(); a.currentTime = run
+  }
+}
+```
+
+### What to keep exactly
+- The roll (36-ms steps, six spins, left to right), the 12-step reprint and its 40-ms stagger, the 20 % yearly price
+  rounded to whole dollars.
+- The featured plan in the opposite theme; green only for the signal button and the tag's cell.
+- The demo script, its 11-s loop and the takeover by a real hand.
+
+## Files
+The remaining files of the project in full (the others are in Design tokens, Layout and Motion). Copy them exactly.
+
+### `package.json`
+
+```json
+{
+  "name": "runloom-flip-pricing",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.3.3",
+    "vite": "5.4.10"
+  }
+}
+```
+
+### `vite.config.js`
+
+```js
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({ base: './', plugins: [react()] })
+```
+
+### `.gitignore`
+
+```
+node_modules
+dist
+.DS_Store
+```
+
+### `README.md`
+
+````md
+# Runloom Flip Pricing
+
+Runloom Flip Pricing in Glow: pricing plans on cards lit from inside, one colour of light each, on pure black, with a
+monthly / yearly switch that rolls the prices digit by digit. The look lives in src/components/pricing-board.css (--pb-* tokens, card light) and src/styles/tokens.css (font, ground).
+
+## Run it
+```
+npm install
+npm run dev        # http://localhost:5173
+npm run build
+npx vite preview   # check the build
+```
+React 18.3 · Vite 5.4 · no other runtime dependencies. The fonts are in the project, so it runs offline.
+
+## Use it
+Copy `src/components/` into your project (`PricingBoard.jsx`, `pricing-board.css`, `Segmented.jsx`, `Digits.jsx`).
+```jsx
+import PricingBoard from './components/PricingBoard.jsx'
+
+<PricingBoard discount={0.2} plans={[{ id: 'team', name: 'Team', monthly: 49, note: 'up to ten seats', cta: 'Start trial', featured: true, features: ['50,000 runs a month'] }]}
+  onChoose={(plan, period) => {}} />
+```
+| Prop | Default | What |
+|---|---|---|
+| `plans` |  | `[{ id, name, monthly, note, features[], cta, href, featured }]` |
+| `enterprise` |  | optional `{ name, text, cta, href }` row under the plans |
+| `discount` | `0.2` | yearly discount; the yearly price rounds to whole units |
+| `currency` | `$` | sign before the price |
+| `defaultPeriod` | `monthly` | or `yearly` |
+| `theme` |  | `light` for the light board (Glow has one dark set, so it changes nothing) |
+| `enter` |  | optional entrance: false holds the cards low, true rides them in |
+| `onChoose(plan, period)` |  | a plan button was pressed (then the link does not navigate) |
+| `--pb-*` | CSS | tokens at the top of `pricing-board.css` |
+
+The component fills its parent and keeps its styles under its own prefix (`.pb`, `.seg`, `.pb-*`); it does not touch
+the page. Its font is Inter (SIL Open Font License, `src/assets/fonts/`, with
+`OFL-Inter.txt`); `src/styles/tokens.css` loads it and sets the page ground.
+Reduced motion: no roll and no reprint; the content is simply there, and the demo does not play.
+
+## Hands, touch and keyboard
+| Action | Mouse | Touch | Keyboard |
+|---|---|---|---|
+| Switch the period (the prices roll) | click | tap | Tab, ← → |
+| Choose a plan | click the button | tap | Tab, Enter |
+
+## The demo
+A drawn cursor (a block caret that becomes a cell frame over anything clickable) switches to Yearly, so the prices
+roll down by 20 % and the notes reprint; it rests on Team, switches back to Monthly and moves on to Scale. It sends real
+pointer events to whatever it passes over, so the component can't tell it from a mouse. Any real input (a move, a
+touch, a key, the wheel) takes over at once; after six quiet seconds the demo starts again. Each loop mounts the board
+afresh, so the loop ends where it began.
+
+`?rec` gives frame-exact video: `src/demo/rec.js` holds the timers and frame callbacks on a virtual clock, and
+`window.__render(t)` steps it in 1/60-s frames up to second t (restarting from 0 when t goes back), pausing every CSS
+animation at its exact time, so the same t always gives the same frame. `window.__ready`, `window.__duration` (11),
+`window.__fps` (60).
+
+## Files
+| Path | What |
+|---|---|
+| `src/components/PricingBoard.jsx`, `pricing-board.css` | the component and its tokens |
+| `src/components/Segmented.jsx` | the period switch |
+| `src/components/Digits.jsx` | the rolling number |
+| `src/demo/Demo.jsx` | the plans, the demo script and the `?rec` hooks |
+| `src/demo/Stage.jsx`, `stage.css`, `frame.css` | the demo stage: the drawn cursor, the takeover by a real hand, the frame |
+| `src/demo/rec.js` | the virtual clock for `?rec` |
+| `src/styles/tokens.css` | the fonts and the page ground |
+````
+
+## Build order
+1. Create the folder, put in `package.json`, `npm install` and download the fonts (Stack and setup, Assets).
+2. Copy every file in Design tokens, Layout, Motion and Files exactly.
+3. Run `npm run build`; serve it and open `?rec`, check the `__render(t)` moments in Done when, then the plain page:
+   the demo plays the switch, and a real move hands it over.
+4. Check the switch with the mouse and the arrow keys, the plan buttons, reduced motion and a narrow window.
+After each step, run the project and check it before going on.
+
+## Done when
+- [ ] `npm run build` passes; the page logs no console messages and requests nothing outside its origin.
+- [ ] 1440 × 900 with `?rec`, after `await window.__ready`:
+      `__render(0)`: the board just mounted: Monthly active, the prices still zeros ("$0", "$00", "$000"), the cards
+      empty below their prices, the cursor caret resting at the bottom right.
+      `__render(1.0)`: $0, $49 and $249 with their notes and features printed.
+      `__render(2.45)`: Yearly active, the cursor's cell frame on it, the prices mid-roll, the notes
+      already on the yearly bill and the rows reprinting.
+      `__render(3.0)`: $0, $39, $199, "billed $468 a year", "billed $2,388 a year".
+      `__render(5.2)`: the cursor’s cell frame on Team’s button, which has turned ink.
+      `__render(7.5)`: Monthly again, the prices rolling back up.
+      `__render(t)` gives the same pixels whatever was rendered before and `__render(11)` equals `__render(0)`;
+      `window.__duration` is 11 and `window.__fps` 60.
+- [ ] Without `?rec`: the demo plays; a real mouse move hides the cursor and every control works (click, ← →, Enter);
+      six quiet seconds bring the demo back.
+- [ ] No page scroll at any size; under 1024 px the plans stack and the stage scrolls to the last one. Reduced motion:
+      no demo, no roll.
+
+## Make it yours
+- `<PricingBoard plans={…} discount={0.2} currency="$" theme="light" enterprise={{ name, text, cta }} onChoose={(plan,
+  period) => {}} />` — drop `src/components/` into your project; it touches nothing outside `.pb`.
+- `pricing-board.css` → the `--pb-*` tokens at the top: colours, type, cell, radii, motion.
+- `src/demo/Demo.jsx`: the plans and the demo script (cursor moves and clicks, in seconds).

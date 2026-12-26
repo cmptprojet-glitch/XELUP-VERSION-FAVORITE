@@ -1,0 +1,65 @@
+.content {
+  position: absolute;
+  left: 40px;
+  top: 116px;
+  right: 40px;
+  bottom: 0;
+}
+
+/* section heads: title, rolling count, rule */
+.sec {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.sec b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.sec > span {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-38);
+  display: block;
+  white-space: nowrap;
+}
+.sec hr {
+  flex: 1;
+  border: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+/* list view: column heads and the row under the cursor */
+.cols {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 36px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-38);
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid var(--hairline);
+  opacity: 0;
+}
+.cols span {
+  position: absolute;
+  top: 8px;
+}
+.rowhl {
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  height: 60px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  opacity: 0;
+}

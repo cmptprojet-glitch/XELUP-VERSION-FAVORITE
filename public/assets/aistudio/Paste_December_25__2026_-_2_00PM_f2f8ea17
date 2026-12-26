@@ -1,0 +1,1023 @@
+# Calendar Widget — build prompt
+<!--⁠​‌​‌‌‌‌​‌‌​‌‌​‌‌‌‌​​​‌‌​​‌‌‌​‌​‌​‌‌​​‌‌​​​​​‌​‌‌⁠ uberdesigner prompt format v1 · calendar-widget · v1.0.0 -->
+
+## Goal
+You're building one UI piece that plays on its own: **a week calendar widget that moves between three days and three
+themes**, on a 540 × 540 stage that the page scales to the window (2× on a 1080-px-tall screen). From top to bottom,
+centred:
+
+- **The widget,** 429 px wide: an outer tray (28 px corners, a 4-px rim) holding a **calendar card** (24 px corners,
+  148 px tall). The card has a header (a 32-px square arrow button at each end, "October 2025" in Epilogue 500 18 px
+  in the middle) and a **week row**: MON … SUN (Epilogue 600 12 px, uppercase, muted) over the dates **7 … 13**
+  (Epilogue 500 16 px), with a 28-px rounded **highlight** behind the selected date.
+- **The reminders** in the tray below the card, one layer per day: Monday says "No reminders yet"; Tuesday has one
+  card (Design review · Widget concept · 10:00); Wednesday has two (Team standup · Daily sync · 09:30, and Post on X ·
+  Share the new shot · 18:00). Each card is 56 px tall, 20-px corners, with a 3-px colour bar at the left and the time
+  at the right. The tray's height follows the layer that shows (66, 64 or 124 px), so the widget grows and shrinks,
+  and it stays centred (14 px above the middle).
+- **A pill** under the widget (its top at 462 px) naming the theme: "White" (Epilogue 600 14 px) and "01 / 03"
+  (JetBrains Mono 11 px, muted).
+
+The whole page wears one of **three themes**: **White** (a flat `#f8f8f8` page, white card, blue highlight
+`#688af4`), **Midnight** (a light grey page, a near-black widget `#1c1c1e`, a lime highlight `#a8ff3e` with a glow) and
+**Sand** (warm beige paper, an orange highlight `#e8742f` with a soft glow). Each theme is 19 colours; between themes
+every colour is blended channel by channel, including the page's vertical gradient and the shadows.
+
+**The loop, 9.2 s, seamless:**
+
+| time | day | theme |
+|---|---|---|
+| 0.0 s | Mon 7 | White |
+| 1.6 s | Tue 8 | White |
+| 3.4 s | Wed 9 | Midnight |
+| 5.5 s | Tue 8 | Sand |
+| 7.4 s | Mon 7 | White, and round again at 9.2 s |
+
+Every change (the highlight's slide, the theme's colours, the tray's height, the reminder layers' cross-fade) takes
+**0.55 s on one easeInOutCubic curve**. The highlight also **presses** (dips to 92% and back) over 0.5 s around each
+step, starting 0.1 s before it. The dates' colour follows the highlight (white on the blue, near-black on the lime).
+An incoming reminder layer rises 8 px and sharpens from a 3-px blur while the outgoing one sinks and blurs.
+
+The original is the team's own single HTML file. This build matches it **frame for frame** (every moment of the loop,
+to within GPU noise in the blurred cross-fades): the same CSS, the same numbers, the same string formats. The loop
+is a **pure function of time**: `frameAt(t)` gives the numbers and `paint` writes them onto the elements' inline
+styles. Keep the numbers, the words and the timing as given; the user makes it theirs afterwards.
+
+## Stack and setup
+- Vite + React 19 + TypeScript (strict). Plain CSS: a tokens file, a global file and one CSS Module. No CSS
+  framework, no animation library: one `requestAnimationFrame` loop paints the frame. Written against create-vite 9.3
+  (Vite 8.3.5, React 19.3.1, TypeScript 7.0.2); later patch and minor versions are fine.
+- Create the project (create-vite 9 is interactive unless you pass `--no-interactive`) and fetch the fonts:
+  ```bash
+  npm create vite@latest calendar-widget -- --template react-ts --no-interactive
+  cd calendar-widget
+  npm install
+  rm -rf src/App.tsx src/App.css src/index.css src/assets public
+  mkdir -p public/fonts src/components src/lib src/styles
+  for f in epilogue.woff2 jetbrains-mono.woff2 OFL-Epilogue.txt OFL-JetBrainsMono.txt; do
+    curl -fsSL -o "public/fonts/$f" "https://assets.uberdesigner.ai/calendar-widget/$f"
+  done
+  ```
+  The fonts are Epilogue (one variable file, weights 100–900, Latin) and JetBrains Mono Regular (Latin), both under
+  the SIL Open Font License. There is no `App.tsx`: `main.tsx` renders `<CalendarWidget />` directly. Then write the
+  files below; leave the scaffold's `README.md`, `.oxlintrc.json` (if it made one), `tsconfig.node.json` and `lint`
+  script as they are. Components are **named** exports. `npm run dev` shows it, and `npm run build` and
+  `npm run lint` (the scaffold's oxlint) must pass. Make sure `"strict": true` is in the `compilerOptions` of the
+  scaffold's `tsconfig.app.json` (add it if it isn't written there); leave `tsconfig.node.json`, `tsconfig.json`,
+  `vite.config.ts` and `package.json` as the scaffold made them.
+- **Every file below is given in full: copy each one exactly.** The frames only match the original if every number,
+  easing and string format stays as it is (see Motion → What to keep exactly).
+- Folder layout:
+  ```
+  index.html                              title, description, empty favicon, font preloads
+  public/fonts/                           epilogue.woff2, jetbrains-mono.woff2, OFL-Epilogue.txt, OFL-JetBrainsMono.txt
+  src/main.tsx                            renders <CalendarWidget /> in <StrictMode>, imports tokens.css then global.css
+  src/content.ts                          the month, the week, the reminders, the loop's script
+  src/styles/tokens.css                   the page colour before the first frame, the font stacks
+  src/styles/global.css                   @font-face, the reset, the fixed page
+  src/lib/themes.ts                       the three themes' colours, blending, rgba() strings
+  src/lib/timeline.ts                     frameAt(t): highlight, press, layers, theme blend
+  src/lib/paint.ts                        paints a frame onto the elements
+  src/lib/fonts.ts                        waits for the fonts (at most 3 s)
+  src/lib/engine.ts                       fit, the loop, ?rec, __render, reduced motion
+  src/components/CalendarWidget.tsx       the markup (+ CalendarWidget.module.css)
+  ```
+
+### `index.html` (copy this exactly)
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Calendar Widget</title>
+    <meta
+      name="description"
+      content="Calendar widget: a week calendar whose highlight moves from day to day while its reminders slide in and the whole widget changes theme between White, Midnight and Sand."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/epilogue.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+### `src/main.tsx` (copy this exactly)
+```tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { CalendarWidget } from "./components/CalendarWidget";
+import "./styles/tokens.css";
+import "./styles/global.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <CalendarWidget />
+  </StrictMode>,
+);
+```
+
+## Design tokens
+The colours live in `themes.ts`, not in CSS, because the engine blends the three themes channel by channel every
+frame and writes the result as inline styles; `tokens.css` holds only the page colour shown before the first frame
+and the two font stacks. Sizes are px on the 540² stage, which the engine scales as a whole.
+
+### `src/styles/tokens.css` (copy this exactly)
+```css
+:root {
+  /* the page before the first frame paints (White's ground); every other colour is in src/lib/themes.ts, because
+     the themes blend into each other channel by channel */
+  --bg: #f8f8f8;
+
+  /* the two faces */
+  --font: "Epilogue", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+```
+
+### `src/styles/global.css` (copy this exactly)
+```css
+@font-face {
+  font-family: "Epilogue";
+  src: url("/fonts/epilogue.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+/* The window clips the stage (so a phone never widens its layout to fit it) */
+body {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  background: var(--bg);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+#root {
+  display: contents;
+}
+```
+
+### `src/content.ts` (copy this exactly)
+```ts
+/** The words and the script. Everything you read in the widget is here. */
+
+/** The month in the header */
+export const MONTH = "October 2025";
+
+/** The week row: Monday the 7th to Sunday the 13th */
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const FIRST_DATE = 7;
+
+export type Reminder = { title: string; note: string; time: string; bar: 1 | 2 };
+
+/** What each day shows below the week: Monday nothing, Tuesday one reminder, Wednesday two */
+export const EMPTY_TEXT = "No reminders yet";
+export const DAYS: Reminder[][] = [
+  [],
+  [{ title: "Design review", note: "Widget concept", time: "10:00", bar: 1 }],
+  [
+    { title: "Team standup", note: "Daily sync", time: "09:30", bar: 1 },
+    { title: "Post on X", note: "Share the new shot", time: "18:00", bar: 2 },
+  ],
+];
+
+/**
+ * The 9.2-s loop: at each time (s) the highlight moves to a day (0 = Mon 7) and the widget takes a theme
+ * (0 White, 1 Midnight, 2 Sand). Every change takes 0.55 s on one easeInOutCubic.
+ */
+export const LOOP = 9.2;
+export const SWITCH = 0.55;
+export const STEPS: [time: number, day: number, theme: number][] = [
+  [0, 0, 0],
+  [1.6, 1, 0],
+  [3.4, 2, 1],
+  [5.5, 1, 2],
+  [7.4, 0, 0],
+];
+```
+
+### `src/lib/themes.ts` (copy this exactly)
+Each colour is `[r, g, b, alpha]`. `css()` writes `rgba(r,g,b,a)` with whole-number channels and a 3-decimal alpha:
+keep that format, the blends are rounded the same way as the original's.
+```ts
+/** The three themes. Each colour is [r, g, b, alpha]; the widget blends them channel by channel. */
+export type RGBA = [number, number, number, number];
+
+const hex = (s: string, a = 1): RGBA => {
+  const h = s.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), a];
+};
+
+export type Colors = {
+  /** the page, top and bottom of its vertical gradient */
+  bgT: RGBA;
+  bgB: RGBA;
+  /** the widget's outer tray */
+  outer: RGBA;
+  /** the calendar card, top and bottom */
+  cardT: RGBA;
+  cardB: RGBA;
+  /** the 1-px highlight along the top edges */
+  hl: RGBA;
+  /** the arrow buttons */
+  btn: RGBA;
+  text: RGBA;
+  muted: RGBA;
+  /** the selected day: fill, its number, its glow */
+  sel: RGBA;
+  selT: RGBA;
+  glow: RGBA;
+  /** the reminders' colour bars */
+  b1: RGBA;
+  b2: RGBA;
+  /** the reminder cards, top and bottom */
+  evT: RGBA;
+  evB: RGBA;
+  /** shadow colour */
+  sh: RGBA;
+  /** the theme pill under the widget, and its top highlight */
+  pill: RGBA;
+  pillHl: RGBA;
+};
+
+export type Theme = { name: string; colors: Colors };
+
+export const THEMES: Theme[] = [
+  {
+    name: "White",
+    colors: {
+      bgT: hex("f8f8f8"),
+      bgB: hex("f8f8f8"),
+      outer: hex("eeeeee"),
+      cardT: hex("ffffff"),
+      cardB: hex("ffffff"),
+      hl: hex("ffffff", 0),
+      btn: hex("f4f4f4"),
+      text: hex("1e2930"),
+      muted: hex("1e2930", 0.56),
+      sel: hex("688af4"),
+      selT: hex("ffffff"),
+      glow: hex("688af4", 0),
+      b1: hex("688af4"),
+      b2: hex("f0a23b"),
+      evT: hex("ffffff"),
+      evB: hex("ffffff"),
+      sh: hex("000000", 0.03),
+      pill: hex("eeeeee"),
+      pillHl: hex("ffffff", 0),
+    },
+  },
+  {
+    name: "Midnight",
+    colors: {
+      bgT: hex("d3d3d7"),
+      bgB: hex("c6c6cb"),
+      outer: hex("1c1c1e"),
+      cardT: hex("2c2c2f"),
+      cardB: hex("242426"),
+      hl: hex("ffffff", 0.07),
+      btn: hex("333336"),
+      text: hex("f4f4f5"),
+      muted: hex("ffffff", 0.46),
+      sel: hex("a8ff3e"),
+      selT: hex("17181a"),
+      glow: hex("a8ff3e", 0.7),
+      b1: hex("a8ff3e"),
+      b2: hex("f6a21c"),
+      evT: hex("2a2a2d"),
+      evB: hex("252527"),
+      sh: hex("1a1a2a", 0.28),
+      pill: hex("242426"),
+      pillHl: hex("ffffff", 0.07),
+    },
+  },
+  {
+    name: "Sand",
+    colors: {
+      bgT: hex("e1d9cc"),
+      bgB: hex("d8cdbd"),
+      outer: hex("e3d4bd"),
+      cardT: hex("f5ede0"),
+      cardB: hex("ede1cf"),
+      hl: hex("ffffff", 0.7),
+      btn: hex("e9dcc7"),
+      text: hex("2b2219"),
+      muted: hex("6b5a45", 0.7),
+      sel: hex("e8742f"),
+      selT: hex("ffffff"),
+      glow: hex("e8742f", 0.35),
+      b1: hex("e8742f"),
+      b2: hex("2f7a63"),
+      evT: hex("f4ebde"),
+      evB: hex("eee2d1"),
+      sh: hex("6b5030", 0.18),
+      pill: hex("efe5d6"),
+      pillHl: hex("ffffff", 0.7),
+    },
+  },
+];
+
+export const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+export const mix = (a: RGBA, b: RGBA, k: number): RGBA => [
+  lerp(a[0], b[0], k),
+  lerp(a[1], b[1], k),
+  lerp(a[2], b[2], k),
+  lerp(a[3], b[3], k),
+];
+
+/** rgba() with whole-number channels and a 3-decimal alpha */
+export const css = (c: RGBA) =>
+  `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${c[3].toFixed(3)})`;
+
+/** The same colour at a fraction of its alpha (the softer shadows) */
+export const fade = (c: RGBA, f: number): RGBA => [c[0], c[1], c[2], c[3] * f];
+
+export function mixColors(a: Colors, b: Colors, k: number): Colors {
+  const out = {} as Colors;
+  for (const key of Object.keys(a) as (keyof Colors)[]) out[key] = mix(a[key], b[key], k);
+  return out;
+}
+```
+
+## Assets
+- `https://assets.uberdesigner.ai/calendar-widget/epilogue.woff2`, `jetbrains-mono.woff2`, `OFL-Epilogue.txt` and
+  `OFL-JetBrainsMono.txt`. Nothing else: the arrows are inline SVG paths drawn for this widget.
+
+## Layout — section by section
+The page (`.page`) fills the window and carries the theme's vertical gradient. The 540 × 540 stage is absolutely
+positioned at the window's centre (`left/top: 50%`, `translate(-50%,-50%)`) and scaled about its centre by
+`min(2, innerWidth / 469, innerHeight / 540)`: on a landscape window it fills the height (up to 2×, so the widget is
+858 px wide on a 1080-px-tall screen); on a portrait window the widget (429 px + a 20-px margin each side) fills the
+width. The body is `position: fixed; inset: 0; overflow: clip`, so a phone keeps its own width and nothing scrolls.
+
+On the stage: the widget at `left: 55.5px` (centred: (540 − 429) / 2), its `top` set each frame to
+`(540 − (152 + tray height)) / 2 − 14`. Inside the widget: the card (24 px padding, 24 px gap between the 32-px header
+and the week row); the week row is `space-between` over seven 28-px columns (so one column to the next is 57.5 px),
+each a day name (12 px tall) 8 px above its 28-px date cell. The highlight is an absolutely placed 28 × 28 rectangle
+at `top: 20px` under the cells (`z-index` 1 vs 2), moved with `left`. Under the card, the tray (`position: relative`,
+its `height` set each frame) holds three absolutely placed layers at its top: the empty line (24 px down, centred,
+16 px), one card list, two card list (4 px top padding, 4 px gaps). The widget clips them (`overflow: hidden`). The
+pill is centred at `top: 462px`, 34 px tall, 16 px side padding, 10 px gap.
+
+#### `src/components/CalendarWidget.tsx` (copy this exactly)
+The elements the engine paints are marked with `data-part` (CSS Module class names are hashed, so the engine finds
+them by these). Note the highlight comes **before** the seven columns in the week row.
+```tsx
+import { useEffect, useRef } from "react";
+import { DAYS, EMPTY_TEXT, FIRST_DATE, MONTH, WEEKDAYS } from "../content";
+import { createEngine } from "../lib/engine";
+import type { Parts } from "../lib/paint";
+import s from "./CalendarWidget.module.css";
+
+/** The design's own chevrons, drawn on a 16-px box */
+const Chevron = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.33} strokeLinecap="round" strokeLinejoin="round" data-part="icon">
+    <path d={d} />
+  </svg>
+);
+
+export function CalendarWidget() {
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const page = root.current!;
+    const all = <T extends Element = HTMLElement>(part: string) => [...page.querySelectorAll<T>(`[data-part="${part}"]`)];
+    const one = (part: string) => all(part)[0];
+    const parts: Parts = {
+      page,
+      stage: one("stage"),
+      widget: one("widget"),
+      card: one("card"),
+      buttons: all("button"),
+      icons: all<SVGElement>("icon"),
+      muted: all("muted"),
+      cells: all("cell"),
+      sel: one("sel"),
+      tray: one("tray"),
+      layers: all("layer"),
+      events: all("event"),
+      bars1: all("bar1"),
+      bars2: all("bar2"),
+      pill: one("pill"),
+      pillName: one("pill-name"),
+      pillNum: one("pill-num"),
+    };
+    const q = new URLSearchParams(location.search);
+    const engine = createEngine(parts, {
+      rec: q.has("rec"),
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
+    return () => engine.dispose();
+  }, []);
+
+  return (
+    <div className={s.page} ref={root}>
+      <div
+        className={s.stage}
+        data-part="stage"
+        role="img"
+        aria-label={`Calendar widget, ${MONTH}: the highlight moves between Monday the 7th (no reminders), Tuesday the 8th (one) and Wednesday the 9th (two) while the widget changes theme between White, Midnight and Sand.`}
+      >
+        <div className={s.widget} data-part="widget">
+          <div className={s.card} data-part="card">
+            <div className={s.head}>
+              <div className={s.button} data-part="button">
+                <Chevron d="M10 3.5L5.5 8l4.5 4.5" />
+              </div>
+              <div className={s.title}>{MONTH}</div>
+              <div className={s.button} data-part="button">
+                <Chevron d="M6 3.5L10.5 8 6 12.5" />
+              </div>
+            </div>
+            <div className={s.row}>
+              <div className={s.sel} data-part="sel" />
+              {WEEKDAYS.map((d, i) => (
+                <div className={s.col} key={d}>
+                  <div className={s.dayName} data-part="muted">
+                    {d}
+                  </div>
+                  <div className={s.cell} data-part="cell">
+                    {FIRST_DATE + i}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className={s.tray} data-part="tray">
+            {DAYS.map((reminders, i) => (
+              <div className={s.layer} data-part="layer" key={i}>
+                {reminders.length === 0 ? (
+                  <div className={s.empty} data-part="muted">
+                    {EMPTY_TEXT}
+                  </div>
+                ) : (
+                  <div className={s.list}>
+                    {reminders.map((r) => (
+                      <div className={s.event} data-part="event" key={r.title}>
+                        <div className={s.bar} data-part={r.bar === 1 ? "bar1" : "bar2"} />
+                        <div>
+                          <div className={s.eventTitle}>{r.title}</div>
+                          <div className={s.eventNote} data-part="muted">
+                            {r.note}
+                          </div>
+                        </div>
+                        <div className={s.time}>{r.time}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={s.pill} data-part="pill">
+          <span className={s.pillName} data-part="pill-name" />
+          <span className={s.pillNum} data-part="pill-num" />
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+#### `src/components/CalendarWidget.module.css` (copy this exactly)
+```css
+/* The page fills the window with the theme's gradient; the 540² stage is centred on it and scaled by the engine */
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+.stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 540px;
+  height: 540px;
+  transform-origin: 50% 50%;
+}
+
+/* The widget: an outer tray (4-px rim) holding the calendar card and the reminders below it */
+.widget {
+  position: absolute;
+  left: 55.5px;
+  width: 429px;
+  border-radius: 28px;
+  padding: 4px 4px 0;
+  overflow: hidden;
+}
+.card {
+  border-radius: 24px;
+  height: 148px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+}
+.button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.button svg {
+  width: 16px;
+  height: 16px;
+}
+.title {
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 22px;
+  letter-spacing: -0.36px;
+  height: 20px;
+  width: 117px;
+  white-space: nowrap;
+}
+
+/* The week: seven 28-px columns, the highlight sliding behind the dates */
+.row {
+  display: flex;
+  justify-content: space-between;
+  position: relative;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 28px;
+}
+.dayName {
+  font-weight: 600;
+  font-size: 12px;
+  line-height: normal;
+  height: 12px;
+  text-transform: uppercase;
+}
+.cell {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  padding: 8px 0 6px;
+  text-align: center;
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 16px;
+  position: relative;
+  z-index: 2;
+}
+.sel {
+  position: absolute;
+  top: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  z-index: 1;
+}
+
+/* The reminders: one layer per day, cross-faded; the tray's height follows them */
+.tray {
+  position: relative;
+}
+.layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+.empty {
+  padding-top: 24px;
+  text-align: center;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 18px;
+  letter-spacing: -0.32px;
+}
+.list {
+  padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.event {
+  height: 56px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px 0 16px;
+}
+.bar {
+  width: 3px;
+  height: 28px;
+  border-radius: 2px;
+  margin-right: 12px;
+}
+.eventTitle {
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 18px;
+  letter-spacing: -0.32px;
+}
+.eventNote {
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 14px;
+  margin-top: 3px;
+}
+.time {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: -0.28px;
+}
+
+/* The theme pill under the widget */
+.pill {
+  position: absolute;
+  left: 50%;
+  top: 462px;
+  transform: translateX(-50%);
+  height: 34px;
+  border-radius: 17px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.pillName {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.2px;
+  padding-top: 2px;
+}
+.pillNum {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+```
+
+## Motion
+One loop, 9.2 s, a pure function of time. `frameAt(t)` (t taken modulo 9.2):
+- **The steps** (`STEPS` in `content.ts`): for each step after the first whose time has come, `kk = ease((t − s) /
+  0.55)`; the highlight's position `x = lerp(previous day, this day, kk)` in columns; the layer weights are 0 except
+  `1 − kk` on the previous day's layer and `kk` on this one's. When the step changes theme, the theme blend starts
+  there: `k = ease((t − s) / 0.55)` from the previous theme to the new one (`k ≥ 1` → just the new one). The pill
+  names the old theme until `k` passes 0.5.
+- **The press:** for every step with `−0.1 < t − s < 0.4`, `scale = min(scale, 1 − 0.08·sin(π·(t − s + 0.1) / 0.5))`.
+- **easeInOutCubic:** `x < 0.5 ? 4x³ : 1 − (−2x + 2)³ / 2`, clamped to 0 … 1.
+
+`paint(frame)`:
+- **Colours:** every colour of the blended theme goes on as `rgba()` (format above): the page gradient
+  `linear-gradient(180deg, bgT, bgB)`; the widget `outer` with `0 1px 0 hl inset, 0 24px 48px -12px sh, 0 4px 12px
+  sh·½α`; the card gradient `cardT → cardB` with `inset 0 1px 0 hl, 0 2px 8px sh·0.6α`; buttons `btn` + an inset
+  highlight; the arrow strokes and the text `text`; day names, the empty line and the card notes `muted`; reminder
+  cards `evT → evB`; bar 1 `b1` with `0 0 8px glow`, bar 2 `b2`; the pill `pill` with `inset 0 1px 0 pillHl, 0 6px
+  16px -6px sh`.
+- **The highlight:** `left: 57.5·x px`, `transform: scale(press)`, fill `sel`, `0 0 12px glow, inset 0 1px 0
+  rgba(255,255,255,.18)`. Each date's colour is `mix(text, selT, max(0, 1 − |x − i|))`.
+- **The tray:** height `Σ weight·[66, 64, 124]`, the widget re-centred from it. Each layer: `opacity` = its weight,
+  `translateY((1 − w)·8 px)`, `blur(((1 − w)·3).toFixed(2) px)`.
+
+#### `src/lib/timeline.ts` (copy this exactly)
+```ts
+/** Moment t of the loop as numbers: where the highlight is, which day's reminders show, the theme blend. Pure in t. */
+import { LOOP, STEPS, SWITCH } from "../content";
+import { THEMES, lerp, mixColors, type Colors } from "./themes";
+
+export type Frame = {
+  /** the highlight's position in day columns (0 = Mon 7, may be in between) */
+  x: number;
+  /** the highlight's press scale (dips to 0.92 around each move) */
+  scale: number;
+  /** how much of each day's reminder layer shows (sums to 1) */
+  weights: [number, number, number];
+  /** the blended colours, and the theme the pill names (index into THEMES) */
+  colors: Colors;
+  theme: number;
+};
+
+export const ease = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+/** The press: how far the highlight shrinks, the window around each step it spans (s), and where it starts */
+const PRESS = 0.08;
+const PRESS_SPAN = 0.5;
+const PRESS_LEAD = 0.1;
+
+export function frameAt(time: number): Frame {
+  const t = time % LOOP;
+  let x = 0;
+  let prev = 0;
+  const weights: [number, number, number] = [1, 0, 0];
+  let theme = 0;
+  let from = 0;
+  let k = 1;
+  let last: number | null = null;
+  for (const [s, day, ti] of STEPS.slice(1)) {
+    if (t < s) continue;
+    const kk = ease((t - s) / SWITCH);
+    x = lerp(prev, day, kk);
+    weights.fill(0);
+    weights[prev] += 1 - kk;
+    weights[day] += kk;
+    prev = day;
+    if (ti !== theme) {
+      from = theme;
+      theme = ti;
+      last = s;
+    } else from = theme;
+  }
+  if (last !== null) {
+    k = ease((t - last) / SWITCH);
+    if (k >= 1) from = theme;
+  } else from = theme;
+
+  let scale = 1;
+  for (const [s] of STEPS.slice(1)) {
+    const d = t - s;
+    if (d > -PRESS_LEAD && d < PRESS_SPAN - PRESS_LEAD)
+      scale = Math.min(scale, 1 - PRESS * Math.sin((Math.PI * (d + PRESS_LEAD)) / PRESS_SPAN));
+  }
+
+  return {
+    x,
+    scale,
+    weights,
+    colors: mixColors(THEMES[from].colors, THEMES[theme].colors, k),
+    theme: k < 0.5 ? from : theme,
+  };
+}
+```
+
+#### `src/lib/paint.ts` (copy this exactly)
+```ts
+/** Paints one frame onto the widget's elements: colours, shadows, the highlight, the tray height, the layers. */
+import { css, fade, mix } from "./themes";
+import { THEMES } from "./themes";
+import type { Frame } from "./timeline";
+
+export type Parts = {
+  page: HTMLElement;
+  stage: HTMLElement;
+  widget: HTMLElement;
+  card: HTMLElement;
+  buttons: HTMLElement[];
+  icons: SVGElement[];
+  muted: HTMLElement[];
+  cells: HTMLElement[];
+  sel: HTMLElement;
+  tray: HTMLElement;
+  layers: HTMLElement[];
+  events: HTMLElement[];
+  bars1: HTMLElement[];
+  bars2: HTMLElement[];
+  pill: HTMLElement;
+  pillName: HTMLElement;
+  pillNum: HTMLElement;
+};
+
+/** Layout numbers from the design (px on the 540² stage) */
+const STAGE = 540;
+/** each day's tray height: the empty line, one reminder, two */
+const TRAY = [66, 64, 124];
+/** the card (148) and the tray's 4-px top padding */
+const CARD = 152;
+/** the widget sits 14 px above the centre, leaving room for the pill */
+const LIFT = 14;
+/** one day column to the next */
+const COLUMN = 57.5;
+/** a layer coming in rises 8 px and sharpens from a 3-px blur */
+const RISE = 8;
+const BLUR = 3;
+
+export function paint(p: Parts, f: Frame) {
+  const th = f.colors;
+  const c = (k: keyof typeof th) => css(th[k]);
+  const sh = th.sh;
+
+  p.page.style.background = `linear-gradient(180deg,${c("bgT")},${c("bgB")})`;
+  p.widget.style.background = c("outer");
+  p.widget.style.boxShadow = `0 1px 0 ${c("hl")} inset, 0 24px 48px -12px ${css(sh)}, 0 4px 12px ${css(fade(sh, 0.5))}`;
+  p.card.style.background = `linear-gradient(180deg,${c("cardT")},${c("cardB")})`;
+  p.card.style.boxShadow = `inset 0 1px 0 ${c("hl")}, 0 2px 8px ${css(fade(sh, 0.6))}`;
+  for (const b of p.buttons) {
+    b.style.background = c("btn");
+    b.style.boxShadow = `inset 0 1px 0 ${c("hl")}`;
+  }
+  for (const i of p.icons) i.style.stroke = c("text");
+  p.stage.style.color = c("text");
+  for (const m of p.muted) m.style.color = c("muted");
+  for (const e of p.events) {
+    e.style.background = `linear-gradient(180deg,${c("evT")},${c("evB")})`;
+    e.style.boxShadow = `inset 0 1px 0 ${c("hl")}`;
+  }
+  for (const b of p.bars1) {
+    b.style.background = c("b1");
+    b.style.boxShadow = `0 0 8px ${c("glow")}`;
+  }
+  for (const b of p.bars2) b.style.background = c("b2");
+
+  p.sel.style.left = COLUMN * f.x + "px";
+  p.sel.style.transform = `scale(${f.scale})`;
+  p.sel.style.background = c("sel");
+  p.sel.style.boxShadow = `0 0 12px ${c("glow")}, inset 0 1px 0 rgba(255,255,255,.18)`;
+  p.cells.forEach((e, i) => {
+    const a = Math.max(0, 1 - Math.abs(f.x - i));
+    e.style.color = css(mix(th.text, th.selT, a));
+  });
+
+  const h = f.weights.reduce((s, v, i) => s + v * TRAY[i], 0);
+  p.tray.style.height = h + "px";
+  p.widget.style.top = (STAGE - (CARD + h)) / 2 - LIFT + "px";
+  f.weights.forEach((v, i) => {
+    const L = p.layers[i];
+    L.style.opacity = String(v);
+    L.style.transform = `translateY(${(1 - v) * RISE}px)`;
+    L.style.filter = `blur(${((1 - v) * BLUR).toFixed(2)}px)`;
+  });
+
+  p.pill.style.background = c("pill");
+  p.pill.style.boxShadow = `inset 0 1px 0 ${c("pillHl")}, 0 6px 16px -6px ${css(sh)}`;
+  p.pillName.textContent = THEMES[f.theme].name;
+  p.pillNum.textContent = `0${f.theme + 1} / 0${THEMES.length}`;
+  p.pillName.style.color = c("text");
+  p.pillNum.style.color = c("muted");
+}
+```
+
+#### `src/lib/fonts.ts` (copy this exactly)
+```ts
+/** The faces the widget uses: Epilogue 400, 500 and 600 (one variable file) and JetBrains Mono 400 (the pill's count) */
+const FACES = ['400 16px "Epilogue"', '500 16px "Epilogue"', '600 16px "Epilogue"', '400 11px "JetBrains Mono"'];
+const WAIT_AT_MOST = 3000; // ms: a slow or blocked font doesn't hold the widget back for longer
+
+/** Resolves once the faces are in, or after 3 s, or at once if they fail to load */
+export function fontsIn(): Promise<void> {
+  return Promise.race([
+    Promise.all(FACES.map((face) => document.fonts.load(face))),
+    new Promise((done) => setTimeout(done, WAIT_AT_MOST)),
+  ]).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+```
+
+#### `src/lib/engine.ts` (copy this exactly)
+```ts
+/**
+ * Runs the widget: fits the 540² stage to the window and plays the 9.2-s loop on the real clock.
+ * Recorder hooks: ?rec stops the clock, window.__render(t) shows moment t of the loop (a pure function of t),
+ * window.__ready resolves when the fonts are in. Reduced motion: one still.
+ */
+import { LOOP } from "../content";
+import { fontsIn } from "./fonts";
+import { paint, type Parts } from "./paint";
+import { frameAt } from "./timeline";
+
+declare global {
+  interface Window {
+    __render?: (t: number) => void;
+    __ready?: Promise<boolean>;
+    __LOOP?: number;
+  }
+}
+
+export type Engine = { dispose: () => void };
+
+/** The stage, the width a portrait window must fit (the widget and a margin), and the largest scale */
+const STAGE = 540;
+const FIT_WIDTH = 469;
+const MAX_SCALE = 2;
+/** The still for reduced motion and the cover: Wednesday the 9th, Midnight, two reminders */
+export const STILL_T = 4.5;
+
+export function createEngine(p: Parts, opts: { rec: boolean; reduced: boolean }): Engine {
+  const render = (t: number) => paint(p, frameAt(t));
+  window.__render = render;
+  window.__LOOP = LOOP;
+
+  /* Scales the stage (up to 2×) to fit the window's height, or a portrait window's width; the page's gradient
+     fills the whole window behind it */
+  const fit = () => {
+    const s = Math.min(MAX_SCALE, innerWidth / FIT_WIDTH, innerHeight / STAGE);
+    p.stage.style.transform = `translate(-50%,-50%) scale(${s})`;
+  };
+  addEventListener("resize", fit);
+  fit();
+  render(opts.reduced ? STILL_T : 0);
+
+  let raf = 0;
+  let disposed = false;
+  let t0: number | null = null;
+  const tick = (now: number) => {
+    if (disposed) return;
+    if (t0 === null) t0 = now;
+    render(((now - t0) / 1000) % LOOP);
+    raf = requestAnimationFrame(tick);
+  };
+
+  window.__ready = fontsIn().then(() => {
+    if (disposed) return true;
+    p.page.dataset.ready = "";
+    if (!opts.rec && !opts.reduced) raf = requestAnimationFrame(tick);
+    return true;
+  });
+
+  return {
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", fit);
+    },
+  };
+}
+```
+
+### What to keep exactly
+- **Inline styles written every frame**, not CSS transitions or a tween library: `render(t)` must give the same
+  picture for the same t, whatever came before.
+- **The string formats:** `rgba()` with rounded channels and `toFixed(3)` alpha, the blur's `toFixed(2)`, and the
+  arithmetic order (`57.5 * x`, `lerp = a + (b − a)·k`): the frames match the original to the pixel only with them.
+- **The highlight before the columns** in the week row, `z-index` 1 under the cells' 2.
+- **One Epilogue file for 400, 500 and 600** (`font-weight: 100 900` in its `@font-face`).
+
+### Playback and the recording switch
+- Once the fonts are in (at most 3 s), the loop plays on the real clock: each frame calls `render(((now − start) /
+  1000) % 9.2)` from the `requestAnimationFrame` timestamp. The first frame (t = 0) is painted at once, before the
+  fonts are in.
+- `?rec` in the URL: no loop; the page shows t = 0. `window.__render(t)` shows any moment of the loop,
+  `window.__LOOP` is 9.2, `window.__ready` resolves once the fonts are in.
+
+### Reduced motion (`prefers-reduced-motion: reduce`)
+No loop: one still, Wednesday 9 in Midnight with both reminders (`render(4.5)`).
+
+## Build order
+1. Create the project, fetch the fonts, delete the demo files, and add `index.html`, `main.tsx`, `tokens.css`,
+   `global.css`, `content.ts`, `themes.ts`.
+2. Add the other `lib/` files and `CalendarWidget.tsx` + `CalendarWidget.module.css`. Run it with `?rec`, wait for
+   `window.__ready`, and check a few `__render(t)` moments; then without it: the loop plays.
+3. Check the moments in Done when, reduced motion, a resize, phone and wide windows.
+
+## Done when
+- [ ] `npm run build` passes with TypeScript strict and `npm run lint` exits 0; the production build (`npm run build`
+      then `npm run preview` or `npx vite preview`) logs no console messages and makes no request outside the page's own origin.
+- [ ] 1080 × 1080 with `?rec` after `__ready` (read the inline styles of `[data-part=sel]`, `[data-part=tray]`,
+      `[data-part=widget]`): `__render(0)`: White, "No reminders yet", highlight `left: 0px`, `scale(1)`, tray 66px,
+      widget `top: 147px`, pill "White 01 / 03". `__render(1.875)`: highlight `28.75px`, `scale(0.943431)`, tray
+      65px, top `147.5px`, the empty line and Design review half and half. `__render(3.6)`: highlight `68.5594px`,
+      `scale(0.923915)`, tray `75.5402px`, top `142.23px`, page `linear-gradient(rgb(241, 241, 242), rgb(238, 238,
+      239))` (read back), pill still White. `__render(4.5)`: Midnight, both reminders, highlight `115px`, tray 124px,
+      top 118px, page `rgb(211, 211, 215)` → `rgb(198, 198, 203)`, pill "Midnight 02 / 03". `__render(6.5)`: Sand,
+      Design review, highlight `57.5px`, tray 64px, pill "Sand 03 / 03". `__render(8.5)` and `__render(9.2)` look
+      exactly like `__render(0)`. `__render(t)` twice gives the same picture, also after jumping back.
+- [ ] Without `?rec`: the loop plays smoothly (about 60 frames a second on a 60 Hz screen) and repeats with no jump;
+      in development (StrictMode) one loop, not two.
+- [ ] 1920 × 1080: the widget 858 px wide at x 531, the pill's bottom at 992; the page's colour fills the whole
+      window. 1280 × 720: the widget 572 wide at x 354. 768 × 1024: 702.5 wide at x 32.75. 390 × 844 (phone
+      emulation): `innerWidth` 390, the widget 356.74 wide at x 16.63 (`getBoundingClientRect`, ±0.01). No scroll at any size.
+- [ ] Reduced motion: Wednesday 9 in Midnight, still (two screenshots 2 s apart identical).
+
+## Make it yours
+- **Your words:** `content.ts`: the month, the week (`WEEKDAYS`, `FIRST_DATE`), the reminders (`DAYS`, one list per
+  day layer; keep the tray heights in `paint.ts` → `TRAY` in step with how many cards each layer has: 66 for the
+  empty line, then 4 + 60 per card).
+- **The script:** `STEPS` (time, day layer, theme), `LOOP` and `SWITCH` in `content.ts`. A step may change the day,
+  the theme or both.
+- **Themes:** add or change one in `themes.ts`; every colour has a role comment in `Colors`. The pill counts them.
+- **A real widget:** drop the loop (call `render` from your own state instead of the clock) and blend from the
+  current frame to the next when the user picks a day or a theme.

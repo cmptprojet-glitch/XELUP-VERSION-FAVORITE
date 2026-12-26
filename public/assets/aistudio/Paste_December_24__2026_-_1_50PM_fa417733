@@ -1,0 +1,759 @@
+# Vortex Clear (Dots) — build prompt
+<!--⁠​‌​‌‌‌‌​‌‌​‌‌​‌‌‌‌​​​‌‌​​‌‌‌​‌​‌​‌‌​​‌‌​​​​​‌​‌‌⁠ uberdesigner prompt format v1 · vortex-clear · v1.0.0 · style dots -->
+
+## Goal
+You're building one UI piece: **a phone's notifications cleared into a small vortex.** On a 1920 × 1080 stage the
+colour of pale stone (`#ECEDE8`, fitted to the window) stands a dark phone (400 × 832, radius 68) with a black
+screen. The screen shows the time and status icons, a pill-shaped cut-out at the top, the title **Notifications**
+(Geist 28 px) with a count under it ("5 new"), and **five notification cards** (348 × 96, radius 26, 10 apart): a
+dark glass card lit from below in its own colour, with an app icon (or a round initials avatar for a person), the app
+name in small caps, the time, a bold title and one line of body copy:
+- **Larkwell**, now: "Rent sent to Lena", "€840 from Everyday · arrives today" (orange)
+- **Calendar**, 9:50: "Design review in 10 min", "Room 4 · with Mia and Leo" (blue)
+- **Messages**, 9:46: "Mia", "Dinner at 8? I booked Casa Arvela" (green, an "M" avatar)
+- **Courier**, 9:41: "3 stops away", "Forno Alto order · arrives 14:20" (pink)
+- **Sundown**, 9:30: "New album from Fado Nova", "11 songs · added to your library" (violet)
+
+The wallpaper behind them is black with a glow at the top in the colour of the top card. At the bottom sits a glass
+pill button, **Hold to clear**, with a swirl icon.
+
+**The loop (12 s), played by a scripted finger (a soft grey touch dot):**
+- 0.75–1.65 s: the finger holds the button. A white ring draws around it and it fills; the label rolls letter by
+  letter to **Keep holding**.
+- 1.65–2.0 s: the button pinches down into a **small black core** with a thin white rim and a spinning ring.
+- 2.0–5.3 s: the cards are **eaten one by one from the bottom**: each card is cut into a grid of tiles that twist
+  around the core and shrink into it, nearer tiles first, while sparks in the card's colour spiral in. The cards above
+  lean toward the core and fall one slot each time a card goes. The count rolls down ("4 new" … "Nothing new"), the
+  wallpaper's glow takes the colour of the new top card, and the core grows and tints its ring with every colour it
+  has swallowed.
+- 5.35–5.95 s: the core rises to the middle of the screen; **All clear**, "5 notifications swept away" and "Tap the
+  core to bring them back" fade in under it.
+- 7.0 s: the finger taps the core. The empty state leaves, the core drops back, and 7.55–10.75 s plays the eating
+  **backwards** (fast at first, then easing): the cards spiral back out in order and settle.
+- 10.75–11.3 s: the core closes and the button grows back. Frame 12 s equals frame 0.
+
+It is a canvas-2D piece: one canvas for the wallpaper, one for the cards and the effect, DOM for the text, the button
+and the finger. **It has no sound.** Keep the motion, words and numbers as given; the user makes it theirs afterwards.
+
+## This style: Dots
+This build is the **Dots** style of the piece; everything above about the phone, the cards and the loop holds,
+and the look is this:
+
+Dots is a pale paper look. The stage is #E9E9EB with one soft light in the middle, and the phone is a white body with a thin black bezel and a soft, even grey shadow. The wallpaper is pale grey printed with a grid of fine dots; the dots at the top take the top card's colour and fade to grey lower down. The five cards are flat white with a hairline edge and a flat tint of their own colour gathering toward the bottom edge: orange, blue, green, ink and violet, with flat colour icon tiles. There is no glow anywhere. Hold to clear is a white pill with an ink ring. The core is solid ink with a thin ink ring and flat coloured arcs, and the sparks are flat dots. The empty state is ink on paper, the finger a black dot with a white edge. Type is Host Grotesk.
+
+Stage #E9E9EB with a #F7F7F8 centre light; phone body #FAFAFB, edge #FFFFFF, outline #D6D6DB, side buttons #DCDCE0, bezel #111111, screen #ECECEE, shadows rgba(20,20,30,.18) and .12. Wallpaper dots 1.3 px on a 14 px grid, rgba(17,17,17,.10) lower down, top rows in the top card's colour at .16 to .66 alpha. Card fill #FFFFFF, edge rgba(17,17,17,.10), colour tint at 16% alpha rising from the card's lower half plus a 2 px bottom line. Card colours: #F2542D, #3F6BE0, #1E8A4C, #111111, #7A5AE0. Text #111111, app and time #6A6A70, body #4A4A50. Pill #FFFFFF, ring and core #111111, fill rgba(17,17,17,.08). Faces: Host Grotesk variable at 400, 500 and 600.
+
+## Stack and setup
+- Vite + React 19 + TypeScript (strict), plain CSS, no other dependencies. Written against create-vite 9.3 (Vite
+  8.3.5, React 19.3.1, TypeScript 7.0.2); later patch and minor versions of those are fine.
+- Create the project (create-vite 9 is interactive unless you pass `--no-interactive`) and fetch the fonts, one file
+  per line:
+  ```bash
+  npm create vite@latest vortex-clear -- --template react-ts --no-interactive
+  cd vortex-clear
+  npm install
+  rm -rf src/App.tsx src/App.css src/index.css src/assets public
+  mkdir -p public/fonts src/components src/lib src/scene src/styles
+  curl -fsSL -o public/fonts/HostGrotesk-Variable.woff2 https://assets.uberdesigner.ai/vortex-clear-dots/HostGrotesk-Variable.woff2
+  curl -fsSL -o public/fonts/OFL-HostGrotesk.txt https://assets.uberdesigner.ai/vortex-clear-dots/OFL-HostGrotesk.txt
+  ```
+  The fonts are open fonts under the SIL Open Font License (`OFL-HostGrotesk.txt`). `npm run build` and `npm run lint` (the
+  scaffold's oxlint) must pass. Make sure `"strict": true` is in the `compilerOptions` of the scaffold's
+  `tsconfig.app.json` (add it as the first key of `compilerOptions` if it isn't written there); keep or rewrite the
+  scaffold's `README.md` as you like; the files below replace the scaffold's `src/main.tsx`, `index.html` and
+  `vite.config.ts`; leave `tsconfig.node.json` and `tsconfig.json` as the scaffold made them.
+- **Every file below is given in full: copy each one exactly.** There are 12, each under a `###` heading ending
+  "(copy this exactly)"; `public/` is recreated by the fetch step.
+- Folder layout:
+  ```
+  index.html                         title, description, empty favicon, font preloads
+  vite.config.ts                     React plugin, port 5826
+  public/fonts/                      HostGrotesk-Variable.woff2, OFL-HostGrotesk.txt
+  src/main.tsx                       renders <VortexClear /> in <StrictMode>, imports tokens.css then global.css
+  src/styles/tokens.css              the stage, the phone and the screen's inks
+  src/styles/global.css              @font-face, reset, no scroll
+  src/components/VortexClear.tsx     the stage, the phone and screen markup, the fit, the clock, __render
+  src/components/VortexClear.css     the phone, the status bar, the title, the button, the empty state, the finger
+  src/lib/fonts.ts                   waits for the faces the cards are drawn with
+  src/scene/config.ts                every word and number: the five notifications, the layout, the timeline
+  src/scene/motion.ts                easing, the eating clock, the rolling labels' timing
+  src/scene/draw.ts                  a card, the swirl, the sparks, the core, the wallpaper
+  src/scene/render.ts                draws any moment: render(parts, t)
+  ```
+
+### `index.html` (copy this exactly)
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e9e9eb" />
+    <meta name="description" content="Hold to clear: a phone's notifications are pulled one by one into a small vortex, the screen reads All clear, and a tap on the core gives them back." />
+    <title>Vortex Clear</title>
+    <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/HostGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+### `vite.config.ts` (copy this exactly)
+```ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  server: { port: 5826, strictPort: true },
+  preview: { port: 5826, strictPort: true },
+});
+```
+
+### `src/main.tsx` (copy this exactly)
+```tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { VortexClear } from "./components/VortexClear";
+import "./styles/tokens.css";
+import "./styles/global.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <VortexClear />
+  </StrictMode>,
+);
+```
+
+## Design tokens
+The stage is `#ECEDE8`; the phone body `#0C0C0E` with a `#2A2A2E` inner edge, a `#1A1A1D` ring, a long soft drop
+shadow and `#1C1C1F` side buttons; the screen black. Cards: a `#2B2B31` → `#17171B` dark glass with a 12 % white edge
+and each card's light (`#FF6A2B`/`#8A2A0C`, `#4F78FF`/`#1A2478`, `#2FD6A0`/`#0D5C4A`, `#FF4F9A`/`#7A1645`,
+`#9B6BFF`/`#3B1D8F`) as a flattened radial glow from below. Type is Geist: the title 600 28 px (−0.6 px), the count
+400 14 px at 60 %, card app names 600 12 px caps at 55 %, times 500 12 px, titles 600 17 px, body 400 14 px at 66 %,
+the button 600 15 px, All clear 600 24 px.
+
+### `src/styles/tokens.css` (copy this exactly)
+```css
+:root {
+  /* the room around the phone: pale paper with one soft light in the middle */
+  --stage: #e9e9eb;
+  --stage-light: #f7f7f8;
+  /* the phone: a white body with a thin ink bezel */
+  --body: #fafafb;
+  --body-edge: #ffffff;
+  --body-ring: #d6d6db;
+  --button: #dcdce0;
+  --bezel: #111111;
+  --screen: #ececee;
+  /* type on the screen */
+  --ink: #111111;
+  --ink-2: #6a6a70;
+  --ink-3: #6a6a70;
+  --ink-4: #6a6a70;
+  --glass: #ffffff;
+  --glass-line: rgba(17, 17, 17, 0.08);
+  --touch: rgba(17, 17, 17, 0.72);
+  --font: "Host Grotesk", system-ui, sans-serif;
+}
+```
+
+### `src/styles/global.css` (copy this exactly)
+```css
+@font-face { font-family: "Host Grotesk"; font-weight: 300 800; font-display: block; src: url("/fonts/HostGrotesk-Variable.woff2") format("woff2"); }
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--stage);
+  overflow: hidden;
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+```
+
+### `src/scene/config.ts` (copy this exactly)
+```ts
+/** Everything you'd edit: the five notifications, the layout of the list and the 12-second timeline */
+
+export type Notice = {
+  app: string;
+  time: string;
+  title: string;
+  body: string;
+  /** the card's light, bright then deep */
+  hue: [string, string];
+  /** a 24-unit line icon (SVG path), or initials for a person */
+  icon?: string;
+  initials?: string;
+};
+
+export const NOTICES: Notice[] = [
+  { app: "Larkwell", time: "now", title: "Rent sent to Lena", body: "€840 from Everyday · arrives today", hue: ["#f2542d", "#c23e1c"], icon: "M4 10h16M6 10v7M10 10v7M14 10v7M18 10v7M3 20h18M12 3l9 5H3z" },
+  { app: "Calendar", time: "9:50", title: "Design review in 10 min", body: "Room 4 · with Mia and Leo", hue: ["#3f6be0", "#2b4aa8"], icon: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5" },
+  { app: "Messages", time: "9:46", title: "Mia", body: "Dinner at 8? I booked Casa Arvela", hue: ["#1e8a4c", "#14693a"], initials: "M" },
+  { app: "Courier", time: "9:41", title: "3 stops away", body: "Forno Alto order · arrives 14:20", hue: ["#111111", "#3a3a3e"], icon: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-.01M17 19a2 2 0 1 0 0-.01" },
+  { app: "Sundown", time: "9:30", title: "New album from Fado Nova", body: "11 songs · added to your library", hue: ["#7a5ae0", "#5438b0"], icon: "M9 17V5l11-2v12M9 17a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 15a3 3 0 1 1-3-3 3 3 0 0 1 3 3z" },
+];
+
+/** loop length, s */
+export const DUR = 12;
+/** the phone screen (CSS px), a card, the gap between cards, the first card's top, the cards' canvas scale */
+export const SW = 380, SH = 812, CW = 348, CH = 96, GAP = 10, Y0 = 146, R = 3;
+/** the screen canvases' pixel ratio */
+export const DPR = 3;
+
+/** the timeline, s: the hold, the core opening, eating, rising to the middle, the tap, the release and the close */
+export const T = { hold0: 0.75, hold1: 1.65, open1: 2.0, eat0: 2.0, rise0: 5.35, rise1: 5.95, tap: 7.0, back0: 7.08, back1: 7.55, rel0: 7.55, rel1: 10.75, close0: 10.75, close1: 11.3 };
+/** card j (0 = the bottom one) starts to go at START(j) on the eating clock and takes DUR_EAT */
+export const START = (j: number) => 0.15 + j * 0.55;
+export const DUR_EAT = 0.95;
+export const E = START(4) + DUR_EAT;
+/** where the core sits: at the button while it eats, in the middle while it holds them */
+export const V_EAT: [number, number] = [190, 718];
+export const V_ORB: [number, number] = [190, 392];
+
+/** the scripted finger: [t, x, y, visible] */
+export const TOUCH: [number, number, number, number][] = [
+  [0, 240, 790, 0], [0.45, 220, 760, 0], [0.68, 192, 722, 1], [T.hold1 + 0.05, 190, 718, 1], [T.hold1 + 0.35, 230, 780, 0],
+  [6.6, 240, 470, 0], [6.85, 192, 396, 1], [7.15, 190, 392, 1], [7.5, 240, 460, 0], [DUR, 240, 460, 0],
+];
+
+/** the reduced-motion still: the full list */
+export const STILL_T = 0;
+```
+
+## Layout and markup
+The stage is 1920 × 1080, scaled to fit the window and centred; the phone sits at (760, 124). The screen (380 × 812)
+stacks: the wallpaper canvas, the status bar, the cut-out, the title and count, the empty state, the button, the
+effect canvas (cards, swirl, sparks, core) above the button, the home bar and the finger. Both canvases are 3× the
+screen size.
+
+### `src/components/VortexClear.tsx` (copy this exactly)
+```tsx
+import { useEffect, useRef } from "react";
+import { DPR, DUR, NOTICES, SH, STILL_T, SW } from "../scene/config";
+import { drawCard } from "../scene/draw";
+import { render, type Parts } from "../scene/render";
+import { fontsIn } from "../lib/fonts";
+import "./VortexClear.css";
+
+declare global {
+  interface Window {
+    __render?: (t: number) => void;
+    __ready?: Promise<void>;
+    __LOOP?: number;
+  }
+}
+
+// ?rec: no clock, window.__render(t) draws any moment · ?t=6.4: open on a moment · reduced motion: one still
+const PARAMS = new URLSearchParams(location.search);
+const REC = PARAMS.has("rec");
+const AT = PARAMS.get("t");
+
+/** Hold to clear: the notifications are pulled one by one into a small vortex, then given back. A 12-s loop */
+export function VortexClear() {
+  const stage = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = stage.current!, box = root.current!;
+    const q = <T extends Element>(s: string) => box.querySelector(s) as T;
+    const fit = () => {
+      const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+      el.style.transform = `scale(${s}) translate(-50%,-50%)`;
+    };
+    fit();
+    addEventListener("resize", fit);
+
+    const [bgCanvas, fxCanvas] = [q<HTMLCanvasElement>(".bg"), q<HTMLCanvasElement>(".fx")];
+    for (const cv of [bgCanvas, fxCanvas]) { cv.width = SW * DPR; cv.height = SH * DPR; }
+
+    let raf = 0, closed = false;
+    const ready = fontsIn().then(() => {
+      if (closed) return;
+      const parts: Parts = {
+        bg: bgCanvas.getContext("2d")!,
+        fx: fxCanvas.getContext("2d")!,
+        art: NOTICES.map(drawCard),
+        count: q(".count"),
+        pill: q(".pill"),
+        label: q(".label"),
+        ring: q<SVGRectElement>(".ring rect"),
+        fill: q(".fill"),
+        empty: q(".empty"),
+        touch: q(".touch"),
+      };
+      window.__render = (t) => render(parts, t);
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (REC) render(parts, 0);
+      else if (AT !== null) render(parts, Number(AT) || 0);
+      else if (reduced) render(parts, STILL_T);
+      else {
+        const t0 = performance.now();
+        const frame = (now: number) => { render(parts, (now - t0) / 1000); raf = requestAnimationFrame(frame); };
+        raf = requestAnimationFrame(frame);
+      }
+    });
+    window.__ready = ready;
+    window.__LOOP = DUR;
+    return () => { closed = true; cancelAnimationFrame(raf); removeEventListener("resize", fit); };
+  }, []);
+
+  return (
+    <div className="stage" ref={stage}>
+      <div className="phone" ref={root} role="img" aria-label="A phone's notifications are pulled into a small vortex when you hold to clear, then come back">
+        <div className="side" />
+        <div className="screen">
+          <canvas className="bg" />
+          <div className="time">9:41</div>
+          <div className="icons">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" fill="#111111" /><rect x="5" y="5" width="3" height="7" rx="1" fill="#111111" /><rect x="10" y="2" width="3" height="10" rx="1" fill="#111111" /><rect x="15" y="0" width="3" height="12" rx="1" fill="#111111" /></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="22" height="11" rx="3.5" fill="none" stroke="rgba(17,17,17,.45)" /><rect x="2" y="2" width="16" height="8" rx="2" fill="#111111" /><rect x="24" y="4" width="2" height="4" rx="1" fill="rgba(17,17,17,.45)" /></svg>
+          </div>
+          <div className="island" />
+          <div className="title">Notifications</div>
+          <div className="count" />
+          <div className="empty"><b>All clear</b><span>5 notifications swept away</span><em>Tap the core to bring them back</em></div>
+          <div className="pill">
+            <div className="fill" />
+            <svg className="ring" viewBox="0 0 190 58"><rect x="2" y="2" width="186" height="54" rx="27" fill="none" stroke="#111111" strokeWidth="2.4" strokeDasharray="466" strokeDashoffset="466" /></svg>
+            <svg className="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 11a1 1 0 1 0 1 1" /></svg>
+            <span className="label">Hold to clear</span>
+          </div>
+          <canvas className="fx" />
+          <div className="home" />
+          <div className="touch" />
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+### `src/components/VortexClear.css` (copy this exactly)
+```css
+/* A 1920 × 1080 stage, scaled to fit the window, with a phone in the middle */
+.stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; background: radial-gradient(ellipse 960px 540px at 50% 50%, var(--stage-light), var(--stage)); overflow: hidden; }
+.phone { position: absolute; left: 760px; top: 124px; width: 400px; height: 832px; border-radius: 68px; background: var(--body); box-shadow: 0 2px 0 1px var(--body-edge) inset, 0 0 0 2px var(--body-ring), 0 40px 70px -30px rgba(20, 20, 30, 0.18), 0 12px 32px -12px rgba(20, 20, 30, 0.12); }
+.phone::before, .phone::after { content: ""; position: absolute; left: -4px; width: 4px; border-radius: 2px; background: var(--button); }
+.phone::before { top: 170px; height: 56px; }
+.phone::after { top: 240px; height: 56px; }
+.side { position: absolute; right: -4px; top: 210px; width: 4px; height: 88px; border-radius: 2px; background: var(--button); }
+.screen { position: absolute; left: 10px; top: 10px; width: 380px; height: 812px; border-radius: 58px; overflow: hidden; background: var(--screen); box-shadow: 0 0 0 3px var(--bezel); }
+.screen canvas { position: absolute; left: 0; top: 0; width: 380px; height: 812px; }
+.time { position: absolute; left: 40px; top: 16px; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.icons { position: absolute; right: 30px; top: 18px; display: flex; gap: 6px; align-items: center; }
+.island { position: absolute; top: 11px; left: 130px; width: 120px; height: 34px; border-radius: 17px; background: #111111; }
+.title { position: absolute; left: 26px; top: 64px; font-size: 28px; line-height: 32px; font-weight: 600; color: var(--ink); letter-spacing: -0.6px; }
+.count { position: absolute; left: 26px; top: 98px; font-size: 14px; line-height: 18px; color: var(--ink-2); display: flex; white-space: nowrap; }
+.ch { position: relative; display: inline-block; overflow: hidden; text-align: center; vertical-align: top; }
+.pill { position: absolute; left: 190px; top: 718px; width: 184px; height: 52px; margin: -26px 0 0 -92px; border-radius: 26px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line), 0 10px 28px rgba(20, 20, 30, 0.10), 0 1px 3px rgba(20, 20, 30, 0.06); display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.pill svg.icon { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.ring { position: absolute; left: -3px; top: -3px; width: 190px; height: 58px; overflow: visible; }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 26px; background: rgba(17, 17, 17, 0.08); }
+.empty { position: absolute; left: 0; right: 0; top: 470px; text-align: center; opacity: 0; }
+.empty b { display: block; font-size: 24px; line-height: 28px; font-weight: 600; color: var(--ink); letter-spacing: -0.4px; }
+.empty span { display: block; margin-top: 6px; font-size: 14px; line-height: 18px; color: var(--ink-3); }
+.empty em { display: inline-block; margin-top: 18px; font-style: normal; font-size: 13px; line-height: 16px; color: var(--ink-4); padding: 8px 14px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--glass-line); }
+.home { position: absolute; left: 124px; bottom: 10px; width: 132px; height: 6px; border-radius: 3px; background: var(--ink); }
+.touch { position: absolute; left: 0; top: 0; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: var(--touch); box-shadow: inset 0 0 0 2px #ffffff, 0 4px 12px rgba(20, 20, 30, 0.22); opacity: 0; z-index: 20; pointer-events: none; }
+```
+
+## Motion
+Everything is a pure function of the loop time t (`render(parts, t)`), so any frame can be drawn on its own. An
+**eating clock** `u` runs from 0 at 2.0 s to its end (about 3.3 s) and is played backwards during the release with a
+sine ease, so the cards leave and come back along the same paths. Card j from the bottom starts at
+`0.15 + 0.55·j` on that clock and takes 0.95 s; within a card, tiles nearer the core go first, each turning
+2.4–4.6 rad as it falls in and fading as it reaches the rim. The labels roll letter by letter, only the letters that
+change. Each card is drawn once into its own canvas at 3×; the swirl samples tiles from it.
+
+### `src/scene/motion.ts` (copy this exactly)
+```ts
+import { DUR_EAT, E, START, T } from "./config";
+
+export const cl = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+export const seg = (t: number, a: number, b: number) => cl((t - a) / (b - a));
+export const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
+export const eo = (p: number) => 1 - Math.pow(1 - p, 3);
+export const eio = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+export const hex = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+/** u: position on the "eating" clock; the release plays it backwards, faster at first */
+export function clock(t: number) {
+  if (t < T.eat0) return 0;
+  if (t < T.rel0) return Math.min(E, t - T.eat0);
+  if (t < T.rel1) {
+    const q = seg(t, T.rel0, T.rel1);
+    return E * (1 - (q - Math.sin(2 * Math.PI * q) / (2 * Math.PI)));
+  }
+  return 0;
+}
+/** card i (0 top … 4 bottom) is eaten as the j-th: bottom first */
+export const order = (i: number) => 4 - i;
+/** how far card i is into being eaten, 0–1 */
+export const eatP = (i: number, u: number) => seg(u, START(order(i)), START(order(i)) + DUR_EAT);
+/** how many slots card i has fallen as the cards below it went */
+export function fallen(i: number, u: number) {
+  let f = 0;
+  for (let k = i + 1; k < 5; k++) {
+    const s = START(order(k));
+    f += eio(seg(u, s + 0.3, s + 0.78));
+  }
+  return f;
+}
+/** how many cards are gone at t */
+export const eatenAt = (t: number) => {
+  const u = clock(t);
+  let n = 0;
+  for (let i = 0; i < 5; i++) if (eatP(i, u) >= 0.98) n++;
+  return n;
+};
+/** for a label that changes over time: what it changed from and to, and how far into the change t is */
+export function changeProgress(fn: (t: number) => string, t: number, span = 0.45) {
+  let prev = fn(0), last = -1, from = prev;
+  for (let x = 1 / 60; x <= t + 1e-6; x += 1 / 60) {
+    const v = fn(x);
+    if (v !== prev) { last = x; from = prev; prev = v; }
+  }
+  return last < 0 ? { from: prev, to: prev, p: 1 } : { from, to: prev, p: seg(t, last, last + span) };
+}
+```
+
+### `src/scene/draw.ts` (copy this exactly)
+```ts
+import { CH, CW, NOTICES, R, SH, SW, type Notice } from "./config";
+import { cl, hex } from "./motion";
+
+type Ctx = CanvasRenderingContext2D;
+type Point = [number, number];
+
+function rr(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+}
+
+/** One notification card, drawn once into its own canvas at R× */
+export function drawCard(n: Notice) {
+  const cv = document.createElement("canvas");
+  cv.width = CW * R;
+  cv.height = CH * R;
+  const c = cv.getContext("2d")!;
+  c.scale(R, R);
+  const [h1, h2] = n.hue;
+  rr(c, 0, 0, CW, CH, 26);
+  c.save();
+  c.clip();
+  // flat white paper, with the card's colour as a flat tint that gathers toward the bottom edge
+  c.fillStyle = "#ffffff";
+  c.fillRect(0, 0, CW, CH);
+  let g = c.createLinearGradient(0, CH * 0.35, 0, CH);
+  g.addColorStop(0, h1 + "00");
+  g.addColorStop(1, h1 + "29");
+  c.fillStyle = g;
+  c.fillRect(0, 0, CW, CH);
+  c.fillStyle = h2 + "33";
+  c.fillRect(0, CH - 2, CW, 2);
+  c.restore();
+  rr(c, 0.5, 0.5, CW - 1, CH - 1, 26);
+  c.strokeStyle = "rgba(17,17,17,.1)";
+  c.lineWidth = 1;
+  c.stroke();
+  if (n.initials) {
+    // a person: a round avatar with their initials
+    c.fillStyle = h1;
+    c.beginPath();
+    c.arc(35, 36, 20, 0, 7);
+    c.fill();
+    c.font = '600 17px "Host Grotesk"';
+    c.fillStyle = "#fff";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(n.initials, 35, 37);
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+  } else if (n.icon) {
+    c.fillStyle = h1;
+    rr(c, 15, 16, 40, 40, 12);
+    c.fill();
+    c.save();
+    c.translate(23, 24);
+    c.strokeStyle = "#fff";
+    c.lineWidth = 2;
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.stroke(new Path2D(n.icon));
+    c.restore();
+  }
+  c.font = '600 12px "Host Grotesk"';
+  c.fillStyle = "#6a6a70";
+  c.fillText(n.app.toUpperCase(), 68, 29);
+  c.font = '500 12px "Host Grotesk"';
+  c.textAlign = "right";
+  c.fillText(n.time, CW - 18, 29);
+  c.textAlign = "left";
+  c.font = '600 17px "Host Grotesk"';
+  c.fillStyle = "#111111";
+  c.fillText(n.title, 68, 52);
+  c.font = '400 14px "Host Grotesk"';
+  c.fillStyle = "#4a4a50";
+  c.fillText(n.body, 68, 71);
+  return cv;
+}
+
+/** The swirl: the card is cut into small tiles; each tile spirals around the core and shrinks into it */
+export function drawSwirl(ctx: Ctx, img: HTMLCanvasElement, x: number, y: number, p: number, V: Point) {
+  const nx = 46, ny = 13, tw = CW / nx, th = CH / ny;
+  let rmax = 0;
+  for (let a = 0; a < 4; a++) {
+    const px = x + (a & 1) * CW, py = y + (a >> 1) * CH;
+    rmax = Math.max(rmax, Math.hypot(px - V[0], py - V[1]));
+  }
+  const rmin = Math.max(0, Math.min(Math.abs(y + CH - V[1]), Math.hypot(x + CW / 2 - V[0], y + CH - V[1])));
+  for (let gy = 0; gy < ny; gy++)
+    for (let gx = 0; gx < nx; gx++) {
+      const cx0 = x + (gx + 0.5) * tw, cy0 = y + (gy + 0.5) * th;
+      const dx = cx0 - V[0], dy = cy0 - V[1], r0 = Math.hypot(dx, dy), a0 = Math.atan2(dy, dx);
+      const near = cl((r0 - rmin) / Math.max(1, rmax - rmin));
+      const q = cl(p * 1.75 - near * 0.75), e = q * q * (1.6 - 0.6 * q);
+      if (e >= 0.995) continue;
+      const r = r0 * (1 - e), twist = e * (2.4 + 2.2 * (1 - near)), a = a0 - twist;
+      const sc = Math.pow(1 - e, 0.75) * (1.06 + 0.5 * Math.min(1, e * 4));
+      ctx.save();
+      ctx.globalAlpha = cl(r / 14) * (1 - e * e * 0.5);
+      ctx.translate(V[0] + Math.cos(a) * r, V[1] + Math.sin(a) * r);
+      ctx.rotate(-twist);
+      ctx.scale(sc, sc);
+      ctx.drawImage(img, gx * tw * R, gy * th * R, tw * R, th * R, -tw / 2, -th / 2, tw, th);
+      ctx.restore();
+    }
+}
+
+/** Sparks: specks of the card's colour that spiral in while it is being eaten */
+export function sparks(ctx: Ctx, i: number, p: number, V: Point) {
+  if (p <= 0 || p >= 1) return;
+  const c = hex(NOTICES[i].hue[0]);
+  ctx.save();
+  for (let k = 0; k < 36; k++) {
+    const s = (p * 1.6 + k * 0.061) % 1, fade = Math.sin(Math.PI * cl(p * 1.3));
+    const r0 = 60 + ((k * 37) % 140), a0 = k * 2.39;
+    const r = r0 * Math.pow(1 - s, 1.6), a = a0 - s * 5.5;
+    ctx.fillStyle = `rgba(${c},${(0.95 * fade * (1 - s)).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(V[0] + Math.cos(a) * r, V[1] + Math.sin(a) * r * 0.8, 1.9 * (1 - s) + 0.7, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The core: an ink centre and a spinning ring of flat colour tinted by whatever it has swallowed */
+export function drawCore(ctx: Ctx, V: Point, size: number, cols: number[][], t: number, strength: number) {
+  if (size < 0.5) return;
+  ctx.save();
+  for (let k = 0; k < 70; k++) {
+    const rr0 = size * (1.05 + (((k * 53) % 100) / 100) * 1.6), sp = 3.2 / (rr0 / size), a = k * 1.7 + t * sp;
+    const col = cols.length ? cols[k % cols.length] : [17, 17, 17];
+    ctx.strokeStyle = `rgba(${col},${(0.62 * strength * (1.4 - rr0 / size / 2)).toFixed(3)})`;
+    ctx.lineWidth = 0.9 + (k % 3) * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(V[0], V[1], rr0, rr0 * 0.82, -0.3, a, a + 0.55 + (k % 5) * 0.12);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const core = ctx.createRadialGradient(V[0], V[1], 0, V[0], V[1], size * 1.1);
+  core.addColorStop(0, "#111111");
+  core.addColorStop(0.82, "#111111");
+  core.addColorStop(1, "rgba(17,17,17,0)");
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(V[0], V[1], size * 1.1, 0, 7);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(17,17,17,${(0.9 * strength).toFixed(3)})`;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(V[0], V[1], size * 1.2, size * 1.0, -0.3, 0, 7);
+  ctx.stroke();
+}
+
+/** The wallpaper: pale paper printed with a grid of ink dots; the dots at the top take the top card's colour, then fade to ink */
+export function drawWallpaper(b: Ctx, top: number[], _top2: number[], gl: number) {
+  b.fillStyle = "#ececee";
+  b.fillRect(0, 0, SW, SH);
+  const step = 14, tint = gl > 0.6 ? 1 : 0.5;
+  for (let y = 7; y < SH; y += step) {
+    const f = cl(1 - y / 330);
+    b.fillStyle = f > 0 ? `rgba(${top},${(0.16 + 0.5 * f * tint).toFixed(3)})` : "rgba(17,17,17,.1)";
+    b.beginPath();
+    for (let x = 7; x < SW; x += step) {
+      b.moveTo(x + 1.3, y);
+      b.arc(x, y, 1.3, 0, 7);
+    }
+    b.fill();
+  }
+}
+```
+
+### `src/scene/render.ts` (copy this exactly)
+```ts
+import { CH, CW, DPR, DUR, GAP, NOTICES, SH, START, SW, T, TOUCH, V_EAT, V_ORB, Y0 } from "./config";
+import { drawCore, drawSwirl, drawWallpaper, sparks } from "./draw";
+import { changeProgress, cl, clock, eatenAt, eatP, eio, eo, fallen, hex, lerp, order, seg } from "./motion";
+
+/** The parts of the screen render(t) writes to */
+export type Parts = {
+  bg: CanvasRenderingContext2D;
+  fx: CanvasRenderingContext2D;
+  art: HTMLCanvasElement[];
+  count: HTMLElement;
+  pill: HTMLElement;
+  label: HTMLElement;
+  ring: SVGRectElement;
+  fill: HTMLElement;
+  empty: HTMLElement;
+  touch: HTMLElement;
+};
+
+type Rolling = HTMLElement & { __k?: string; __ch?: [HTMLElement, boolean][] };
+
+/** Rolls a label from one text to another, letter by letter (only the letters that change) */
+function rollInto(el: Rolling, a: string, b: string, p: number) {
+  const key = a + "|" + b;
+  if (el.__k !== key) {
+    el.__k = key;
+    el.innerHTML = "";
+    el.__ch = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i] || "", y = b[i] || "", w = document.createElement("span");
+      w.className = "ch";
+      w.innerHTML = `<span>${x === " " ? "&nbsp;" : x}</span><span>${y === " " ? "&nbsp;" : y}</span>`;
+      const [first, second] = [w.children[0] as HTMLElement, w.children[1] as HTMLElement];
+      second.style.position = "relative";
+      if (x === y) first.style.display = "none";
+      else { first.style.position = "absolute"; first.style.left = "0"; first.style.right = "0"; }
+      el.appendChild(w);
+      el.__ch.push([w, x !== y]);
+    }
+  }
+  el.__ch!.forEach(([w, d], i) => {
+    if (!d) return;
+    const q = eo(cl(p * 1.4 - i * 0.06));
+    const [first, second] = [w.children[0] as HTMLElement, w.children[1] as HTMLElement];
+    first.style.transform = `translateY(${-q * 100}%)`;
+    first.style.opacity = String(1 - q);
+    second.style.transform = `translateY(${(1 - q) * 100}%)`;
+    second.style.opacity = String(q);
+  });
+}
+
+function drawTouch(el: HTMLElement, t: number) {
+  let i = 0;
+  while (i < TOUCH.length - 2 && t > TOUCH[i + 1][0]) i++;
+  const a = TOUCH[i], b = TOUCH[i + 1], p = eio(seg(t, a[0], b[0]));
+  let pr = 1;
+  if (t > T.hold0 - 0.04 && t < T.hold1 + 0.05) pr = 0.8;
+  if (t > T.tap - 0.06 && t < T.tap + 0.16) pr = 0.78;
+  el.style.transform = `translate(${lerp(a[1], b[1], p).toFixed(1)}px,${lerp(a[2], b[2], p).toFixed(1)}px) scale(${pr})`;
+  el.style.opacity = (lerp(a[3], b[3], p) * 0.95).toFixed(3);
+}
+
+/** Draws the frame at t (s); a pure function of t */
+export function render(parts: Parts, time: number) {
+  const { bg, fx: ctx, art } = parts;
+  const t = ((time % DUR) + DUR) % DUR;
+  const u = clock(t);
+  // the core: where it is, how open and how big
+  const open = eio(seg(t, T.hold1, T.open1)) * (1 - eio(seg(t, T.close0, T.close1)));
+  const rise = eio(seg(t, T.rise0, T.rise1)) * (1 - eio(seg(t, T.back0, T.back1)));
+  const V: [number, number] = [lerp(V_EAT[0], V_ORB[0], rise), lerp(V_EAT[1], V_ORB[1], rise)];
+  const eaten: number[][] = [];
+  for (let i = 4; i >= 0; i--) if (eatP(i, u) > 0.5) eaten.push(hex(NOTICES[i].hue[0]));
+  const swallowing = [0, 1, 2, 3, 4].some((i) => { const p = eatP(i, u); return p > 0 && p < 1; });
+  const size = open * (9 + eaten.length * 2.2 + (swallowing ? 3 : 0) + rise * 14);
+
+  // wallpaper: tinted by the top remaining card, later by what the core holds
+  const remain = [0, 1, 2, 3, 4].filter((i) => eatP(i, u) < 0.6);
+  const top = remain.length ? hex(NOTICES[remain[0]].hue[0]) : eaten.length ? eaten[eaten.length - 1] : [60, 60, 70];
+  const top2 = remain.length ? hex(NOTICES[remain[0]].hue[1]) : [20, 20, 28];
+  bg.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawWallpaper(bg, top, top2, remain.length ? 0.9 : 0.45);
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, SW, SH);
+  // cards: those not yet eaten fall one slot each time the card below them goes, and lean toward the core
+  for (let i = 0; i < 5; i++) {
+    const p = eatP(i, u);
+    if (p >= 1) continue;
+    const y = Y0 + (i + fallen(i, u)) * (CH + GAP), x = (SW - CW) / 2;
+    const s = START(order(i)), pre = eio(seg(u, s - 0.35, s)) * (u > 0 ? 1 : 0);
+    const lean = open * (2 + i * 1.2) + pre * 14;
+    if (p <= 0) {
+      ctx.save();
+      ctx.translate(x + CW / 2, y + CH / 2 + lean);
+      ctx.rotate(pre * 0.02 * (i % 2 ? 1 : -1));
+      ctx.scale(1 - pre * 0.02, 1 + pre * 0.04);
+      ctx.drawImage(art[i], -CW / 2, -CH / 2, CW, CH);
+      ctx.restore();
+    } else drawSwirl(ctx, art[i], x, y + lean, p, V);
+  }
+  for (let i = 0; i < 5; i++) sparks(ctx, i, eatP(i, u), V);
+  drawCore(ctx, V, size, eaten, t, open);
+
+  // the button: holding fills its ring, then it pinches down into the core
+  const hold = seg(t, T.hold0, T.hold1), pinch = eio(seg(t, T.hold1 - 0.05, T.open1)), back = eio(seg(t, T.close0 + 0.1, T.close1));
+  parts.pill.style.opacity = (t < T.close0 ? 1 - pinch : back).toFixed(3);
+  parts.pill.style.transform = `scale(${(t < T.close0 ? (1 - 0.04 * (hold > 0 && hold < 1 ? 1 : 0)) * lerp(1, 0.12, pinch) : lerp(0.12, 1, back)).toFixed(3)})`;
+  parts.ring.style.strokeDashoffset = (466 * (1 - (t < T.hold1 + 0.2 ? eio(hold) : 0))).toFixed(1);
+  parts.fill.style.width = ((t < T.hold1 + 0.2 ? eio(hold) : 0) * 100).toFixed(1) + "%";
+  const pc = changeProgress((x) => (x > T.hold0 + 0.1 && x < T.close0 ? "Keep holding" : "Hold to clear"), t, 0.4);
+  rollInto(parts.label, pc.from, pc.to, pc.p);
+
+  // header count and the empty state
+  const sc = changeProgress((x) => { const n = 5 - eatenAt(x); return n ? `${n} new` : "Nothing new"; }, t, 0.45);
+  rollInto(parts.count, sc.from, sc.to, sc.p);
+  const eIn = eo(seg(t, 5.8, 6.4)), eOut = eio(seg(t, T.tap, T.tap + 0.35));
+  parts.empty.style.opacity = (eIn * (1 - eOut)).toFixed(3);
+  parts.empty.style.transform = `translateY(${((1 - eIn) * 12 - eOut * 8).toFixed(1)}px)`;
+  drawTouch(parts.touch, t);
+}
+```
+
+### `src/lib/fonts.ts` (copy this exactly)
+```ts
+/** The faces the cards are drawn with on canvas */
+const FACES = ['600 17px "Host Grotesk"', '400 14px "Host Grotesk"', '600 12px "Host Grotesk"', '500 12px "Host Grotesk"'];
+const WAIT_AT_MOST = 3000; // ms: a slow or blocked font doesn't hold the piece back for longer
+
+/** Resolves once the faces are in, or after 3 s, or at once if they fail to load */
+export function fontsIn(): Promise<void> {
+  return Promise.race([
+    Promise.all(FACES.map((face) => document.fonts.load(face))).then(() => document.fonts.ready),
+    new Promise((done) => setTimeout(done, WAIT_AT_MOST)),
+  ]).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+```
+
+### Playback and the recording switch
+- No query: the loop plays from load on `requestAnimationFrame`.
+- `?rec`: no clock; `window.__render(t)` draws any moment, `window.__ready` resolves once the fonts are in and the
+  cards are drawn, `window.__LOOP` is 12. Use it for frame-exact video: draw frame i at `i / 60`.
+- `?t=6.2`: draws that moment and stops.
+- `prefers-reduced-motion: reduce`: one still, the full list with the button.
+
+## Done when
+- `npm run build` and `npm run lint` pass.
+- The page shows the phone centred on the pale stage, and the loop plays: hold, ring, pinch into the core, the five
+  cards spiralling in from the bottom with sparks while the count rolls down, All clear, the tap, the cards spiralling
+  back out, the button returning. Frame 12 s equals frame 0.
+- No console errors and no requests to any other host (the fonts are served from `public/fonts/`).
+
+## Make it yours
+Change the notifications in `src/scene/config.ts` (app, time, title, body, the two colours, an icon path or initials);
+the timeline `T` sets when each part happens. Keep `CW`, `CH`, `GAP` and `Y0` in step with the screen if you add a
+card.

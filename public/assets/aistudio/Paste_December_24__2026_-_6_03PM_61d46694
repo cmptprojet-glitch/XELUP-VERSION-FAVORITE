@@ -1,0 +1,1241 @@
+# Copy Hex — build prompt
+<!--⁠​‌​‌‌‌‌​‌‌​‌‌​‌‌‌‌​​​‌‌​​‌‌‌​‌​‌​‌‌​​‌‌​​​​​‌​‌‌⁠ uberdesigner prompt format v1 · copy-hex · v1.0.0 -->
+
+## Goal
+You're building one full-screen UI motion piece: **a colour swatch card where copying the hex code becomes a small
+physical moment**. On a near-black stage sits a dark glass card (520 × 520, radius 44): a big rounded swatch filled
+with a soft radial gradient, the colour's name ("Mint glass") on the left and its RGB ("RGB 124 245 210") on the
+right in small grey type, the hex code "#7CF5D2" in large Geist Mono, and a square copy button with a copy icon. A
+blurred glow of the swatch's colour sits behind the card, and a fine film grain covers everything.
+
+A **13.2-second loop** runs through three colours, **Mint glass `#7CF5D2`**, **Ultraviolet `#8A7CFF`** and **Ember
+`#FF8A5C`**, one 4.4-s cycle each. Each cycle (t = seconds into the cycle):
+1. **0 – 0.9 s:** the new colour floods the swatch in a growing circle centred on the copy button (below the
+   swatch's bottom-right corner), over the previous colour; the glow follows. The name and RGB swap behind a blur dip (at 0.3 s), and each hex character
+   flips to its new value under its own blur dip, left to right.
+2. **0.7 – 1.66 s:** a cursor that faded in at the bottom right glides to the button on a slight bow and presses it.
+3. **1.62 – 2.41 s:** the characters lift off one by one, each slot emptying as its glyph leaves, and are pulled along
+   an arc into the button with a soft blurred trail, shrinking and tinting to the swatch's colour.
+4. **1.9 – 3.0 s:** the button swallows the code with a bump (the card dips with it), unfolds to the left into a
+   tinted **"✓ Copied"** pill whose check draws itself, and a light sweeps across the swatch.
+5. **2.75 – 3.72 s:** the code re-forms in place, rising out of a blur, and the pill folds back into the icon; the
+   cursor fades out by 4.0 s.
+
+The original is a self-playing 1080 × 1080 motion concept (one HTML file, no libraries). This build matches it frame
+for frame inside the 1080 square: every value is computed from the loop's time with the original's expressions, and
+React renders the DOM once while one frame loop writes the moving values. It lets the stage's colour and its glow run
+on past the square, so wide and tall windows show no square edge (the original drew a slightly darker page around
+the square and cut the glow at its edges). It adds a font-loading gate (capped at 3 s), hides the scene until its
+first frame, and draws a reduced-motion still. There are no images; the only external files are the Google Fonts.
+The piece is a picture: there's no clicking (see Make it yours for a real copy button).
+
+## Stack and setup
+- Vite + React 19 + TypeScript (strict). Plain CSS: one global tokens file plus CSS Modules per component. No CSS
+  framework and no animation library: one `requestAnimationFrame` loop draws everything. Written against
+  create-vite 9.3 (Vite 8.3.5, React 19.3.1, TypeScript 7.0.2); later minor versions are fine.
+- Create the project (create-vite 9 is interactive unless you pass `--no-interactive`):
+  ```bash
+  npm create vite@latest copy-hex -- --template react-ts --no-interactive
+  cd copy-hex
+  npm install
+  ```
+  Delete the scaffold's demo files (`src/App.css`, `src/index.css`, `src/assets/` and the whole `public/` folder),
+  then write the files below; leave the scaffold's `README.md`, `.oxlintrc.json` (if it made one), `tsconfig.node.json`
+  and `lint` script as they are. Every component and `App` is a **named** export (`export function App`), so
+  `main.tsx` imports `{ App }`. `npm run dev` shows it, and `npm run build` and `npm run lint` (the scaffold's
+  oxlint) must pass. Add
+  `"strict": true` to the `compilerOptions` of the scaffold's `tsconfig.app.json` (anywhere in that object;
+  TypeScript 7 is strict by default, say it anyway); leave `tsconfig.node.json`, `tsconfig.json`, `vite.config.ts`
+  and `package.json` as the scaffold made them.
+- **Every file below is given in full: copy each one exactly.** The motion only lines up frame for frame if every
+  expression and every number format (`toFixed`) is the same (see Motion → What to keep exactly).
+- Folder layout:
+  ```
+  index.html                     title, description, empty favicon, Google Fonts link
+  src/main.tsx                   renders <App /> in <StrictMode>, imports tokens.css then global.css
+  src/App.tsx                    renders <CopyHex />
+  src/content.ts                 the colours (name, hex, deep corner) and the copy
+  src/styles/tokens.css          every static colour, size, gradient and shadow
+  src/styles/global.css          the page reset
+  src/lib/geometry.ts            the positions the frame loop needs; how the stage fits the window
+  src/lib/math.ts                clamp, lerp, easing curves
+  src/lib/motion.ts              every motion number
+  src/lib/palette.ts             the colours that change every frame
+  src/lib/fonts.ts               waits for the fonts (at most 3 s)
+  src/lib/copyHex.ts             the engine: draws the whole piece from the loop's time
+  src/components/CopyHex.tsx     the scene; starts the engine
+  src/components/Stage.tsx       the window, the scaled stage, glow, grain, the surround (+ Stage.module.css)
+  src/components/Card.tsx        swatch, name + RGB, the code, the button and pill (+ Card.module.css)
+  src/components/Flight.tsx      the characters in flight and their trails (+ Flight.module.css)
+  src/components/Cursor.tsx      the scripted pointer (+ Cursor.module.css)
+  ```
+
+## Design tokens
+- **Stage:** 1080 × 1080 px, scaled as a whole (`transform: translate(-50%, -50%) scale(s)`, s = min(window width,
+  window height) / 1080) and centred. All sizes are stage px. Page and stage colour `#08090A`.
+- **Glow:** a 900 px disc at (90, 60), `radial-gradient(closest-side, <colour>, transparent)`, blurred 110 px,
+  opacity 0.42; its colour moves from the previous swatch's to the new one's with the flood.
+- **Film grain:** a 200 px SVG fractal-noise tile (`baseFrequency .9`, 2 octaves) blended `overlay` at opacity 0.07
+  over the stage and at 0.18 over the swatch.
+- **Card:** 520 × 520 at (280, 280), radius 44, fill `rgba(34,37,39,.86)` → `rgba(18,20,22,.9)` (top → bottom); a
+  1 px inner rim `rgba(255,255,255,.07)`, a 1 px top highlight `rgba(255,255,255,.12)`, and `0 80px 140px −50px`
+  black below.
+- **Swatch:** 488 × 340 at (16, 16) in the card, radius 32, clipped. Two stacked layers of the same gradient,
+  `radial-gradient(130% 100% at 24% 6%, hex 0%, hex 18%, deep 92%)` (deep corners: Mint `#1f7f6c`, Ultraviolet
+  `#3626a0`, Ember `#a33b16`): the previous colour below, the new one on top, clipped to `circle(r at 96% 128%)`
+  (that centre is (484.5, 451) in the card: inside the copy button, near its right edge).
+  Over them: the light sweep (160 px wide, 40 px past the top and bottom, `transparent → rgba(255,255,255,.34) →
+  transparent`, `skewX(−18deg)`, `overlay`), the grain, and a sheen (`rgba(255,255,255,.16)` → transparent at 38%
+  from the top, plus a white 18% radial `80% 60% at 20% 0%`) with a 1 px rim `rgba(255,255,255,.16)` and a 1 px top
+  highlight at 34%.
+- **Text colour** `#EEF1F0`. **Fonts** (Google Fonts, SIL OFL): **Geist** 400 (the name), 500 ("Copied"); **Geist
+  Mono** 400 (the RGB), 500 (the code). One link, exactly
+  `https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap` (with the
+  two `preconnect` links). Keep both weights in each family: that request serves the variable fonts the original
+  used; a single-weight request serves static cuts whose glyph advances differ slightly.
+- **Type** (stage px, inside the card):
+  - Name: Geist 400 16 px at 50%, at (40, 384), the row 440 wide (`left/right: 40px`), centred vertically with the RGB.
+  - RGB: Geist Mono 400 14 px at 36%, right-aligned in that row.
+  - Code: Geist Mono 500 52 px, letter-spacing −0.02em, at (40, 424), one 32 × 64 cell per character, each centred.
+- **Button:** 64 × 64, 32 px from the card's right, top 424, radius 20, clipped; at rest `rgba(255,255,255,.05)` with
+  a 1 px inner ring `rgba(255,255,255,.1)` and a top highlight; a 28 px copy icon (1.8 stroke, `#EEF1F0`) at (18, 18).
+  It grows to the left into the pill (188 wide), tinted with the swatch's colour; inside it, from its left edge, 20 px
+  padding, a 24 px check (2.4 stroke) in the colour, a 10 px gap and "Copied" (Geist 500 18 px) in the colour.
+- **Cursor:** a 24 px white arrow with a `#111` 1.3 px edge and a `drop-shadow(0 2px 4px rgba(0,0,0,.6))`.
+
+Set these up first, as below, and use only them.
+
+### `src/styles/tokens.css` (copy this exactly)
+```css
+/* Every static design value. Sizes are stage px: the 1080 × 1080 stage is scaled as a whole to fit the window, so 1px
+   here is one pixel of the 1080² design. The motion (times, distances, easing) is in src/lib/motion.ts and the colours
+   that change every frame in src/lib/palette.ts; src/lib/geometry.ts repeats the few positions the frame loop needs. */
+:root {
+  --stage: 1080px;
+
+  /* page */
+  --page: #08090a; /* the stage's colour: it runs on past the square to the window's edges */
+  --text: #eef1f0;
+  --font-sans: Geist, ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono", monospace;
+
+  /* the glow behind the card: a 900 px disc tinted with the swatch's colour (--glow, written every frame) */
+  --glow-x: 90px;
+  --glow-y: 60px;
+  --glow-size: 900px;
+  --glow-blur: blur(110px);
+  --glow-opacity: 0.42;
+
+  /* film grain: a tiled SVG noise, blended over the stage and, stronger, over the swatch */
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --grain-opacity: 0.07;
+  --swatch-grain-opacity: 0.18;
+
+  /* card */
+  --card-x: 280px;
+  --card-y: 280px;
+  --card-size: 520px;
+  --card-radius: 44px;
+  --card-fill: linear-gradient(180deg, rgba(34, 37, 39, 0.86), rgba(18, 20, 22, 0.9));
+  --card-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 80px 140px -50px rgba(0, 0, 0, 1);
+
+  /* swatch: two layers of the same gradient (the colour before and the colour flooding in), a light sweep, grain and
+     a glass sheen with a fine rim */
+  --swatch-inset: 16px;
+  --swatch-width: 488px;
+  --swatch-height: 340px;
+  --swatch-radius: 32px;
+  --swatch-shape: 130% 100% at 24% 6%; /* the gradient: --hex to 18%, then to --deep at 92% */
+  --swatch-light-stop: 18%;
+  --swatch-deep-stop: 92%;
+  --swatch-sheen:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 38%),
+    radial-gradient(80% 60% at 20% 0%, rgba(255, 255, 255, 0.18), transparent 60%);
+  --swatch-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  --flood-origin: 96% 128%; /* the flood's centre: below the swatch's bottom-right corner, by the copy button */
+  --shine-width: 160px;
+  --shine-overhang: -40px; /* past the swatch's top and bottom */
+  --shine: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  --shine-skew: skewX(-18deg);
+
+  /* name and RGB */
+  --meta-x: 40px;
+  --meta-y: 384px;
+  --meta-size: 16px;
+  --meta-color: rgba(238, 241, 240, 0.5);
+  --rgb-size: 14px;
+  --rgb-color: rgba(238, 241, 240, 0.36);
+
+  /* the code: Geist Mono 500 52px, one 32px cell per character */
+  --hex-x: 40px;
+  --hex-y: 424px;
+  --hex-height: 64px;
+  --hex-size: 52px;
+  --hex-weight: 500;
+  --hex-tracking: -0.02em;
+  --char-width: 32px;
+
+  /* copy button (its fill and rings are written every frame, tinted with the swatch's colour) */
+  --button-right: 32px;
+  --button-y: 424px;
+  --button-size: 64px;
+  --button-radius: 20px;
+  --button-fill: rgba(255, 255, 255, 0.05);
+  --button-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --icon-inset: 18px;
+  --icon-size: 28px;
+  --icon-stroke: 1.8;
+  --done-pad: 20px;
+  --done-gap: 10px;
+  --done-size: 18px;
+  --done-weight: 500;
+  --check-size: 24px;
+  --check-stroke: 2.4;
+
+  /* the characters in flight and their blurred trails */
+  --trail-blur: blur(3px);
+
+  /* the scripted cursor: a white arrow with a dark edge */
+  --cursor-size: 24px;
+  --cursor-fill: #fff;
+  --cursor-edge: #111;
+  --cursor-edge-width: 1.3;
+  --cursor-shadow: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+
+  /* stacking inside the stage: the card and the grain sit at 0, then */
+  --trail-layer: 4;
+  --fly-layer: 5;
+  --cursor-layer: 9;
+}
+```
+
+### `src/styles/global.css` (copy this exactly)
+```css
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--page);
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+```
+
+### `src/content.ts` (copy this exactly)
+```ts
+// Every piece of copy, and the colours the card cycles through.
+
+export type Swatch = {
+  name: string;
+  /** "#RRGGBB": what the code row shows, one character per cell, and the swatch's light */
+  hex: string;
+  /** the swatch gradient's deep corner (bottom right) */
+  deep: string;
+};
+
+/** the swatches, in order; the loop runs through all of them, one 4.4-s cycle each */
+export const COLORS: Swatch[] = [
+  { name: "Mint glass", hex: "#7CF5D2", deep: "#1f7f6c" },
+  { name: "Ultraviolet", hex: "#8A7CFF", deep: "#3626a0" },
+  { name: "Ember", hex: "#FF8A5C", deep: "#a33b16" },
+];
+
+/** one cell per character of a code ("#RRGGBB": 7) */
+export const CHARS = COLORS[0].hex.length;
+
+/** the pill's label once the code is copied */
+export const COPIED = "Copied";
+
+/** what a screen reader hears for the whole piece */
+export const DESCRIPTION =
+  "A colour swatch card. Its colour floods in, a cursor presses Copy, the hex code flies into the button, which turns into a Copied pill, then the next colour floods in.";
+```
+
+## Assets
+None. No images; the icons and the cursor are inline SVG (drawn for this piece, no icon set), the grain is an SVG
+data URL in `tokens.css`, and the fonts load from Google Fonts.
+
+## Layout — section by section
+
+### 1. Page and stage (`Stage.tsx`, `src/lib/geometry.ts`)
+The viewport fills the window in the page colour. Two squares of 1080 × 1080 sit centred in it with the same
+transform: behind, an unclipped **surround** that holds only a copy of the glow, so the glow carries on past the
+square's edges; in front, the **stage**, which clips its contents and paints its own colour, holding the glow, the
+card, the characters in flight, the cursor and the grain (`::after`). The stage's children stay hidden until the
+engine draws the first frame (`data-live`). The engine writes the glow's colour into both glows.
+
+Keep the stage clipped with its own background and glow: the surround only shows outside the square, so inside it
+every pixel is the original's.
+
+#### `src/lib/geometry.ts` (copy this exactly)
+```ts
+// The design is one 1080 × 1080 stage, scaled as a whole to fit the window and centred. These are the positions the
+// frame loop needs, in stage px; they are the same numbers as in tokens.css.
+
+export const STAGE = 1080;
+
+/** the card's top-left corner in the stage */
+export const CARD = { x: 280, y: 280 };
+
+/** one character's cell in the code row */
+export const CHAR_WIDTH = 32;
+
+/** the code row's top-left (40, 424 inside the card) */
+export const HEX = { x: CARD.x + 40, y: CARD.y + 424 };
+
+/** the copy button: its top-left at rest (32 px in from the card's right edge, 64 × 64), and its width as a pill */
+export const BUTTON = { x: CARD.x + 520 - 32 - 64, y: CARD.y + 424, width: 64, pillWidth: 188 };
+
+/** the stage's scale: the whole square always fits */
+export function fitScale(): number {
+  return Math.min(window.innerWidth / STAGE, window.innerHeight / STAGE);
+}
+```
+
+#### `src/components/Stage.tsx` (copy this exactly)
+```tsx
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { DESCRIPTION } from "../content";
+import { fitScale } from "../lib/geometry";
+import s from "./Stage.module.css";
+
+// The window and the 1080 × 1080 stage in its centre. The stage clips its contents and paints its own colour; behind
+// it, an unclipped surround carries the same colour and glow on past the square's edges, so wide and tall windows show
+// no seam. ref: the outermost element, which the engine searches for its parts.
+export function Stage({ children, ref }: { children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const fit = () => el.style.setProperty("--scale", String(fitScale()));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
+  // the viewport carries --scale for both squares, and is also the element handed to the caller's ref
+  const setViewport = (el: HTMLDivElement | null) => {
+    viewport.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  };
+
+  return (
+    <div ref={setViewport} className={s.viewport}>
+      <div className={s.square} aria-hidden="true">
+        <div className={s.glow} data-part="glow" />
+      </div>
+      <div className={`${s.square} ${s.stage}`} data-part="stage" role="img" aria-label={DESCRIPTION}>
+        <div className={s.glow} data-part="glow" />
+        {children}
+      </div>
+    </div>
+  );
+}
+```
+
+#### `src/components/Stage.module.css` (copy this exactly)
+```css
+/* the window: the stage sits in its centre; the stage's colour fills the rest (--scale is set from
+   src/lib/geometry.ts) */
+.viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--page);
+}
+
+/* the 1080 × 1080 design, centred and scaled as a whole */
+.square {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--stage);
+  height: var(--stage);
+  transform: translate(-50%, -50%) scale(var(--scale, 1));
+}
+
+.stage {
+  overflow: hidden;
+  background: var(--page);
+}
+
+/* hidden until the engine has drawn the first frame */
+.stage:not([data-live]) > * {
+  visibility: hidden;
+}
+
+/* film grain over the stage (the characters in flight and the cursor stay above it) */
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: overlay;
+  background-image: var(--grain);
+}
+
+/* the glow behind the card, tinted with the swatch's colour (--glow, written every frame) */
+.glow {
+  position: absolute;
+  left: var(--glow-x);
+  top: var(--glow-y);
+  width: var(--glow-size);
+  height: var(--glow-size);
+  border-radius: 50%;
+  filter: var(--glow-blur);
+  opacity: var(--glow-opacity);
+  background: radial-gradient(closest-side, var(--glow), transparent);
+}
+```
+
+### 2. Card (`Card.tsx`)
+The card and everything in it, back to front: the swatch (layer `from`, layer `to`, the light sweep, the grain, the
+sheen), the name + RGB row, the code row (seven empty cells: the engine writes the characters), and the button with
+the copy icon and the "✓ Copied" content. The check is a path with `pathLength={1}` and a dash of 1, so its
+`stroke-dashoffset` runs 1 → 0 as it draws. Parts the engine needs carry `data-part`.
+
+#### `src/components/Card.tsx` (copy this exactly)
+```tsx
+import { CHARS, COPIED } from "../content";
+import s from "./Card.module.css";
+
+// The card: the swatch, its name and RGB, the code and the copy button (which opens into the "Copied" pill). The
+// engine fills in the colours, the text and every moving value.
+export function Card() {
+  return (
+    <div className={s.card} data-part="card">
+      <div className={s.swatch}>
+        <div className={s.layer} data-part="from" />
+        <div className={s.layer} data-part="to" />
+        <div className={s.shine} data-part="shine" />
+        <div className={s.grain} />
+        <div className={s.sheen} />
+      </div>
+      <div className={s.meta} data-part="meta">
+        <span data-part="name" />
+        <span className={s.rgb} data-part="rgb" />
+      </div>
+      <div className={s.hex}>
+        {Array.from({ length: CHARS }, (_, i) => (
+          <span key={i} data-part="char" />
+        ))}
+      </div>
+      <div className={s.button} data-part="button">
+        <svg className={s.icon} data-part="icon" viewBox="0 0 24 24">
+          <rect x="8" y="8" width="13" height="13" rx="3" />
+          <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+        </svg>
+        <div className={s.done} data-part="done">
+          <svg className={s.check} viewBox="0 0 24 24">
+            <path data-part="check" d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} strokeDasharray="1" strokeDashoffset="1" />
+          </svg>
+          <span>{COPIED}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+#### `src/components/Card.module.css` (copy this exactly)
+```css
+/* the card: dark glass, a fine rim and a deep shadow below (the engine dips it with the button's bump) */
+.card {
+  position: absolute;
+  left: var(--card-x);
+  top: var(--card-y);
+  width: var(--card-size);
+  height: var(--card-size);
+  border-radius: var(--card-radius);
+  background: var(--card-fill);
+  box-shadow: var(--card-shadow);
+}
+
+/* the swatch clips its layers to its rounded corners */
+.swatch {
+  position: absolute;
+  left: var(--swatch-inset);
+  top: var(--swatch-inset);
+  width: var(--swatch-width);
+  height: var(--swatch-height);
+  border-radius: var(--swatch-radius);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* the colour before (from) and the colour flooding in over it (to, clipped to a growing circle): --hex and --deep
+   are set by the engine */
+.layer {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    var(--swatch-shape),
+    var(--hex) 0%,
+    var(--hex) var(--swatch-light-stop),
+    var(--deep) var(--swatch-deep-stop)
+  );
+}
+
+/* the light that sweeps across on success */
+.shine {
+  position: absolute;
+  top: var(--shine-overhang);
+  bottom: var(--shine-overhang);
+  width: var(--shine-width);
+  background: var(--shine);
+  transform: var(--shine-skew);
+  mix-blend-mode: overlay;
+  opacity: 0;
+}
+
+.grain {
+  position: absolute;
+  inset: 0;
+  opacity: var(--swatch-grain-opacity);
+  mix-blend-mode: overlay;
+  background-image: var(--grain);
+}
+
+.sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--swatch-rim);
+  background: var(--swatch-sheen);
+}
+
+/* the name on the left, the RGB on the right */
+.meta {
+  position: absolute;
+  left: var(--meta-x);
+  right: var(--meta-x);
+  top: var(--meta-y);
+  display: flex;
+  align-items: center;
+  font-size: var(--meta-size);
+  color: var(--meta-color);
+}
+
+.rgb {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--rgb-size);
+  color: var(--rgb-color);
+}
+
+/* the code: one fixed cell per character */
+.hex {
+  position: absolute;
+  left: var(--hex-x);
+  top: var(--hex-y);
+  height: var(--hex-height);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--hex-size);
+  font-weight: var(--hex-weight);
+  letter-spacing: var(--hex-tracking);
+  white-space: nowrap;
+}
+
+.hex span {
+  display: inline-block;
+  width: var(--char-width);
+  text-align: center;
+}
+
+/* the copy button: it grows to the left into the pill (the engine writes its width, scale, fill and rings) */
+.button {
+  position: absolute;
+  right: var(--button-right);
+  top: var(--button-y);
+  width: var(--button-size);
+  height: var(--button-size);
+  border-radius: var(--button-radius);
+  overflow: hidden;
+  background: var(--button-fill);
+  box-shadow: var(--button-shadow);
+  transform-origin: 100% 50%;
+}
+
+.icon {
+  position: absolute;
+  left: var(--icon-inset);
+  top: var(--icon-inset);
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke: var(--text);
+  stroke-width: var(--icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* "✓ Copied", in the swatch's colour, revealed as the button widens */
+.done {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: var(--button-size);
+  display: flex;
+  align-items: center;
+  gap: var(--done-gap);
+  padding-left: var(--done-pad);
+  font-size: var(--done-size);
+  font-weight: var(--done-weight);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.check {
+  width: var(--check-size);
+  height: var(--check-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--check-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+```
+
+### 3. Characters in flight (`Flight.tsx`)
+Seven pairs of a blurred trail and a flying character, in the stage (not inside the card), in a plain unpositioned
+`div`. They are absolutely positioned in stage px with `z-index` 4 (trails) and 5 (characters), so they paint above
+the card and the grain; the cursor is at 9. They carry no `letter-spacing` (the code row does): at lift-off a glyph
+sits half a tracking (0.52 px) left of its slot, as in the original.
+
+#### `src/components/Flight.tsx` (copy this exactly)
+```tsx
+import { CHARS } from "../content";
+import s from "./Flight.module.css";
+
+// The characters in flight, one per slot of the code, each with a blurred trail behind it. They sit in the stage
+// (not the card), above the film grain; the engine places them in stage px.
+export function Flight() {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: CHARS }, (_, i) => [
+        <div key={`t${i}`} className={s.trail} data-part="trail" />,
+        <div key={`f${i}`} className={s.fly} data-part="fly" />,
+      ])}
+    </div>
+  );
+}
+```
+
+#### `src/components/Flight.module.css` (copy this exactly)
+```css
+.fly,
+.trail {
+  position: absolute;
+  width: var(--char-width);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--hex-size);
+  font-weight: var(--hex-weight);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.fly {
+  z-index: var(--fly-layer);
+}
+
+.trail {
+  z-index: var(--trail-layer);
+  filter: var(--trail-blur);
+}
+```
+
+### 4. Cursor (`Cursor.tsx`)
+An `<svg>` placed by its top-left corner (`left` / `top` in stage px); pressed, it scales to 0.86 about its centre.
+
+#### `src/components/Cursor.tsx` (copy this exactly)
+```tsx
+import s from "./Cursor.module.css";
+
+// the scripted pointer; the engine glides it, presses it and fades it
+export function Cursor() {
+  return (
+    <svg className={s.cursor} data-part="cursor" viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M2 1.5 L2 17.5 L6.4 13.4 L9.3 20 L12.1 18.8 L9.3 12.4 L15.3 12.2 Z" />
+    </svg>
+  );
+}
+```
+
+#### `src/components/Cursor.module.css` (copy this exactly)
+```css
+/* placed by its top-left corner in stage px; pressed, it scales about its centre */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cursor-size);
+  height: var(--cursor-size);
+  z-index: var(--cursor-layer);
+  filter: var(--cursor-shadow);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.cursor path {
+  fill: var(--cursor-fill);
+  stroke: var(--cursor-edge);
+  stroke-width: var(--cursor-edge-width);
+  stroke-linejoin: round;
+}
+```
+
+### 5. Scene and app (`CopyHex.tsx`, `App.tsx`, `main.tsx`, `index.html`, `src/lib/fonts.ts`)
+`CopyHex` renders the stage with the card, the flight and the cursor, in that order, and starts the engine once the
+fonts are in (or draws the still with reduced motion). The engine's clock starts then: the first frame shows
+t ≈ 0 of the first colour (Ember at rest, Mint about to flood in), or, if that frame's timestamp is a hair earlier,
+the very end of the Ember cycle, which looks the same.
+
+#### `src/components/CopyHex.tsx` (copy this exactly)
+```tsx
+import { useLayoutEffect, useRef } from "react";
+import { createCopyHex } from "../lib/copyHex";
+import { fontsReady } from "../lib/fonts";
+import { Card } from "./Card";
+import { Cursor } from "./Cursor";
+import { Flight } from "./Flight";
+import { Stage } from "./Stage";
+
+// The scene, back to front. The engine (src/lib/copyHex.ts) takes it over at mount and, once the fonts are in, loops
+// through the colours for ever. With reduced motion it draws one still instead.
+export function CopyHex() {
+  const root = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    const copyHex = createCopyHex(root.current);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) copyHex.still();
+    else void fontsReady().then(() => copyHex.start()); // after an unmount, start() does nothing
+    return () => copyHex.dispose();
+  }, []);
+
+  return (
+    <Stage ref={root}>
+      <Card />
+      <Flight />
+      <Cursor />
+    </Stage>
+  );
+}
+```
+
+#### `src/lib/fonts.ts` (copy this exactly)
+```ts
+// Wait for the faces the card uses (with every character it prints, so each needed subset loads), at most 3 s.
+import { COLORS, COPIED } from "../content";
+
+const FACES = ['400 1em "Geist"', '500 1em "Geist"', '400 1em "Geist Mono"', '500 1em "Geist Mono"'];
+const TEXT = COLORS.map((c) => `${c.name} ${c.hex}`).join(" ") + ` RGB 0123456789 ${COPIED}`;
+
+export function fontsReady(): Promise<void> {
+  const loads = Promise.all(FACES.map((face) => document.fonts.load(face, TEXT).catch(() => [])));
+  const cap = new Promise((resolve) => window.setTimeout(resolve, 3000));
+  return Promise.race([loads, cap]).then(() => undefined);
+}
+```
+
+#### `src/App.tsx` (copy this exactly)
+```tsx
+import { CopyHex } from "./components/CopyHex";
+
+export function App() {
+  return <CopyHex />;
+}
+```
+
+#### `src/main.tsx` (copy this exactly)
+```tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./styles/tokens.css";
+import "./styles/global.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+```
+
+#### `index.html` (copy this exactly)
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Copy Hex — a colour swatch's copy button</title>
+    <meta
+      name="description"
+      content="Copy Hex: a colour swatch card where copying the hex code becomes a small physical moment."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+## Motion
+One frame loop. Each frame: `tt` = (seconds since the fonts were in) wrapped to the 13.2-s loop; colour k =
+`floor(tt / 4.4)`, t = `tt − k · 4.4`; then everything is drawn from t. Times below are t, in seconds; positions
+are stage px (the code row's first cell at (320, 704), the button at rest at (704, 704)).
+
+| t (s) | What happens | How |
+|---|---|---|
+| 0 – 0.9 | the new colour floods the swatch: `circle(0 → 150% at 96% 128%)` over the previous colour; the glow's colour moves with it | smootherstep, linear RGB mix (rounded) |
+| 0 – 0.6 | name + RGB dip: blur up to 6 px and opacity down to 0.3 at 0.3 s; the text swaps when t passes 0.3 | linear tent |
+| 0.15 + 0.05 i, 0.36 s | character i flips: blur up to 7 px, 8 px up, opacity 0.4 at the middle; the glyph swaps at the middle (0.33 … 0.63) | sine dip |
+| 0 – 0.3 | cursor fades in at (900, 980) | linear |
+| 0.7 – 1.5 | cursor glides to (738, 742), bowing up to 30 px left at mid-glide | smootherstep, `sin` bow |
+| 1.52 – 1.66 | press: cursor scale 0.86, button 0.92 from its right edge | on / off, no easing |
+| 1.62 + 0.055 i, 0.46 s | character i flies from its cell until its 32-px box's top-left is at (720, 704), so it lands centred on the button, 90 px up at mid-flight; scale 1 → 0.3; colour `#EEF1F0` → the swatch's; fades over the last 30%; the trail runs 8% of the flight behind, blurred 3 px, opacity 0.35 → 0; its slot is empty from lift-off. First lands 2.08, last 2.41 | cubic in-out path and tint, cubic in scale and fade, linear trail opacity |
+| 1.90 – 2.34 | gulp, peaking at 2.12: button scale up to 1.1, card 4 px down, a glow on the button up to 30 px | linear tent |
+| 2.18 – 2.60 | button opens 64 → 188 px wide to the left; its tint deepens (alpha 0.05 → 0.22 top, 0.03 → 0.11 bottom) and its ring turns to the colour (0.1 → 0.55); glow 50 px; the icon fades and shrinks to 0.7 by a third of the way; "✓ Copied" fades in from 35% to 75% open | smootherstep |
+| 2.42 – 2.77 | the check draws (dash offset 1 → 0) | smootherstep |
+| 2.2 – 3.0 | light sweep crosses the swatch (left −200 → 560), opacity `sin` 0 → 1 → 0 | cubic in-out |
+| 2.75 + 0.04 i, 0.42 s | character i re-forms in its cell: opacity 0 → 1, blur 8 → 0 px, 10 px below → 0; last done 3.41 | cubic out |
+| 3.3 – 3.72 | the pill folds back into the icon (the reverse of the opening) | smootherstep |
+| 3.7 – 4.0 | cursor fades out | cubic in-out |
+| 4.4 | the next colour's cycle starts (after Ember, Mint again) | |
+
+### `src/lib/math.ts` (copy this exactly)
+```ts
+// Small helpers and the easing curves the motion uses (u runs 0 → 1).
+
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+export const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+
+/** cubic in-out */
+export const eio = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+/** cubic out */
+export const eout = (u: number) => 1 - Math.pow(1 - u, 3);
+/** cubic in */
+export const ein = (u: number) => u * u * u;
+/** cubic in-out over the time span a → b */
+export const seg = (t: number, a: number, b: number) => eio(clamp((t - a) / (b - a)));
+/** smootherstep, clamped */
+export const smooth = (u: number) => {
+  u = clamp(u);
+  return u * u * u * (u * (u * 6 - 15) + 10);
+};
+```
+
+### `src/lib/motion.ts` (copy this exactly)
+```ts
+// Every motion number. Times are seconds into one colour's 4.4-s cycle (t = 0 as the colour starts to flood in);
+// distances are stage px. The loop runs through every colour in src/content.ts, one cycle each.
+
+export const CYCLE = 4.4;
+
+// 1. The colour floods the swatch out of a circle centred below its bottom-right corner (--flood-origin).
+export const FLOOD_TIME = 0.9; // smootherstep, 0 → 0.9 s; the glow behind the card follows
+export const FLOOD_RADIUS = 150; // the circle's end radius, % (CSS circle(): of the swatch's diagonal ÷ √2)
+
+// The name and RGB swap at the bottom of a blur dip.
+export const META_AT = 0.3; // the dip peaks (and the text swaps) here
+export const META_HALF = 0.3; // the dip runs META_AT ± this, linear
+export const META_BLUR = 6; // px at the peak
+export const META_FADE = 0.7; // opacity 1 → 0.3 at the peak
+
+// 2. Each character flips to its new value under its own blur dip, left to right; it swaps at the dip's middle.
+export const FLIP_START = 0.15;
+export const FLIP_STAGGER = 0.05;
+export const FLIP_TIME = 0.36; // a sine dip
+export const FLIP_BLUR = 7; // px at the peak
+export const FLIP_LIFT = -8; // px (up) at the peak
+export const FLIP_FADE = 0.6; // opacity 1 → 0.4 at the peak
+
+// 3. The cursor fades in where it waits, glides to the button on a slight bow, presses it and fades out at the end.
+export const CURSOR_FADE_IN = 0.3;
+export const CURSOR_FROM = { x: 900, y: 980 };
+export const CURSOR_TO = { x: 34, y: 38 }; // its top-left, from the button's top-left
+export const GLIDE_START = 0.7;
+export const GLIDE_TIME = 0.8; // smootherstep
+export const GLIDE_BOW = -30; // px sideways at mid-glide (sin)
+export const PRESS_START = 1.52; // a hard press: no easing in or out
+export const PRESS_END = 1.66;
+export const CURSOR_PRESSED = 0.86; // scale
+export const BUTTON_PRESSED = 0.92; // scale, from the button's right edge
+export const CURSOR_FADE_OUT = 3.7; // cubic in-out to 4.0 s
+export const CURSOR_GONE = 4.0;
+
+// 4. The characters lift off one by one (each slot empties as its glyph leaves) and fly along an arc into the
+//    button, shrinking, tinting to the swatch's colour and fading at the end, each with a blurred trail.
+export const FLY_START = 1.62;
+export const FLY_STAGGER = 0.055;
+export const FLY_TIME = 0.46; // cubic in-out along the path
+export const FLY_INTO = 16; // px: they land at (button x + 16, button y)
+export const FLY_ARC = 90; // px up at mid-flight (sin)
+export const FLY_SHRINK = 0.7; // scale 1 → 0.3, cubic in over the flight
+export const FLY_FADE_START = 0.7; // fades out over the flight's last 30%, cubic in
+export const FLY_FADE_TIME = 0.3;
+export const TRAIL_LAG = 0.08; // the trail runs this much of the flight behind
+export const TRAIL_OPACITY = 0.35; // at lift-off, fading to 0 as the flight ends
+
+// 5. The button swallows the code with a bump (the card dips with it), unfolds into the "Copied" pill, draws its
+//    check, and a light sweeps the swatch; later the pill folds back into the icon.
+export const GULP_AT = 2.12; // the bump peaks here
+export const GULP_HALF = 0.22; // and runs GULP_AT ± this, linear
+export const GULP_BUMP = 0.1; // the button's scale +10% at the peak
+export const CARD_DIP = 4; // px down at the peak
+export const OPEN_START = 2.18; // smootherstep over FOLD_TIME
+export const CLOSE_START = 3.3;
+export const FOLD_TIME = 0.42;
+export const ICON_OUT = 3; // the icon is gone (faded, scaled to 0.7) by a third of the way open
+export const ICON_SHRINK = 0.3;
+export const DONE_IN = 0.35; // "✓ Copied" fades in from 35% open, over the next 40%
+export const DONE_RAMP = 0.4;
+export const CHECK_START = 2.42; // the check draws itself, smootherstep
+export const CHECK_TIME = 0.35;
+export const SHINE_START = 2.2; // the light sweep: cubic in-out across, its opacity a sine
+export const SHINE_TIME = 0.8;
+export const SHINE_FROM = -200; // px, its left edge in the swatch
+export const SHINE_TO = 560;
+
+// 6. The code re-forms in place, left to right, rising out of a blur.
+export const BACK_START = 2.75;
+export const BACK_STAGGER = 0.04;
+export const BACK_TIME = 0.42; // cubic out
+export const BACK_BLUR = 8; // px at the start
+export const BACK_DROP = 10; // px below at the start
+
+// Reduced motion: one still, the first colour's cycle at this time (code in, Copy at rest), without the cursor.
+export const STILL_AT = 1.0;
+```
+
+### `src/lib/palette.ts` (copy this exactly)
+```ts
+// The colours that change every frame, all tinted with the current swatch's colour (rgb).
+
+import { lerp } from "./math";
+
+export type Rgb = [number, number, number];
+
+/** "#RRGGBB" → [r, g, b] */
+export const rgbOf = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+
+/** a → c at u, rounded per channel */
+export const mixRgb = (a: Rgb, c: Rgb, u: number) => a.map((v, i) => Math.round(lerp(v, c[i], u)));
+
+/** the RGB line under the swatch */
+export const rgbLabel = ([r, g, b]: Rgb) => `RGB ${r} ${g} ${b}`;
+
+/** the code's own colour (--text): a character in flight tints from it to the swatch's colour */
+const TEXT: Rgb = [238, 241, 240];
+
+export const flyColor = ([r, g, b]: Rgb, q: number) =>
+  `rgb(${Math.round(lerp(TEXT[0], r, q))},${Math.round(lerp(TEXT[1], g, q))},${Math.round(lerp(TEXT[2], b, q))})`;
+
+/** the button: a faint tint at rest that deepens as it opens into the pill */
+export const buttonFill = ([r, g, b]: Rgb, open: number) =>
+  `linear-gradient(180deg,rgba(${r},${g},${b},${(0.05 + 0.17 * open).toFixed(3)}),rgba(${r},${g},${b},${(0.03 + 0.08 * open).toFixed(3)}))`;
+
+/** its ring (white at rest, the colour once it starts to open), a top highlight, and a glow that swells with the
+ *  gulp and the open pill */
+export const buttonShadow = ([r, g, b]: Rgb, open: number, gulp: number) =>
+  `inset 0 0 0 1px rgba(${open > 0.01 ? `${r},${g},${b},${(0.1 + 0.45 * open).toFixed(3)}` : "255,255,255,.1"}),inset 0 1px 0 rgba(255,255,255,.1),0 0 ${Math.round(50 * open + 30 * gulp)}px -8px rgba(${r},${g},${b},${(0.55 * Math.max(open, gulp)).toFixed(3)})`;
+```
+
+### `src/lib/copyHex.ts` (copy this exactly)
+```ts
+// The engine: one frame loop draws the whole piece as a function of the loop's time. The loop runs through every
+// colour, one 4.4-s cycle each; inside a cycle, t is the time since the colour started to flood in. Each frame writes
+// the parts' styles directly (the DOM is rendered once by React), in a fixed order: the swatch, the name and RGB,
+// the code's characters, the cursor, the characters in flight, the button, the light sweep, the card.
+import { COLORS, type Swatch } from "../content";
+import { BUTTON, CHAR_WIDTH, HEX } from "./geometry";
+import { clamp, ein, eio, eout, lerp, seg, smooth } from "./math";
+import * as M from "./motion";
+import { buttonFill, buttonShadow, flyColor, mixRgb, rgbLabel, rgbOf } from "./palette";
+
+const LOOP = M.CYCLE * COLORS.length;
+
+export type CopyHex = {
+  /** start the loop now (t = 0: the first colour starts to flood in) */
+  start(): void;
+  /** draw the reduced-motion still: the first colour at rest, no cursor, no loop */
+  still(): void;
+  /** stop the loop; start() does nothing afterwards */
+  dispose(): void;
+};
+
+export function createCopyHex(root: HTMLElement): CopyHex {
+  const one = <T extends HTMLElement | SVGElement = HTMLElement>(name: string): T => {
+    const el = root.querySelector<T>(`[data-part="${name}"]`);
+    if (!el) throw new Error(`copy-hex: no [data-part="${name}"]`);
+    return el;
+  };
+  const all = (name: string) => [...root.querySelectorAll<HTMLElement>(`[data-part="${name}"]`)];
+
+  const stage = one("stage");
+  const glows = all("glow"); // the stage's own and the surround's, behind it
+  const card = one("card");
+  const from = one("from"); // the colour before
+  const to = one("to"); // the colour flooding in
+  const shine = one("shine");
+  const meta = one("meta");
+  const name = one("name");
+  const rgb = one("rgb");
+  const chars = all("char");
+  const button = one("button");
+  const icon = one<SVGSVGElement>("icon");
+  const done = one("done");
+  const check = one<SVGPathElement>("check");
+  const flies = all("fly");
+  const trails = all("trail");
+  const cursor = one<SVGSVGElement>("cursor");
+
+  /** which slots are lifted off: their flip styles wait until the character is back in place */
+  const lifted = chars.map(() => false);
+  let lastK = -1;
+
+  const paintLayer = (el: HTMLElement, c: Swatch) => {
+    el.style.setProperty("--hex", c.hex);
+    el.style.setProperty("--deep", c.deep);
+  };
+
+  function draw(tt: number) {
+    const k = Math.min(Math.floor(tt / M.CYCLE), COLORS.length - 1);
+    const t = tt - k * M.CYCLE;
+    const color = COLORS[k];
+    const prev = COLORS[(k + COLORS.length - 1) % COLORS.length];
+    const c = rgbOf(color.hex);
+    if (k !== lastK) {
+      lastK = k;
+      paintLayer(from, prev);
+      paintLayer(to, color);
+      done.style.color = `rgb(${c.join(",")})`; // the check's stroke is currentColor
+    }
+
+    // 1. the colour floods the swatch out of the button's corner; the glow behind the card follows
+    const fl = smooth(clamp(t / M.FLOOD_TIME));
+    to.style.clipPath = `circle(${(fl * M.FLOOD_RADIUS).toFixed(2)}% at var(--flood-origin))`;
+    const glow = `rgb(${mixRgb(rgbOf(prev.hex), c, fl).join(",")})`;
+    for (const g of glows) g.style.setProperty("--glow", glow);
+
+    // the name and RGB swap at the bottom of a blur dip
+    const md = Math.max(0, 1 - Math.abs(t - M.META_AT) / M.META_HALF);
+    const shown = t > M.META_AT ? color : prev;
+    if (name.textContent !== shown.name) {
+      name.textContent = shown.name;
+      rgb.textContent = rgbLabel(rgbOf(shown.hex));
+    }
+    meta.style.filter = md > 0.02 ? `blur(${(md * M.META_BLUR).toFixed(1)}px)` : "none";
+    meta.style.opacity = (1 - md * M.META_FADE).toFixed(3);
+
+    // 2. each character flips to its new value under a blur dip, left to right
+    chars.forEach((e, i) => {
+      const u = clamp((t - (M.FLIP_START + i * M.FLIP_STAGGER)) / M.FLIP_TIME);
+      const dip = Math.sin(Math.PI * u);
+      const ch = u >= 0.5 ? color.hex[i] : prev.hex[i];
+      if (e.textContent !== ch) e.textContent = ch;
+      if (lifted[i]) return;
+      e.style.filter = dip > 0.02 ? `blur(${(dip * M.FLIP_BLUR).toFixed(1)}px)` : "none";
+      e.style.transform = `translateY(${(dip * M.FLIP_LIFT).toFixed(1)}px)`;
+      e.style.opacity = (1 - dip * M.FLIP_FADE).toFixed(3);
+    });
+
+    // 3. the cursor glides in on a slight bow and presses Copy
+    const cu = smooth(clamp((t - M.GLIDE_START) / M.GLIDE_TIME));
+    const cx = lerp(M.CURSOR_FROM.x, BUTTON.x + M.CURSOR_TO.x, cu) + Math.sin(cu * Math.PI) * M.GLIDE_BOW;
+    const cy = lerp(M.CURSOR_FROM.y, BUTTON.y + M.CURSOR_TO.y, cu);
+    const press = t > M.PRESS_START && t < M.PRESS_END;
+    cursor.style.left = cx.toFixed(1) + "px";
+    cursor.style.top = cy.toFixed(1) + "px";
+    cursor.style.transform = `scale(${press ? M.CURSOR_PRESSED : 1})`;
+    cursor.style.opacity = (clamp(t / M.CURSOR_FADE_IN) * (1 - seg(t, M.CURSOR_FADE_OUT, M.CURSOR_GONE))).toFixed(3);
+
+    // 4. the characters lift off one by one (each slot empties as its glyph leaves) and fly along an arc into the
+    //    button with a soft trail, tinting to the swatch's colour; 6. later they re-form in place
+    flies.forEach((f, i) => {
+      const u = clamp((t - (M.FLY_START + i * M.FLY_STAGGER)) / M.FLY_TIME);
+      const e = chars[i];
+      const tr = trails[i];
+      const x0 = HEX.x + i * CHAR_WIDTH;
+      const y0 = HEX.y;
+      const back = clamp((t - M.BACK_START - i * M.BACK_STAGGER) / M.BACK_TIME);
+      if (u <= 0) {
+        lifted[i] = false;
+        f.style.opacity = "0";
+        tr.style.opacity = "0";
+        return;
+      }
+      if (u < 1) {
+        lifted[i] = true;
+        e.style.opacity = "0";
+        const q = eio(u);
+        const x = lerp(x0, BUTTON.x + M.FLY_INTO, q);
+        const y = lerp(y0, BUTTON.y, q) - Math.sin(Math.PI * q) * M.FLY_ARC;
+        f.textContent = e.textContent;
+        f.style.left = x.toFixed(1) + "px";
+        f.style.top = y.toFixed(1) + "px";
+        f.style.opacity = (1 - ein(clamp((u - M.FLY_FADE_START) / M.FLY_FADE_TIME))).toFixed(3);
+        f.style.transform = `scale(${(1 - M.FLY_SHRINK * ein(u)).toFixed(3)})`;
+        f.style.color = flyColor(c, q);
+        const qb = eio(clamp(u - M.TRAIL_LAG));
+        tr.textContent = f.textContent;
+        tr.style.left = lerp(x0, BUTTON.x + M.FLY_INTO, qb).toFixed(1) + "px";
+        tr.style.top = (lerp(y0, BUTTON.y, qb) - Math.sin(Math.PI * qb) * M.FLY_ARC).toFixed(1) + "px";
+        tr.style.opacity = (M.TRAIL_OPACITY * (1 - u)).toFixed(3);
+        tr.style.color = f.style.color;
+        tr.style.transform = `scale(${(1 - M.FLY_SHRINK * ein(qb)).toFixed(3)})`;
+        return;
+      }
+      f.style.opacity = "0";
+      tr.style.opacity = "0";
+      if (back <= 0) {
+        e.style.opacity = "0";
+        return;
+      }
+      const v = eout(back);
+      e.style.opacity = v.toFixed(3);
+      e.style.filter = v < 0.99 ? `blur(${((1 - v) * M.BACK_BLUR).toFixed(1)}px)` : "none";
+      e.style.transform = `translateY(${((1 - v) * M.BACK_DROP).toFixed(1)}px)`;
+      if (back >= 1) lifted[i] = false;
+    });
+
+    // 5. the button swallows the code with a bump, unfolds into the "Copied" pill and draws its check; a light
+    //    sweeps the swatch and the card dips with the bump
+    const gulp = Math.max(0, 1 - Math.abs(t - M.GULP_AT) / M.GULP_HALF);
+    const open =
+      smooth(clamp((t - M.OPEN_START) / M.FOLD_TIME)) * (1 - smooth(clamp((t - M.CLOSE_START) / M.FOLD_TIME)));
+    button.style.width = lerp(BUTTON.width, BUTTON.pillWidth, open).toFixed(1) + "px";
+    button.style.transform = `scale(${(press ? M.BUTTON_PRESSED : 1 + gulp * M.GULP_BUMP).toFixed(3)})`;
+    button.style.background = buttonFill(c, open);
+    button.style.boxShadow = buttonShadow(c, open, gulp);
+    icon.style.opacity = (1 - clamp(open * M.ICON_OUT)).toFixed(3);
+    icon.style.transform = `scale(${(1 - M.ICON_SHRINK * clamp(open * M.ICON_OUT)).toFixed(3)})`;
+    done.style.opacity = clamp((open - M.DONE_IN) / M.DONE_RAMP).toFixed(3);
+    check.setAttribute("stroke-dashoffset", (1 - smooth(clamp((t - M.CHECK_START) / M.CHECK_TIME))).toFixed(3));
+    const sh = clamp((t - M.SHINE_START) / M.SHINE_TIME);
+    shine.style.left = lerp(M.SHINE_FROM, M.SHINE_TO, eio(sh)).toFixed(1) + "px";
+    shine.style.opacity = Math.sin(Math.PI * sh).toFixed(3);
+    card.style.transform = `translateY(${(gulp * M.CARD_DIP).toFixed(1)}px)`;
+  }
+
+  // the scene stays hidden until its first frame is drawn
+  const live = () => {
+    if (!("live" in stage.dataset)) stage.dataset.live = "";
+  };
+
+  let raf = 0;
+  let t0 = 0;
+  let disposed = false;
+  const frame = (now: number) => {
+    draw((((now / 1000 - t0) % LOOP) + LOOP) % LOOP);
+    live();
+    raf = requestAnimationFrame(frame);
+  };
+
+  return {
+    start() {
+      if (disposed || raf) return;
+      t0 = performance.now() / 1000;
+      raf = requestAnimationFrame(frame);
+    },
+    still() {
+      if (disposed) return;
+      draw(M.STILL_AT);
+      cursor.style.opacity = "0";
+      live();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+    },
+  };
+}
+```
+
+### What to keep exactly
+- **Expressions and number formats.** Every value is a fixed function of t, written as a string with the original's
+  rounding (`toFixed(1)` for px and blur, `toFixed(3)` for opacity and scale, `toFixed(2)` for the flood's %,
+  whole numbers for the button glow's blur radius and the colours). Don't reorder the arithmetic (e.g. `0.15 + i · 0.05` first,
+  then `(t − a) / 0.36`) or swap the curves: floating-point results and rounding then match the original exactly.
+- **The flip loop runs before the flight loop** each frame, and `lifted` carries from one frame to the next: a slot
+  that is lifted keeps its flight / re-form styles (the flip loop skips it) until its character is fully back.
+- **The clock starts when the fonts are in** (`performance.now()` then, in seconds), and each frame uses the
+  `requestAnimationFrame` timestamp; the wrap `((x % LOOP) + LOOP) % LOOP` keeps it positive if the first frame's
+  timestamp is a hair earlier.
+- **Two glows:** the stage's own (clipped) and the surround's; both get the same `--glow` every frame.
+- The DOM is rendered once; nothing in React state changes while it plays.
+
+### Reduced motion (`prefers-reduced-motion: reduce`)
+Read once on mount. One still: Mint glass at t = 1.0 (flood done, "Mint glass", "RGB 124 245 210", "#7CF5D2", the
+button at rest), no cursor, no frame loop. It is drawn at once, without waiting for the fonts: they swap in when they
+arrive (the code's cells are fixed width, so nothing moves).
+
+## Build order
+1. Create the project, delete the demo files, add `index.html`, `tokens.css`, `global.css`, `main.tsx`,
+   `content.ts`, `geometry.ts`.
+2. Add `Stage`, `Card`, `Flight`, `Cursor`, `App`, and `CopyHex` as given but with its `useLayoutEffect` left out
+   (and its now-unused imports), so it only renders the stage. Temporarily delete the `.stage:not([data-live]) > *`
+   rule in `Stage.module.css`: at 1080 × 1080 you see the static card centred (an empty dark swatch with its sheen and
+   rim, the copy button with its icon, no text yet). Put the rule back.
+3. Add `math.ts`, `motion.ts`, `palette.ts`, `copyHex.ts`, `fonts.ts` and restore the given `CopyHex.tsx`: the loop
+   plays as in the timeline.
+4. Check reduced motion, a resize mid-play, phone and wide windows, and the Done-when list.
+After steps 2, 3 and 4: run the project and check it before going on (after step 1 it can't build yet: `App.tsx`
+comes in step 2).
+
+## Done when
+- [ ] `npm run build` passes with TypeScript strict and `npm run lint` reports nothing; no console errors or warnings
+      in the production build.
+- [ ] At 1080 × 1080: the card spans 280 – 800 on both axes, the swatch 296 – 784 × 296 – 636; "Mint glass" starts
+      at (320, 664) and "RGB 124 245 210" ends at x 760; the seven code cells are 32 × 64 from (320, 704) to
+      (544, 768); the button is 64 × 64 at (704, 704), and open it spans x 580 – 768.
+- [ ] The beats land as in the timeline: the name reads "Ember" until t 0.3, then "Mint glass"; the code reads
+      "#7CF5D2" from 0.63; the button presses at 1.52 – 1.66 (cursor top-left at (738, 742)); the first character
+      lifts at 1.62 and the last lands at 2.41; the button is largest (scale 1.1) at 2.12, fully open at 2.60, the check
+      drawn at 2.77; the code is back by 3.41; the pill is closed by 3.72; Ultraviolet starts at 4.4 and Ember at
+      8.8, and the loop repeats every 13.2 s.
+- [ ] In flight each character tints from near-white to the swatch's colour, shrinks into the middle of the button
+      (fading out as it arrives) and leaves a faint blurred trail; its slot is empty from the moment it lifts.
+- [ ] 1440 × 900: a 900 px square, centred; 2560 × 1080 and 390 × 844: the glow fades out past the square's edges
+      with no edge line at the square; no scroll at any size.
+- [ ] In development (StrictMode) the loop runs once per frame (about 60 animation frames a second, not 120).
+- [ ] Reduced motion shows the still described above, with no movement and no animation frames.
+
+## Make it yours
+- **Colours:** `COLORS` in `src/content.ts`: a name, a `#RRGGBB` hex (shown exactly as written; use 6 digits) and
+  the gradient's deep corner. Add or remove colours: the loop runs through all of them, one 4.4-s cycle each.
+- **Timing:** `src/lib/motion.ts`, in seconds of one colour's cycle (`CYCLE` is its length).
+- **Look:** `src/styles/tokens.css`: the card, the swatch's gradient shape (`--swatch-shape`, stops) and sheen, the
+  grain, the type, the button and the cursor. The colours that move are in `src/lib/palette.ts`. If you change the
+  swatch's size or corner radius, check that the flood still covers it: its end radius (`FLOOD_RADIUS`, 150% = 631 px
+  here) only just reaches the far, top-left corner (626 px away).
+- **A real copy button:** in this piece the button is part of the picture. For a product, make it a `<button>` with
+  an `aria-label` and call `navigator.clipboard.writeText(hex)` on click. To play the copy on a click instead of on
+  the loop, return `draw` from `createCopyHex` (next to `start`, `still`, `dispose`) and, from the click, call it each
+  frame with `k · 4.4 + t`, t running from 1.62 (the lift-off; keep the cursor hidden) to 4.4.

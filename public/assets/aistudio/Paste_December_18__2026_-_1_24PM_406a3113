@@ -1,0 +1,1289 @@
+# Mood Rim — build prompt
+<!--⁠​‌​‌‌‌‌​‌‌​‌‌​‌‌‌‌​​​‌‌​​‌‌‌​‌​‌​‌‌​​‌‌​​​​​‌​‌‌⁠ uberdesigner prompt format v1 · mood-rim · v1.0.0 -->
+
+Build the project below exactly. It is a small Vite + React + TypeScript app with one component.
+Part 1 explains what it is and how it behaves. Part 2 is every text file in full: copy those blocks verbatim, one file per block, at the path in the heading.
+
+---
+
+# Part 1 — what to build
+
+## 1. Goal
+
+**A "How are you feeling?" field whose edge listens.** A frosted-glass card, 760 × 200, radius 32, on a light porcelain page. Inside: the placeholder "How are you feeling today?", four quick-word pills at the bottom (Tired · Calm · Pain · Anxious) and a round Iris send button. While you type, a thin light runs along the glass edge: its colour and pace follow the mood of the words — calm is a slow Iris line, tired is dim and slow, anxious runs faster and its head turns warm Bloom, pain is a Graphite head that pulses. Soft pools of the same colour follow the light *under* the glass, so the card glows from inside near the edge. A white pill in the top right says what the assistant hears: "Feeling **Anxious**". Send: the light shrinks to a short comet and circles while the assistant thinks, then runs to the middle of the bottom edge, falls off as a drop, and the drop opens into the answer card, which joins the field into one glass card (the Merge). The answer: a short careful tip, "Log to diary", "Dismiss", "Not a diagnosis". Log, and the card folds back into the drop and the field is empty again.
+
+It is a **working component first, a showcase second.**
+
+What a person can do with it:
+
+- **Type** — the mood is read on every keystroke from a small offline keyword dictionary (`content.lexicon`; priority pain > anxious > tired > calm; "very / really" make it stronger, "a bit / slightly" softer). The beam and the tag follow at once.
+- **Quick words** — a toolbar of four pills. Click adds the word to the text ("Tired", then ", calm"); `←` `→` `Home` `End` move along them (roving tab stop), `Enter` adds. A pill whose mood is in the text is filled Iris 100.
+- **Keys** — `Enter` sends, `Shift+Enter` breaks the line, `Esc` clears the field or closes the answer.
+- **States** — empty, typing, sending, thinking (comet circling, the tag says "Thinking" and breathes), the answer, logged, error ("Couldn't reach your assistant" with Try again; the rim turns Bloom). `Ctrl/⌘ + Shift + Enter` sends with a simulated failure, so the error state can be seen without a server.
+- **Answer** — Log to diary (turns into "✓ Logged to diary", then the card folds back), Dismiss, `Esc`.
+- **Interrupt anything** — every change starts from the current value.
+- **Report out** — `onSubmit({ text, mood })`, `onLog({ text, mood, time })`, `onError({ text })`. `respond({ text, mood }) → Promise<string>` brings a real answer; reject to show the error. Without `respond` a local answer from `content.answers` is used. Texts in `content.ts`, colours and sizes in `tokens.css`.
+
+The component is `<MoodRim />`, 760 px wide (its rim is drawn for that size). Props: `content`, `className`, `respond`, `onSubmit`, `onLog`, `onError`, and `onController` (the demo stage uses it).
+
+Around it sits `<DemoStage />`, a **1440 × 900** showcase scaled to the window; the card is centred (the answer grows it to 428 px high, still inside the central 1440 × 810). On load a **virtual cursor** — a small Graphite arrow with a white outline that shrinks while it presses — plays a 12-second demo by sending the component the same events a person sends. The first human action — a mouse move, any click or touch, any key, the wheel — stops the demo at once, hides the cursor and hands over control with the picture unchanged. After 10 s without input (field empty, focus outside) the demo starts again. `Space` outside the component pauses the demo.
+
+Demo, 12 s, seamless (the frame at 12 s equals the frame at 0): 0.5 the cursor comes to the field → 0.72–2.6 types "Slept badly, a bit anxious" (the light is dim "tired" first, then warms and speeds up at "anxious") → 3.42 presses send → 3.9 the comet circles → ~6.9 the drop falls and opens into the answer → 10.0 Log to diary → 11.0–11.6 the card folds back → 11.85 the cursor leaves.
+
+URL modes: `?demo=0` — no demo; `?rec` — demo only on a virtual clock, input ignored, `window.__render(t)` draws the frame at second `t`; `?t=7.2` — one frame. `prefers-reduced-motion` — no demo, the beam stands still, the answer cross-fades. `prefers-reduced-transparency` — the glass becomes white 85 % without blur.
+
+## 2. Stack and setup
+
+- Vite 8, React 19, TypeScript 5 (strict). Plain CSS: a tokens file, a global file and CSS modules. No CSS framework, no animation library.
+- DOM for the card and its controls, two Canvas 2D layers for the light: `aura` (soft pools under the glass, clipped to the card) and `line` (the rim light, drawn along the rounded rectangle by arc length, so it runs at the same speed on every side).
+- A frame is a function of the state (`lib/state.ts` + `lib/render.ts`). The state advances with a fixed step of 1/240 s; no `setTimeout`, no CSS transitions or animations, no randomness, so the demo repeats frame for frame. Hover and focus are CSS; press, selection and every state are `data-*` attributes written by `render.ts`, so the virtual cursor and a real mouse look the same.
+
+```
+mkdir mood-rim && cd mood-rim
+# write every file from Part 2 at its path
+mkdir -p src/assets/fonts
+curl -fsSL -o "src/assets/fonts/OFL-Geist.txt" "https://assets.uberdesigner.ai/mood-rim/OFL-Geist.txt"
+curl -fsSL -o "src/assets/fonts/geist-sans-latin-400-normal.woff2" "https://assets.uberdesigner.ai/mood-rim/geist-sans-latin-400-normal.woff2"
+curl -fsSL -o "src/assets/fonts/geist-sans-latin-500-normal.woff2" "https://assets.uberdesigner.ai/mood-rim/geist-sans-latin-500-normal.woff2"
+npm install
+npm run dev          # the demo stage
+npm run build        # type check + production build
+npm run build:demo   # dist-demo/index.html, one self-contained file (fonts inlined)
+```
+
+## 3. Design tokens
+
+Light, quiet, medical. One signal colour — Iris — per screen; Bloom is warmth and "attention".
+
+| Token | Value | Use |
+|---|---|---|
+| `porcelain` | `#F5F6F8` | page |
+| `white` | `#FFFFFF` | tag pill |
+| glass | white 62 % · blur 20 · saturate 1.3 · white 1 px inner edge · shadow `0 12 32 rgba(28,31,51,.10)` | field and answer card |
+| `mist` | `#E8EBEF` | disabled send |
+| `slate` | `#7B828C` | placeholder, labels |
+| `graphite` | `#1D1F24` | text; the pain beam |
+| `iris` | `#6E5BFF` | send, Log to diary, the beam |
+| `iris-100` | `#ECE9FF` | a chip whose mood is in the text; "Logged" |
+| `iris-300` | `#A99EFF` | beam tail, tired head |
+| `bloom` | `#FFB4A2` | anxious head, error |
+| `bloom-100` | `#FFEDE8` | error pill |
+
+Beam per mood (head → tail, laps per second, length as a share of the rim): neutral Iris → Iris 300, 0.11, 0.30 · calm Iris → Iris 100, 0.07, 0.40 · tired Iris 300 → Pebble, 0.05, 0.24 · anxious Bloom → Iris, 0.26 + 0.16 × intensity, 0.40 · pain Graphite → Bloom, 0.13, 0.28, pulsing at 1.1 Hz · thinking Iris, 0.5, 0.07. The rim line tapers from 2 to 0.6 px, its head is a 1.5 px dot with a white core and a 5 px glow.
+
+Type: Geist only — Regular 22 for the text, Medium 16 for the pills, Regular 14 for the tag (the mood word Medium), Regular 17 / 1.55 for the answer, Regular 13 for small labels. No bold, no italic.
+
+Motion: Merge 0.6 s (the drop: 0–35 % falls 20 px and grows to 28 px on a pinched neck, 35–100 % opens to the full card and joins the field; one glass surface after that, with a 1 px Graphite 7 % hairline), send 0.35 s, logged 0.9 s. Nothing springs.
+
+## 4. Binary assets
+
+Download each file to its path (the commands are in section 2). No images: every graphic is DOM, inline SVG or Canvas.
+
+| File | URL | What |
+|---|---|---|
+| `src/assets/fonts/OFL-Geist.txt` | https://assets.uberdesigner.ai/mood-rim/OFL-Geist.txt | licence (SIL OFL 1.1) |
+| `src/assets/fonts/geist-sans-latin-400-normal.woff2` | https://assets.uberdesigner.ai/mood-rim/geist-sans-latin-400-normal.woff2 | font |
+| `src/assets/fonts/geist-sans-latin-500-normal.woff2` | https://assets.uberdesigner.ai/mood-rim/geist-sans-latin-500-normal.woff2 | font |
+
+## 5. Content and safety
+
+The local answers never diagnose and always give a way to a doctor ("If this lasts more than two weeks, talk to your doctor"; "If the pain is sudden, severe or comes with a fever, get care now"). The card says "Not a diagnosis". Keep this tone if you change the texts.
+
+## 6. Done when
+
+- `npm run build` passes (strict TypeScript); the stage is scaled to the window with no scrollbars at 1280 × 720, 1440 × 900 and 1920 × 1080.
+- `?rec` (wait for `window.__ready === true`): `__duration` is 12 and `__fps` 60; `__render(12)` draws the same picture as `__render(0)`, and any `t` draws the same picture whatever order the frames are drawn in.
+- `?t=2.6`: "Slept badly, a bit anxious", the tag "Feeling Anxious", Tired and Anxious pills filled Iris 100, the send button Iris. `?t=7.2`: the tag "Sent", the drop hanging under the bottom edge. `?t=8.4`: the answer card joined to the field, Log to diary, Dismiss, Not a diagnosis.
+- `?demo=0`: typing changes the beam and the tag on every key; the pills add their word (`←` `→` `Home` `End`, `Enter`); `Enter` sends, `Shift+Enter` breaks the line, `Esc` clears or closes; Log to diary folds the card back; `Ctrl/⌘ + Shift + Enter` shows the error with Try again. onSubmit, onLog and onError fire once each.
+- Reduced motion: no demo, the beam stands still, the answer cross-fades. No console errors, no requests outside the page.
+
+---
+
+# Part 2 — every file
+
+
+## `package.json`
+
+```json
+{
+  "name": "mood-rim",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:demo": "tsc --noEmit && vite build --mode demo",
+    "lint": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}
+```
+
+## `vite.config.ts`
+
+```ts
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import { viteSingleFile } from 'vite-plugin-singlefile'
+
+// `npm run build`       → dist/ with separate files
+// `npm run build:demo`  → dist-demo/index.html: one self-contained file (fonts and code inside)
+export default defineConfig(({ mode }) => ({
+  plugins: mode === 'demo' ? [react(), viteSingleFile()] : [react()],
+  base: './',
+  server: { port: 5755, strictPort: true },
+  preview: { port: 5755, strictPort: true },
+  build: mode === 'demo'
+    ? { outDir: 'dist-demo', assetsInlineLimit: 100_000_000, cssCodeSplit: false }
+    : { outDir: 'dist' },
+}))
+```
+
+## `tsconfig.json`
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"],
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+```
+
+## `index.html`
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F6F8" />
+  <meta name="description" content="Mood Rim: a &quot;How are you feeling?&quot; field for an AI health assistant. A thin light runs along the glass edge and follows the mood of your words, then drops off the edge and opens into the answer card." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%272%27 y=%278%27 width=%2728%27 height=%2716%27 rx=%278%27 fill=%27%23F5F6F8%27 stroke=%27%236E5BFF%27 stroke-width=%272%27/%3E%3C/svg%3E" />
+  <title>Mood Rim</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
+```
+
+## `README.md`
+
+````md
+# Mood Rim
+
+A "How are you feeling?" field for an AI health assistant. While you type, a thin light runs along the glass edge of the field — its colour and pace follow the mood of the words. Send: the light shrinks to a comet and circles while the assistant thinks, then drops off the bottom edge, and the drop opens into the answer card.
+Vite + React + TypeScript, no animation library.
+
+## Run
+```
+npm install
+npm run dev          # the demo stage, http://localhost:5755
+npm run build        # dist/
+npm run build:demo   # dist-demo/index.html — one self-contained file
+npm run lint         # TypeScript check
+```
+
+## Use the component
+```tsx
+import MoodRim from './components/MoodRim'
+
+<MoodRim
+  respond={async ({ text, mood }) => (await fetch('/api/assistant', { method: 'POST', body: JSON.stringify({ text, mood }) })).text()}
+  onSubmit={({ text, mood }) => {}}
+  onLog={({ text, mood, time }) => {}}
+  onError={({ text }) => {}}
+/>
+```
+- `respond` — return the assistant's answer; reject to show the error state. Without it a local answer from `content.ts` is used (good for demos).
+- Mood: a small offline keyword dictionary in `src/content.ts` (`lexicon`, `up`, `down`). Order of moods = priority.
+- Texts and answers: `src/content.ts`. Colours, glass and sizes: `src/styles/tokens.css`. Beam colours and pace per mood: `BEAMS` in `src/lib/state.ts`.
+- The component is 760 px wide (the beam is drawn on that rim); scale it with CSS `transform` or `zoom` for narrower layouts.
+
+## What a person can do
+- Type — the mood is read on every keystroke; the beam and the "Feeling …" tag follow it.
+- Quick words Tired · Calm · Pain · Anxious — add the word to the text (click; `←` `→` `Home` `End`, `Enter`).
+- `Enter` — send, `Shift+Enter` — new line, `Esc` — clear the field or close the answer.
+- Answer card: Log to diary, Dismiss, `Esc`.
+- Error: "Couldn't reach your assistant" with Try again. To see it without a server: `Ctrl/⌘ + Shift + Enter` sends with a simulated failure.
+
+## Modes of the demo stage
+- plain open — a 12 s demo plays until the first action; after 10 s without input (empty field, focus outside) it starts again; Space pauses it
+- `?demo=0` — interactive at once
+- `?rec` + `window.__render(t)` — frame-by-frame recording; `?t=7.2` — one frame
+- `prefers-reduced-motion` — no demo, the beam stands still, the answer cross-fades
+
+## Files
+- `src/lib/state.ts` — states, events, beams per mood · `render.ts` — a frame from the state · `geometry.ts` — the rim and a point on it
+- `src/lib/mood.ts` — mood from text · `input.ts` — mouse, touch, keyboard · `demo.ts` — demo script and cursor path · `engine.ts` — clocks and modes · `math.ts`
+- `src/components/MoodRim.tsx` — the component · `DemoStage.tsx` — the 1440 × 900 stage
+
+Font: Geist (SIL Open Font License, `src/assets/fonts/OFL-Geist.txt`).
+Wording is careful on purpose: no diagnosis, always a way to a doctor. Not medical advice.
+````
+
+## `src/main.tsx`
+
+```tsx
+import { createRoot } from 'react-dom/client'
+import './styles/tokens.css'
+import './styles/global.css'
+import DemoStage from './components/DemoStage'
+
+// No StrictMode: its double mount would start the engine twice in development.
+createRoot(document.getElementById('root')!).render(<DemoStage />)
+```
+
+## `src/content.ts`
+
+```ts
+// Every text, word list and answer of the component. Change these, not the code.
+
+export type MoodKey = 'neutral' | 'calm' | 'tired' | 'anxious' | 'pain'
+
+export const content = {
+  placeholder: 'How are you feeling today?',
+  chips: ['Tired', 'Calm', 'Pain', 'Anxious'],
+  tag: { feeling: 'Feeling', thinking: 'Thinking', sent: 'Sent' },
+  moodNames: { neutral: 'Noted', calm: 'Calm', tired: 'Tired', anxious: 'Anxious', pain: 'Pain' } as Record<MoodKey, string>,
+
+  // Offline keyword dictionary. Order = priority when several moods appear in one message.
+  lexicon: {
+    pain: ['pain', 'hurts', 'hurt', 'ache', 'aches', 'aching', 'headache', 'migraine', 'sore', 'cramp', 'cramps', 'sharp', 'throbbing'],
+    anxious: ['anxious', 'anxiety', 'worried', 'worry', 'nervous', 'stressed', 'stress', 'panic', 'restless', 'overwhelmed', 'tense', 'scared', 'on edge'],
+    tired: ['tired', 'exhausted', 'sleepy', 'drained', 'slept badly', 'slept poorly', "didn't sleep", 'no sleep', 'fatigue', 'worn out', 'low energy', 'insomnia'],
+    calm: ['calm', 'okay', 'fine', 'good', 'better', 'relaxed', 'rested', 'peaceful', 'great', 'slept well', 'steady'],
+  } as Record<Exclude<MoodKey, 'neutral'>, string[]>,
+  // words that make the feeling stronger or softer (the beam runs faster or slower)
+  up: ['very', 'really', 'so ', 'extremely', 'terribly', 'awful'],
+  down: ['a bit', 'slightly', 'a little', 'kind of', 'somewhat'],
+
+  assistant: 'Assistant',
+  time: '08:42',
+  // Local answers used when no `respond` function is passed. Careful wording: no diagnosis, always a way to a doctor.
+  answers: {
+    'anxious+tired': 'A short night makes worry feel louder. Try five slow breaths — in for 4, out for 6 — and keep today light. If this lasts more than two weeks, talk to your doctor.',
+    anxious: 'That sounds like a heavy start. Try five slow breaths — in for 4, out for 6 — and one small thing at a time. If the worry keeps coming back, talk to your doctor.',
+    tired: 'Low sleep shows up as low energy. Daylight in the first hour, water before coffee and a short walk after lunch can help. If you feel this tired most days, talk to your doctor.',
+    pain: "I'm sorry it hurts. Note where it is and how strong, from 1 to 10 — that helps your doctor. If the pain is sudden, severe or comes with a fever, get care now.",
+    calm: 'Good to hear. Days like this are worth keeping — they show you and your doctor what works.',
+    neutral: "Thanks for checking in. A word about your body or mood helps me keep today's entry useful.",
+  } as Record<string, string>,
+  log: 'Log to diary',
+  logged: 'Logged to diary',
+  dismiss: 'Dismiss',
+  note: 'Not a diagnosis',
+  error: "Couldn't reach your assistant",
+  retry: 'Try again',
+  sendLabel: 'Send',
+  chipsLabel: 'Quick words',
+  replyLabel: 'Assistant reply',
+
+  // the demo types this
+  demoText: 'Slept badly, a bit anxious',
+}
+
+export type Content = typeof content
+```
+
+## `src/styles/tokens.css`
+
+```css
+/* Mood Rim tokens + the component's own sizes. Change colours and sizes here. */
+:root {
+  /* palette */
+  --porcelain: #F5F6F8; --white: #FFFFFF; --mist: #E8EBEF; --pebble: #C4C9D0;
+  --slate: #7B828C; --graphite: #1D1F24; --bloom: #FFB4A2; --iris: #6E5BFF;
+  --n-200: #D6DAE0; --n-400: #A2A8B1;
+  --iris-100: #ECE9FF; --iris-600: #5240E6; --iris-700: #3B2DB0;
+  --bloom-100: #FFEDE8;
+
+  /* type */
+  --font-sans: "Geist", Inter, system-ui, sans-serif;
+
+  /* form */
+  --r-round: 999px;
+  --e1: 0 1px 2px rgba(29, 31, 36, .06);
+
+  /* frosted porcelain — glass card (brand: white 50 % · blur 20 · white 1 px edge · soft shadow) */
+  --glass-bg: rgba(255, 255, 255, .62);
+  --glass-blur: blur(20px) saturate(1.3);
+  --glass-shadow: 0 12px 32px rgba(28, 31, 51, .10), 0 1px 3px rgba(28, 31, 41, .04), inset 0 0 0 1px rgba(255, 255, 255, .9);
+  --pill-shadow: 0 2px 5px rgba(28, 33, 51, .08);
+
+  /* Mood Rim sizes (the beam geometry in lib/geometry.ts uses the same 760 × 200, r 32) */
+  --mr-w: 760px; --mr-h: 200px; --mr-r: 32px; --mr-answer-h: 228px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-bg: rgba(255, 255, 255, .85); --glass-blur: none; }
+}
+```
+
+## `src/styles/global.css`
+
+```css
+@font-face { font-family: "Geist"; font-weight: 400; font-display: block; src: url("../assets/fonts/geist-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; font-display: block; src: url("../assets/fonts/geist-sans-latin-500-normal.woff2") format("woff2"); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  position: fixed; inset: 0; overflow: hidden;
+  background: var(--porcelain); color: var(--graphite); font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased; touch-action: manipulation;
+}
+#root { position: absolute; inset: 0; }
+```
+
+## `src/lib/math.ts`
+
+```ts
+export type RGB = [number, number, number]
+
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+/** in-out cubic — close to the brand merge curve (.65, 0, .35, 1) */
+export const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+/** frame-rate independent smoothing toward a target */
+export const approach = (v: number, target: number, rate: number, dt: number) => v + (target - v) * (1 - Math.exp(-rate * dt))
+export const mix = (a: RGB, b: RGB, t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+export const rgb = (c: RGB) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`
+export const rgba = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a).toFixed(4)})`
+export const mod1 = (v: number) => v - Math.floor(v)
+```
+
+## `src/lib/geometry.ts`
+
+```ts
+// The field's rounded rectangle and a point at any share of its perimeter — the beam runs at equal speed on every side.
+import { mod1 } from './math'
+
+export const G = { W: 760, H: 200, R: 32, AH: 228 }   // field, corner, answer card height
+/** the rim, in the line canvas (which sits 20 px outside the field) */
+export const PR = { x: 20.75, y: 20.75, w: G.W - 1.5, h: G.H - 1.5, r: G.R - 0.75 }
+export const PL = 2 * (PR.w - 2 * PR.r) + 2 * (PR.h - 2 * PR.r) + 2 * Math.PI * PR.r
+/** share of the perimeter at the middle of the bottom edge — where the drop falls */
+export const BOTTOM = ((PR.w - 2 * PR.r) + Math.PI * PR.r / 2 + (PR.h - 2 * PR.r) + Math.PI * PR.r / 2 + (PR.w - 2 * PR.r) / 2) / PL
+
+export function pointAt(f: number): [number, number] {
+  const { x, y, w, h, r } = PR
+  let d = mod1(f) * PL
+  const q = Math.PI * r / 2
+  const arc = (cx: number, cy: number, deg: number): [number, number] => { const a = deg * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] }
+  const segs: [number, (t: number) => [number, number]][] = [
+    [w - 2 * r, (t) => [x + r + t, y]],
+    [q, (t) => arc(x + w - r, y + r, -90 + 90 * t / q)],
+    [h - 2 * r, (t) => [x + w, y + r + t]],
+    [q, (t) => arc(x + w - r, y + h - r, 90 * t / q)],
+    [w - 2 * r, (t) => [x + w - r - t, y + h]],
+    [q, (t) => arc(x + r, y + h - r, 90 + 90 * t / q)],
+    [h - 2 * r, (t) => [x, y + h - r - t]],
+    [q, (t) => arc(x + r, y + r, 180 + 90 * t / q)],
+  ]
+  for (const [len, fn] of segs) { if (d <= len) return fn(d); d -= len }
+  return [x + r, y]
+}
+```
+
+## `src/lib/mood.ts`
+
+```ts
+// Mood from text: a small offline keyword dictionary (content.lexicon). No network.
+import type { Content, MoodKey } from '../content'
+import { clamp } from './math'
+
+export type Mood = { key: MoodKey | null; intensity: number; hits: Partial<Record<MoodKey, number>> }
+
+const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function detectMood(text: string, c: Content): Mood {
+  const s = ' ' + text.toLowerCase().replace(/[’]/g, "'") + ' '
+  const hits: Mood['hits'] = {}
+  const keys = Object.keys(c.lexicon) as (keyof Content['lexicon'])[]
+  for (const key of keys) {
+    for (const w of c.lexicon[key]) {
+      const re = new RegExp("(^|[^a-z'])(not |no |never )?" + esc(w) + '(?=[^a-z]|$)', 'g')
+      let m: RegExpExecArray | null
+      while ((m = re.exec(s))) if (!m[2]) hits[key] = (hits[key] ?? 0) + 1
+    }
+  }
+  let key: MoodKey | null = text.trim() ? 'neutral' : null
+  for (const k of keys) if (hits[k]) { key = k; break }
+  let intensity = 0.6
+  if (c.up.some((w) => s.includes(' ' + w))) intensity += 0.3
+  if (c.down.some((w) => s.includes(' ' + w))) intensity -= 0.25
+  return { key, intensity: clamp(intensity, 0.2, 1), hits }
+}
+
+export function localAnswer(mood: Mood, c: Content): string {
+  if (mood.key === 'anxious' && mood.hits.tired) return c.answers['anxious+tired']
+  return c.answers[mood.key ?? 'neutral'] ?? c.answers.neutral
+}
+```
+
+## `src/lib/state.ts`
+
+```ts
+// The automaton. A frame is drawn from this state alone (render.ts), so the demo repeats frame for frame.
+// phases: idle · typing · sending · thinking · landing · merging · answer · logged · closing · error
+import type { Content, MoodKey } from '../content'
+import { approach, clamp, lerp, mix, mod1, type RGB } from './math'
+import { detectMood, localAnswer, type Mood } from './mood'
+import { BOTTOM } from './geometry'
+
+export const REDUCED = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** timings, seconds */
+export const T = {
+  DT: 1 / 240,          // fixed simulation step
+  send: 0.35,           // beam shrinks to a comet
+  merge: 0.6,           // Merge — brand motion
+  logged: 0.9,          // "Logged to diary" stays before the card folds back
+  think: 2.6,           // local answer delay
+  failAfter: 1.6,       // simulated failure
+}
+
+const C = {
+  iris: [110, 91, 255], iris300: [169, 158, 255], iris100: [236, 233, 255],
+  bloom: [255, 180, 162], bloom300: [255, 207, 194], graphite: [29, 31, 36], pebble: [196, 201, 208],
+} satisfies Record<string, RGB>
+
+export type Beam = { head: RGB; tail: RGB; speed: number; len: number; alpha: number; pulse: number; glow: number; glowTail?: number }
+/** per mood: head and tail colour, speed (laps / s), length (share of the rim), pulse, light under the glass */
+export const BEAMS: Record<MoodKey | 'thinking' | 'error', Beam> = {
+  neutral:  { head: C.iris,     tail: C.iris300,  speed: 0.11,  len: 0.30,  alpha: 1,    pulse: 0, glow: 0.9 },
+  calm:     { head: C.iris,     tail: C.iris100,  speed: 0.07,  len: 0.40,  alpha: 1,    pulse: 0, glow: 0.9 },
+  tired:    { head: C.iris300,  tail: C.pebble,   speed: 0.05,  len: 0.24,  alpha: 0.85, pulse: 0, glow: 0.6 },
+  anxious:  { head: C.bloom,    tail: C.iris,     speed: 0.26,  len: 0.40,  alpha: 1,    pulse: 0, glow: 1.1 },
+  pain:     { head: C.graphite, tail: C.bloom,    speed: 0.13,  len: 0.28,  alpha: 1,    pulse: 1, glow: 0.9, glowTail: 0.9 },
+  thinking: { head: C.iris,     tail: C.iris300,  speed: 0.5,   len: 0.07,  alpha: 1,    pulse: 0, glow: 0.55 },
+  error:    { head: C.bloom,    tail: C.bloom,    speed: 0,     len: 0.012, alpha: 0,    pulse: 0, glow: 0 },
+}
+export const ERROR_RING: RGB = C.bloom
+
+export type Phase = 'idle' | 'typing' | 'sending' | 'thinking' | 'landing' | 'merging' | 'answer' | 'logged' | 'closing' | 'error'
+export type Out =
+  | { type: 'submit'; text: string; mood: MoodKey }
+  | { type: 'log'; text: string; mood: MoodKey; time: string }
+  | { type: 'error'; text: string }
+
+export type State = {
+  t: number; phase: Phase; pt: number
+  text: string; mood: Mood
+  beam: { pos: number; speed: number; len: number; head: RGB; tail: RGB; alpha: number; pulse: number; glow: number; gt: number; on: number; ph: number }
+  ring: { col: RGB; a: number }
+  m: number            // merge progress 0..1
+  rem: number          // rim left to run before the drop
+  fade: number         // text opacity while folding back
+  willFail: boolean
+  external: boolean    // the answer comes from outside (respond / reply event)
+  thinkFor: number
+  reply: string | null
+  answer: { text: string; mood: MoodKey } | null
+  sent: { text: string; mood: MoodKey } | null
+  logged: boolean
+  press: { id: string; t: number } | null
+  out: Out[]           // events for the outside world, emptied by the engine
+  changed: number
+}
+
+export type MBEvent =
+  | { type: 'text'; value: string }
+  | { type: 'chip'; word: string }
+  | { type: 'submit'; fail?: boolean }
+  | { type: 'reply'; text: string }
+  | { type: 'fail' }
+  | { type: 'clear' }
+  | { type: 'log' }
+  | { type: 'press'; id: string }
+
+export function createState(c: Content, opts: { external?: boolean; thinkFor?: number } = {}): State {
+  const b = BEAMS.neutral
+  return {
+    t: 0, phase: 'idle', pt: 0, text: '', mood: detectMood('', c),
+    beam: { pos: 0.62, speed: b.speed, len: b.len, head: [...b.head], tail: [...b.tail], alpha: 0, pulse: 0, glow: b.glow, gt: 0, on: 0, ph: 0 },
+    ring: { col: [...C.iris300], a: 0 },
+    m: 0, rem: 0, fade: 1, willFail: false, external: !!opts.external, thinkFor: opts.thinkFor ?? T.think,
+    reply: null, answer: null, sent: null, logged: false, press: null, out: [], changed: 0,
+  }
+}
+
+const BUSY: Phase[] = ['sending', 'thinking', 'landing', 'merging', 'answer', 'logged', 'closing']
+export const busy = (s: State) => BUSY.includes(s.phase)
+const go = (s: State, p: Phase) => { s.phase = p; s.pt = 0; s.changed++ }
+
+export function dispatch(s: State, e: MBEvent, c: Content) {
+  switch (e.type) {
+    case 'text': {
+      if (busy(s)) return
+      s.text = e.value; s.mood = detectMood(e.value, c); s.changed++
+      if ((s.phase === 'idle' || s.phase === 'error') && e.value.trim()) go(s, 'typing')
+      if (!e.value.trim() && s.phase === 'typing') go(s, 'idle')
+      return
+    }
+    case 'chip': {
+      if (busy(s)) return
+      const w = e.word.toLowerCase(), t = s.text.replace(/\s+$/, '')
+      dispatch(s, { type: 'text', value: !t ? e.word : /[,.;!?]$/.test(t) ? `${t} ${w}` : `${t}, ${w}` }, c)
+      return
+    }
+    case 'submit': {
+      if (!s.text.trim() || !['idle', 'typing', 'error'].includes(s.phase)) return
+      s.mood = detectMood(s.text, c)
+      const mood = s.mood.key ?? 'neutral'
+      s.sent = { text: s.text.trim(), mood }
+      s.willFail = !!e.fail; s.reply = null
+      s.out.push({ type: 'submit', text: s.sent.text, mood })
+      go(s, 'sending')
+      return
+    }
+    case 'reply': if (['sending', 'thinking'].includes(s.phase)) s.reply = e.text; return
+    case 'fail': if (['sending', 'thinking'].includes(s.phase)) s.willFail = true; return
+    case 'clear': {
+      if (s.phase === 'answer' || s.phase === 'logged') { s.logged = s.phase === 'logged'; go(s, 'closing'); return }
+      if (busy(s)) return
+      dispatch(s, { type: 'text', value: '' }, c); go(s, 'idle')
+      return
+    }
+    case 'log': {
+      if (s.phase !== 'answer' || !s.sent) return
+      s.out.push({ type: 'log', text: s.sent.text, mood: s.sent.mood, time: c.time })
+      s.logged = true; go(s, 'logged')
+      return
+    }
+    case 'press': s.press = { id: e.id, t: s.t }; return
+  }
+}
+
+export function step(s: State, dt: number, c: Content) {
+  s.t += dt; s.pt += dt
+  const b = s.beam
+
+  // phase timers
+  if (s.phase === 'sending' && s.pt >= T.send) go(s, 'thinking')
+  else if (s.phase === 'thinking') {
+    const failed = s.willFail && (s.external || s.pt >= T.failAfter)
+    const ready = s.external ? s.reply !== null : s.pt >= s.thinkFor
+    if (failed) { s.willFail = false; s.out.push({ type: 'error', text: s.sent?.text ?? '' }); go(s, 'error') }
+    else if (ready && !s.willFail) {
+      s.answer = { text: s.reply ?? localAnswer(s.mood, c), mood: s.mood.key ?? 'neutral' }
+      let rem = mod1(BOTTOM - b.pos); if (rem < 0.12) rem += 1
+      s.rem = REDUCED ? 0 : rem; go(s, 'landing')
+    }
+  }
+  else if (s.phase === 'landing' && s.rem <= 0) { b.pos = BOTTOM; go(s, 'merging') }
+  else if (s.phase === 'merging' && s.pt >= T.merge) { s.m = 1; go(s, 'answer') }
+  else if (s.phase === 'logged' && s.pt >= T.logged) go(s, 'closing')
+  else if (s.phase === 'closing' && s.pt >= T.merge) { s.m = 0; s.text = ''; s.mood = detectMood('', c); s.answer = null; s.fade = 1; go(s, 'idle') }
+
+  if (s.phase === 'merging') s.m = clamp(s.pt / T.merge)
+  if (s.phase === 'closing') { s.m = 1 - clamp(s.pt / T.merge); s.fade = 1 - clamp(s.pt / (T.merge * 0.6)) }
+
+  // beam target
+  let target: Beam, on: number
+  if (s.phase === 'sending' || s.phase === 'thinking' || s.phase === 'landing') { target = BEAMS.thinking; on = 1 }
+  else if (BUSY.includes(s.phase)) { target = BEAMS.thinking; on = 0 }
+  else if (s.phase === 'error') { target = BEAMS.error; on = 0 }
+  else { target = BEAMS[s.mood.key ?? 'neutral']; on = s.text.trim() ? 1 : 0 }
+
+  let speed = target.speed
+  if (target === BEAMS.anxious) speed += 0.16 * s.mood.intensity
+  if (target === BEAMS.calm || target === BEAMS.tired) speed *= lerp(1.15, 0.8, s.mood.intensity)
+  if (REDUCED) speed = 0
+
+  const fast = s.phase === 'sending' ? 9 : 3.2
+  b.speed = approach(b.speed, speed, 2.4, dt)
+  b.len = approach(b.len, s.phase === 'landing' ? 0.014 : target.len, s.phase === 'sending' || s.phase === 'landing' ? 8 : 3, dt)
+  b.head = mix(b.head, target.head, 1 - Math.exp(-fast * dt))
+  b.tail = mix(b.tail, target.tail, 1 - Math.exp(-fast * dt))
+  b.alpha = approach(b.alpha, target.alpha, 4, dt)
+  b.pulse = approach(b.pulse, target.pulse, 3, dt)
+  b.glow = approach(b.glow, target.glow, 3, dt)
+  b.gt = approach(b.gt, target.glowTail ?? 0, 3, dt)
+  b.on = s.phase === 'merging' ? 0 : approach(b.on, on, on ? 5 : 3, dt)
+  b.ph += dt * 2 * Math.PI * 1.1   // pain pulse
+
+  if (s.phase === 'landing') { const d = Math.min(s.rem, Math.max(b.speed, 0.45) * dt); b.pos = mod1(b.pos + d); s.rem -= d }
+  else if (s.phase !== 'merging' && s.phase !== 'answer') b.pos = mod1(b.pos + b.speed * dt)
+
+  // thin rim ring: only for the error
+  const ra = s.phase === 'error' ? 0.9 : 0
+  s.ring.a = approach(s.ring.a, ra, s.phase === 'idle' ? 14 : 6, dt)
+  s.ring.col = mix(s.ring.col, s.phase === 'error' ? ERROR_RING : C.iris300, 1 - Math.exp(-6 * dt))
+
+  if (s.press && s.t - s.press.t > 0.16) s.press = null
+}
+```
+
+## `src/lib/render.ts`
+
+```ts
+// A frame from the state: DOM styles, the light under the glass (aura canvas) and the rim light (line canvas).
+// Nothing here keeps time of its own — the same state always gives the same picture.
+import type { Content } from '../content'
+import { BEAMS, busy, REDUCED, T, type State } from './state'
+import { G, PL, PR, pointAt } from './geometry'
+import { clamp, ease, easeOut, lerp, mix, rgb, rgba } from './math'
+
+export type Controller = {
+  root: HTMLElement
+  content: Content
+  render: (s: State) => void
+  /** component pixels → client pixels (the demo cursor uses it) */
+  toClient: (x: number, y: number) => [number, number]
+  part: <E extends HTMLElement = HTMLElement>(name: string) => E
+  ready: Promise<unknown>
+}
+
+const AO = 100            // aura canvas is 100 px further out than the line canvas
+const PEBBLE: [number, number, number] = [196, 201, 208]
+
+/** geometry of the drop and the answer card, in component pixels */
+function geo(m: number) {
+  const { W, H: FB, AH } = G
+  if (REDUCED) return m > 0 ? { ax: 0, ay: FB, aw: W, ah: AH, rt: 0, rb: 32, fb: 0, neck: null } : null
+  if (m <= 0) return null
+  if (m < 0.35) {   // a drop leaves the bottom edge
+    const q = ease(m / 0.35), s = 10 + 18 * q, cy = FB + 20 * q
+    return { ax: (W - s) / 2, ay: cy - s / 2, aw: s, ah: s, rt: s / 2, rb: s / 2, fb: 32, neck: { y1: FB - 3, y2: cy, w1: lerp(18, 8, q), w2: s * 0.62 } }
+  }
+  const q = ease((m - 0.35) / 0.65)  // the drop opens into the card and joins the field
+  const aw = lerp(28, W, q), ah = lerp(28, AH, q), ay = lerp(FB + 6, FB, q), close = clamp((q - 0.78) / 0.22)
+  return {
+    ax: (W - aw) / 2, ay, aw, ah, rt: lerp(lerp(14, 32, clamp(q / 0.78)), 0, close), rb: lerp(14, 32, q), fb: lerp(32, 0, close),
+    neck: { y1: FB - 3, y2: ay + 2, w1: lerp(8, W - 64, q), w2: Math.max(8, aw - 2 * lerp(14, 32, q)) },
+  }
+}
+
+export function createController(root: HTMLElement, content: Content): Controller {
+  const part = <E extends HTMLElement = HTMLElement>(name: string) => root.querySelector(`[data-part="${name}"]`) as E
+  const ta = part<HTMLTextAreaElement>('input'), tag = part('tag'), tagDot = part('tag-dot'), tagText = part('tag-text')
+  const send = part<HTMLButtonElement>('send'), fbg = part('field-bg'), abg = part('answer-bg'), ans = part('answer'), ain = part('answer-in')
+  const neck = root.querySelector('[data-part="neck"]') as SVGSVGElement, neckPath = neck.querySelector('path')!
+  const aText = part('answer-text'), aMood = part('answer-mood'), aDot = part('answer-dot')
+  const log = part<HTMLButtonElement>('log'), logText = part('log-text'), dismiss = part<HTMLButtonElement>('dismiss')
+  const chips = [...root.querySelectorAll<HTMLButtonElement>('[data-chip]')]
+  const aura = part<HTMLCanvasElement>('aura'), line = part<HTMLCanvasElement>('line')
+
+  const DPR = Math.max(2, Math.min(3, devicePixelRatio || 1))
+  aura.width = 1000 * DPR; aura.height = 440 * DPR; line.width = 800 * DPR; line.height = 240 * DPR
+  const ax = aura.getContext('2d')!, lx = line.getContext('2d')!
+
+  // write only what changed — cheap frames
+  const cache = new Map<Element, Map<string, string>>()
+  const set = (n: Element, key: string, val: string) => {
+    let m = cache.get(n); if (!m) cache.set(n, (m = new Map()))
+    if (m.get(key) === val) return
+    m.set(key, val)
+    if (key[0] === '@') n.setAttribute(key.slice(1), val); else (n as HTMLElement).style.setProperty(key, val)
+  }
+  const flag = (n: Element, name: string, on: boolean) => set(n, '@data-' + name, on ? 'true' : 'false')
+  const text = (n: Element, v: string) => { if (n.textContent !== v) n.textContent = v }
+
+  const tail = (g: CanvasRenderingContext2D, o: number, s: State, k0: number, k1: number) => {
+    const b = s.beam, p0 = pointAt(b.pos - b.len * k0), p1 = pointAt(b.pos - b.len * k1)
+    g.beginPath(); g.moveTo(p0[0] + o, p0[1] + o); g.lineTo(p1[0] + o, p1[1] + o)
+  }
+
+  function drawBeam(s: State) {
+    const b = s.beam, r = s.ring
+    const pulse = 1 - b.pulse * (0.5 - 0.5 * Math.cos(b.ph))
+    const A = b.alpha * b.on * (0.35 + 0.65 * pulse)
+    // light under the glass: smooth pools of colour that follow the beam, clipped to the card; the glass blurs them
+    ax.setTransform(DPR, 0, 0, DPR, 0, 0); ax.clearRect(0, 0, 1000, 440)
+    if (A > 0.004) {
+      ax.save(); ax.beginPath(); ax.roundRect(AO + 20, AO + 20, G.W, G.H, G.R); ax.clip()
+      const M = 10, span = Math.max(b.len, 0.02)
+      for (let j = M; j >= 0; j--) {
+        const k = j / M, [x, y] = pointAt(b.pos - span * k), X = x + AO, Y = y + AO
+        const rad = lerp(120, 70, k) * (b.len < 0.05 ? 0.7 : 1), al = A * b.glow * 0.5 * Math.pow(1 - k, 1.3), col = mix(b.head, b.tail, Math.max(k, b.gt))
+        const g = ax.createRadialGradient(X, Y, 0, X, Y, rad)
+        g.addColorStop(0, rgba(col, al)); g.addColorStop(0.5, rgba(col, al * 0.4)); g.addColorStop(1, rgba(col, 0))
+        ax.fillStyle = g; ax.fillRect(X - rad, Y - rad, rad * 2, rad * 2)
+      }
+      ax.restore()
+    }
+    // the rim light: thin, tapered, colour along its length
+    lx.setTransform(DPR, 0, 0, DPR, 0, 0); lx.clearRect(0, 0, 800, 240); lx.lineCap = 'round'
+    if (r.a > 0.004) { lx.beginPath(); lx.roundRect(PR.x, PR.y, PR.w, PR.h, PR.r); lx.strokeStyle = rgba(r.col, r.a); lx.lineWidth = 1.25; lx.stroke() }
+    if (A > 0.004) {
+      const steps = Math.max(8, Math.round(b.len * PL / 3))
+      for (let j = 0; j < steps; j++) {
+        const k = j / steps
+        tail(lx, 0, s, k, (j + 1) / steps)
+        lx.strokeStyle = rgba(mix(b.head, b.tail, k), A * Math.pow(1 - k, 1.5)); lx.lineWidth = lerp(2, 0.6, k); lx.stroke()
+      }
+      const [hx, hy] = pointAt(b.pos)
+      const g = lx.createRadialGradient(hx, hy, 0, hx, hy, 5)
+      g.addColorStop(0, rgba(b.head, A * 0.4)); g.addColorStop(1, rgba(b.head, 0))
+      lx.fillStyle = g; lx.beginPath(); lx.arc(hx, hy, 5, 0, 7); lx.fill()
+      lx.fillStyle = rgba(b.head, A); lx.beginPath(); lx.arc(hx, hy, 1.5, 0, 7); lx.fill()
+      if ((b.head[0] + b.head[1] + b.head[2]) / 3 > 90) { lx.fillStyle = `rgba(255,255,255,${(A * 0.9).toFixed(3)})`; lx.beginPath(); lx.arc(hx, hy, 0.75, 0, 7); lx.fill() }
+    }
+  }
+
+  function render(s: State) {
+    const isBusy = busy(s), c = content
+    // field
+    if (ta.value !== s.text) ta.value = s.text
+    ta.readOnly = isBusy
+    set(ta, 'opacity', String(s.fade))
+    flag(root, 'error', s.phase === 'error')
+
+    // tag — what the assistant hears
+    let tagHtml = '', dot: [number, number, number] | null = null
+    if (s.phase === 'sending' || s.phase === 'thinking' || s.phase === 'landing') { tagHtml = c.tag.thinking; dot = BEAMS.thinking.head }
+    else if (isBusy) { tagHtml = c.tag.sent; dot = PEBBLE }
+    else if (s.text.trim() && s.mood.key) { tagHtml = `${c.tag.feeling} <b>${c.moodNames[s.mood.key]}</b>`; dot = BEAMS[s.mood.key].head }
+    if (tagText.innerHTML !== tagHtml) tagText.innerHTML = tagHtml
+    let tagA = tagHtml ? 1 : 0
+    if (s.phase === 'thinking') tagA = 0.55 + 0.45 * Math.cos(2 * Math.PI * s.pt / 1.6)
+    set(tag, 'opacity', tagA.toFixed(3))
+    if (dot) set(tagDot, 'background', rgb(dot))
+
+    // chips & send
+    for (const b of chips) {
+      const w = b.dataset.chip!
+      flag(b, 'on', !!s.mood.hits[w.toLowerCase() as keyof typeof s.mood.hits] && !isBusy)
+      flag(b, 'press', s.press?.id === 'chip:' + w)
+      b.disabled = isBusy
+    }
+    send.disabled = isBusy || !s.text.trim()
+    flag(send, 'press', s.press?.id === 'send')
+
+    drawBeam(s)
+
+    // drop → answer card (Merge)
+    const g = geo(s.m)
+    let rootH = G.H
+    if (g) {
+      rootH = Math.max(G.H, g.ay + g.ah)
+      const br = `${g.rt}px ${g.rt}px ${g.rb}px ${g.rb}px`
+      for (const n of [abg, ans]) {
+        set(n, 'display', 'block'); set(n, 'left', g.ax + 'px'); set(n, 'top', g.ay + 'px'); set(n, 'width', g.aw + 'px'); set(n, 'height', g.ah + 'px'); set(n, 'border-radius', br)
+      }
+      set(abg, 'opacity', REDUCED ? String(s.m) : '1')
+      const joined = g.fb <= 0.01   // fully merged: one glass surface, no seam
+      set(abg, 'visibility', joined ? 'hidden' : 'visible')
+      set(fbg, 'height', (joined ? g.ay + g.ah : G.H) + 'px')
+      set(fbg, 'border-radius', joined ? '32px' : `32px 32px ${g.fb}px ${g.fb}px`)
+      set(ain, 'left', -(G.W - g.aw) / 2 + 'px')
+      if (g.neck && g.neck.y2 - g.neck.y1 > 0.5) {
+        const { y1, y2, w1, w2 } = g.neck, cx = G.W / 2, my = (y1 + y2) / 2, h = y2 - y1, p = Math.min(w1, w2) * 0.34
+        const d = `M${cx - w1 / 2},${y1} C${cx - w1 / 2},${y1 + h * 0.35} ${cx - p},${my - h * 0.15} ${cx - p},${my} C${cx - p},${my + h * 0.15} ${cx - w2 / 2},${y2 - h * 0.35} ${cx - w2 / 2},${y2} L${cx + w2 / 2},${y2} C${cx + w2 / 2},${y2 - h * 0.35} ${cx + p},${my + h * 0.15} ${cx + p},${my} C${cx + p},${my - h * 0.15} ${cx + w1 / 2},${y1 + h * 0.35} ${cx + w1 / 2},${y1}Z`
+        set(neckPath, '@d', d); set(neck, '@height', String(Math.ceil(y2 + 4)))
+      } else set(neckPath, '@d', '')
+    } else {
+      set(abg, 'display', 'none'); set(ans, 'display', 'none'); set(fbg, 'border-radius', '32px'); set(fbg, 'height', G.H + 'px'); set(neckPath, '@d', '')
+    }
+    set(root, 'height', rootH.toFixed(2) + 'px')
+
+    // answer content
+    const live = s.phase === 'answer' || s.phase === 'logged'
+    let ca = clamp((s.m - 0.75) / 0.25)
+    if (s.phase === 'closing') ca = clamp(1 - s.pt / (T.merge * 0.4))
+    set(ain, 'opacity', (REDUCED ? clamp(s.m) : easeOut(ca)).toFixed(3))
+    set(ain, 'border-top-color', `rgba(29,31,36,${(0.07 * clamp((s.m - 0.9) / 0.1)).toFixed(4)})`)
+    flag(ans, 'live', live)
+    ans.toggleAttribute('inert', !live)
+    log.disabled = s.phase !== 'answer'; dismiss.disabled = !live
+    if (s.answer) {
+      text(aText, s.answer.text)
+      text(aMood, `${c.moodNames[s.answer.mood]} · ${c.time}`)
+      set(aDot, 'background', rgb(BEAMS[s.answer.mood].head))
+    }
+    const done = s.phase === 'logged' || (s.phase === 'closing' && s.logged)
+    flag(log, 'done', done)
+    text(logText, done ? c.logged : c.log)
+    flag(log, 'press', s.press?.id === 'log')
+  }
+
+  const toClient = (x: number, y: number): [number, number] => {
+    const r = root.getBoundingClientRect(), k = r.width / G.W
+    return [r.left + x * k, r.top + y * k]
+  }
+
+  return { root, content, render, toClient, part, ready: document.fonts.ready }
+}
+```
+
+## `src/lib/input.ts`
+
+```ts
+// Mouse, touch and keyboard → events. The demo sends the very same events.
+import type { Controller } from './render'
+import type { MBEvent, State } from './state'
+
+export function bindInput(ctl: Controller, send: (e: MBEvent) => void, get: () => State): () => void {
+  const { part, root } = ctl
+  const ta = part<HTMLTextAreaElement>('input')
+  const chips = [...root.querySelectorAll<HTMLButtonElement>('[data-chip]')]
+  const offs: (() => void)[] = []
+  const on = <K extends keyof HTMLElementEventMap>(n: HTMLElement | Window, ev: K, fn: (e: HTMLElementEventMap[K]) => void) => {
+    n.addEventListener(ev, fn as EventListener); offs.push(() => n.removeEventListener(ev, fn as EventListener))
+  }
+  const focusEnd = () => { ta.focus(); const n = ta.value.length; ta.setSelectionRange(n, n) }
+  const answerOpen = () => ['answer', 'logged'].includes(get().phase)
+
+  on(ta, 'input', () => send({ type: 'text', value: ta.value }))
+  on(ta, 'keydown', (e) => {
+    if (e.key === 'Enter' && e.shiftKey && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send({ type: 'submit', fail: true }) }   // simulate a failure
+    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send({ type: 'press', id: 'send' }); send({ type: 'submit' }) }
+    else if (e.key === 'Escape') { e.preventDefault(); send({ type: 'clear' }) }
+  })
+  on(part('send'), 'click', () => { send({ type: 'submit' }); ta.focus() })
+  on(part('retry'), 'click', () => send({ type: 'submit' }))
+  chips.forEach((c, i) => {
+    on(c, 'click', (e) => { send({ type: 'chip', word: c.dataset.chip! }); if (e.detail > 0) focusEnd() })
+    on(c, 'keydown', (e) => {
+      let j: number | null = null
+      if (e.key === 'ArrowRight') j = (i + 1) % chips.length
+      if (e.key === 'ArrowLeft') j = (i - 1 + chips.length) % chips.length
+      if (e.key === 'Home') j = 0
+      if (e.key === 'End') j = chips.length - 1
+      if (j !== null) { e.preventDefault(); chips.forEach((x) => (x.tabIndex = -1)); chips[j].tabIndex = 0; chips[j].focus() }
+      if (e.key === 'Escape') { send({ type: 'clear' }); ta.focus() }
+    })
+  })
+  on(part('log'), 'click', () => send({ type: 'log' }))
+  on(part('dismiss'), 'click', () => { send({ type: 'clear' }); ta.focus() })
+  on(root, 'keydown', (e) => { if (e.key === 'Escape' && answerOpen() && e.target !== ta) { send({ type: 'clear' }); ta.focus() } })
+  return () => offs.forEach((f) => f())
+}
+```
+
+## `src/lib/demo.ts`
+
+```ts
+// The 12-second demo: the events a person would send, at fixed times, and the path of the virtual cursor.
+// 0–3 types "Slept badly, a bit anxious" → 3.5 sends → 4–6.8 thinks → ~6.9 the drop opens into the answer → 10 Log to diary → 11.6 empty field again.
+import type { Content } from '../content'
+import type { MBEvent } from './state'
+import { G } from './geometry'
+import { clamp, ease, lerp } from './math'
+
+export const DEMO_T = 12
+export const DEMO_THINK = 2.5           // local answer delay inside the demo (lands the drop at ~6.9 s)
+export type TimedEvent = MBEvent & { t: number }
+
+export function demoEvents(c: Content): TimedEvent[] {
+  const ev: TimedEvent[] = []
+  const s = c.demoText
+  for (let i = 0; i < s.length; i++) ev.push({ t: 0.72 + i * 0.072, type: 'text', value: s.slice(0, i + 1) })
+  ev.push({ t: 3.42, type: 'press', id: 'send' }, { t: 3.56, type: 'submit' })
+  ev.push({ t: 10.0, type: 'press', id: 'log' }, { t: 10.14, type: 'log' })
+  return ev.sort((a, b) => a.t - b.t)
+}
+
+// cursor targets in component pixels (the answer card opens below the 200 px field)
+type P = 'off' | 'text' | 'send' | 'rest' | 'log'
+const P: Record<P, [number, number]> = {
+  off: [920, 560], text: [236, 52], send: [G.W - 48, G.H - 48], rest: [800, 350], log: [98, G.H + G.AH - 46],
+}
+const PATH: [number, P][] = [[0, 'off'], [0.5, 'text'], [3.05, 'text'], [3.38, 'send'], [3.9, 'send'], [4.7, 'rest'], [9.45, 'rest'], [9.95, 'log'], [10.5, 'log'], [11.85, 'off'], [12, 'off']]
+
+/** cursor position in component pixels (converted to the screen with the component's current box) */
+export function cursorAt(t: number): { x: number; y: number; o: number } {
+  for (let i = 0; i < PATH.length - 1; i++) {
+    const [t0, a] = PATH[i], [t1, b] = PATH[i + 1]
+    if (t >= t0 && t <= t1) {
+      const k = ease(clamp((t - t0) / (t1 - t0))), A = P[a], B = P[b]
+      return { x: lerp(A[0], B[0], k), y: lerp(A[1], B[1], k), o: t < 0.02 || t > 11.98 ? 0 : 1 }
+    }
+  }
+  return { x: P.off[0], y: P.off[1], o: 0 }
+}
+```
+
+## `src/lib/engine.ts`
+
+```ts
+// Clocks and modes.
+//   runLive  — the component on its own: real clock, input.
+//   runStage — the demo stage: the demo plays until the first action of a person, then the person has it;
+//              after 10 s without input (field empty, focus outside) the demo starts again.
+//              ?demo=0 interactive at once · ?rec + window.__render(t) frame by frame · ?t=7.5 one frame · Space pauses the demo
+import type { Controller } from './render'
+import { createState, dispatch, REDUCED, step, T, type MBEvent, type Out, type State } from './state'
+import { bindInput } from './input'
+import { cursorAt, demoEvents, DEMO_T, DEMO_THINK } from './demo'
+
+declare global { interface Window { __render?: (t: number) => void; __ready?: boolean; __demoLength?: number; __duration?: number; __fps?: number; __state?: () => State } }
+
+export type Handlers = {
+  onSubmit?: (p: { text: string; mood: string }) => void
+  /** return the assistant's answer; reject (or throw) to show the error state. Without it a local answer is used. */
+  respond?: (p: { text: string; mood: string }) => Promise<string>
+  onLog?: (p: { text: string; mood: string; time: string }) => void
+  onError?: (p: { text: string }) => void
+}
+
+const sec = () => performance.now() / 1000
+const IDLE = 10
+
+/** advance a state with a fixed step up to time t, feeding timed events — the same t always gives the same state */
+function advance(s: State, t: number, ctl: Controller, events: (MBEvent & { t: number })[] = []) {
+  while (s.t + T.DT <= t + 1e-9) {
+    const t0 = s.t, t1 = s.t + T.DT
+    for (const e of events) if (e.t >= t0 && e.t < t1) dispatch(s, e, ctl.content)
+    step(s, T.DT, ctl.content)
+  }
+}
+
+function makeLive(ctl: Controller, h: Handlers, start?: State) {
+  const s = start ?? createState(ctl.content, { external: !!h.respond })
+  s.external = !!h.respond
+  let last = sec()
+  const flush = () => {
+    const outs: Out[] = s.out.splice(0)
+    for (const o of outs) {
+      if (o.type === 'submit') {
+        h.onSubmit?.({ text: o.text, mood: o.mood })
+        if (h.respond) h.respond({ text: o.text, mood: o.mood }).then(
+          (text) => dispatch(s, { type: 'reply', text }, ctl.content),
+          () => dispatch(s, { type: 'fail' }, ctl.content))
+      }
+      if (o.type === 'log') h.onLog?.({ text: o.text, mood: o.mood, time: o.time })
+      if (o.type === 'error') h.onError?.({ text: o.text })
+    }
+  }
+  return {
+    s,
+    send: (e: MBEvent) => { dispatch(s, e, ctl.content); flush() },
+    tick: () => { const now = sec(); advance(s, s.t + Math.min(0.1, now - last), ctl); last = now; flush(); ctl.render(s) },
+    resetClock: () => { last = sec() },
+  }
+}
+
+export function runLive(ctl: Controller, h: Handlers): () => void {
+  const L = makeLive(ctl, h)
+  let raf = 0, stop = false, unbind = () => {}
+  ctl.render(L.s)
+  ctl.ready.then(() => {
+    if (stop) return
+    unbind = bindInput(ctl, L.send, () => L.s)
+    L.resetClock()
+    const loop = () => { L.tick(); raf = requestAnimationFrame(loop) }
+    raf = requestAnimationFrame(loop)
+  })
+  return () => { stop = true; cancelAnimationFrame(raf); unbind() }
+}
+
+export type StageOpts = { mode: 'demo' | 'live' | 'rec' | 'frame'; frameT?: number; cursor: HTMLElement; cursorScale: () => number; handlers: Handlers }
+
+export function runStage(ctl: Controller, o: StageOpts): () => void {
+  const events = demoEvents(ctl.content)
+  const fresh = () => createState(ctl.content, { thinkFor: DEMO_THINK })
+  let demo = fresh(), L: ReturnType<typeof makeLive> | null = null
+  let mode = o.mode, raf = 0, stop = false
+  let clock0 = sec(), paused: number | null = null, lastInput = sec()
+  const now = () => paused ?? sec() - clock0
+  const cleanups: (() => void)[] = []
+  const cur = o.cursor
+
+  const demoAt = (t: number) => { if (t < demo.t) demo = fresh(); advance(demo, t, ctl, events); return demo }
+  const drawCursor = (t: number) => {
+    const c = cursorAt(t)
+    if (c.o <= 0) { cur.style.opacity = '0'; return }
+    const [x, y] = ctl.toClient(c.x, c.y)
+    cur.style.opacity = '1'
+    cur.style.transform = `translate(${(x - 5 * o.cursorScale()).toFixed(2)}px, ${(y - 3 * o.cursorScale()).toFixed(2)}px) scale(${(o.cursorScale() * (demo.press ? 0.86 : 1)).toFixed(3)})`
+  }
+  const renderDemo = (t: number) => { ctl.render(demoAt(t)); drawCursor(t) }
+
+  // hand control to the person: keep the picture, switch to the real clock
+  const takeOver = () => {
+    lastInput = sec()
+    if (mode !== 'demo') return
+    demo.press = null; demo.out = []
+    L = makeLive(ctl, o.handlers, demo)
+    mode = 'live'; paused = null
+    cur.style.transition = 'opacity .2s'; cur.style.opacity = '0'
+  }
+  const restartDemo = () => { demo = fresh(); L = null; mode = 'demo'; clock0 = sec(); paused = null; cur.style.transition = '' }
+  const send = (e: MBEvent) => { if (mode === 'rec' || mode === 'frame') return; if (mode === 'demo') takeOver(); lastInput = sec(); L!.send(e) }
+
+  window.__render = (t: number) => renderDemo(((t % DEMO_T) + DEMO_T) % DEMO_T)
+  window.__demoLength = DEMO_T; window.__duration = DEMO_T; window.__fps = 60
+  window.__state = () => (L ? L.s : demo)
+  ctl.render(demo)
+
+  ctl.ready.then(() => {
+    if (stop) return
+    window.__ready = true
+    if (mode === 'rec') { renderDemo(0); return }
+    if (mode === 'frame') { window.__render!(o.frameT ?? 0); return }
+    cleanups.push(bindInput(ctl, send, () => (L ? L.s : demo)))
+    // any real action stops the demo: mouse movement, a press anywhere, a key, the wheel
+    const onMove = (e: PointerEvent) => { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) takeOver() }
+    const onAny = () => takeOver()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === ' ' && mode === 'demo' && !(e.target instanceof Element && ctl.root.contains(e.target))) {   // Space pauses the demo
+        e.preventDefault(); if (paused === null) paused = now(); else { clock0 = sec() - paused; paused = null }
+        return
+      }
+      takeOver()
+    }
+    addEventListener('pointermove', onMove)
+    addEventListener('pointerdown', onAny, true); addEventListener('keydown', onKey, true); addEventListener('wheel', onAny, { passive: true, capture: true })
+    cleanups.push(() => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onAny, true); removeEventListener('keydown', onKey, true); removeEventListener('wheel', onAny, true) })
+
+    const demoAllowed = o.mode === 'demo' && !REDUCED
+    if (!demoAllowed) { L = makeLive(ctl, o.handlers); mode = 'live'; ctl.part('input').focus() }
+    const loop = () => {
+      if (mode === 'demo') {
+        let t = now(); if (t >= DEMO_T) { clock0 += DEMO_T * Math.floor(t / DEMO_T); t = now() }
+        renderDemo(t)
+      } else if (L) {
+        L.tick()
+        const idle = L.s.phase === 'idle' && !L.s.text && !ctl.root.contains(document.activeElement)
+        if (demoAllowed && idle && sec() - lastInput > IDLE) restartDemo()
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+  })
+  return () => { stop = true; cancelAnimationFrame(raf); cleanups.forEach((f) => f()) }
+}
+```
+
+## `src/components/MoodRim.tsx`
+
+```tsx
+// <MoodRim /> — a "How are you feeling?" field for an AI health assistant.
+// While you type, a thin light runs along the glass edge; its colour and pace follow the mood of the words
+// (calm — slow Iris, tired — dim and slow, anxious — faster with a Bloom head, pain — a Graphite pulse).
+// Send: the light shrinks to a comet and circles while the assistant thinks, then drops off the bottom edge
+// and the drop opens into the answer card (Merge). Log to diary or dismiss — the card folds back into the field.
+import { useEffect, useRef } from 'react'
+import { content as defaults, type Content } from '../content'
+import { createController, type Controller } from '../lib/render'
+import { runLive, type Handlers } from '../lib/engine'
+import s from './MoodRim.module.css'
+
+export type MoodRimProps = Handlers & {
+  content?: Content
+  className?: string
+  /** for a demo stage: receives the controller and drives the component itself; return a cleanup */
+  onController?: (ctl: Controller, handlers: Handlers) => () => void
+}
+
+export default function MoodRim({ content = defaults, className = '', onController, ...handlers }: MoodRimProps) {
+  const root = useRef<HTMLElement>(null)
+  const h = useRef<Handlers>(handlers); h.current = handlers
+  const drive = useRef(onController); drive.current = onController
+
+  useEffect(() => {
+    const ctl = createController(root.current!, content)
+    // handlers are read through the ref, so new callbacks never restart the engine
+    const proxy: Handlers = {
+      onSubmit: (p) => h.current.onSubmit?.(p),
+      onLog: (p) => h.current.onLog?.(p),
+      onError: (p) => h.current.onError?.(p),
+      respond: h.current.respond ? (p) => h.current.respond!(p) : undefined,
+    }
+    return drive.current ? drive.current(ctl, proxy) : runLive(ctl, proxy)
+  }, [content])
+
+  const c = content
+  return (
+    <section ref={root} className={`${s.root} ${className}`} data-component="mood-rim" aria-label={c.placeholder}>
+      <div className={s.bg} aria-hidden="true">
+        <canvas className={s.aura} data-part="aura" />
+        <div className={`${s.glass} ${s.fieldBg}`} data-part="field-bg" />
+        <svg className={s.neck} data-part="neck" width="760" height="10"><path fill="rgba(251,251,252,.96)" d="" /></svg>
+        <div className={`${s.glass} ${s.answerBg}`} data-part="answer-bg" />
+      </div>
+
+      <div className={s.field}>
+        <canvas className={s.line} data-part="line" aria-hidden="true" />
+        <label className={s.sr} htmlFor="mr-input">{c.placeholder}</label>
+        <div className={s.tag} data-part="tag" aria-live="polite"><i className={s.dot} data-part="tag-dot" /><span data-part="tag-text" /></div>
+        <textarea id="mr-input" className={s.input} data-part="input" rows={2} spellCheck={false} placeholder={c.placeholder} />
+        <div className={s.row}>
+          <div className={s.chips} role="toolbar" aria-label={c.chipsLabel}>
+            {c.chips.map((w, i) => (
+              <button key={w} type="button" className={s.chip} data-chip={w} tabIndex={i === 0 ? 0 : -1}>{w}</button>
+            ))}
+          </div>
+          <div className={s.error} role="alert"><i className={s.dot} /><span>{c.error}</span><button type="button" className={s.retry} data-part="retry">{c.retry}</button></div>
+          <button type="button" className={s.send} data-part="send" aria-label={c.sendLabel} disabled>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div className={s.answer} data-part="answer" role="region" aria-label={c.replyLabel} aria-live="polite">
+        <div className={s.answerIn} data-part="answer-in">
+          <div className={s.head}><span>{c.assistant}</span><span><i className={s.dot} data-part="answer-dot" /><span data-part="answer-mood" /></span></div>
+          <p className={s.text} data-part="answer-text" />
+          <div className={s.actions}>
+            <button type="button" className={`${s.btn} ${s.log}`} data-part="log">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 8.5 3 3 6-7" /></svg>
+              <span data-part="log-text">{c.log}</span>
+            </button>
+            <button type="button" className={`${s.btn} ${s.dismiss}`} data-part="dismiss">{c.dismiss}</button>
+          </div>
+          <div className={s.note}>{c.note}</div>
+        </div>
+      </div>
+    </section>
+  )
+}
+```
+
+## `src/components/MoodRim.module.css`
+
+```css
+.root { position: relative; width: var(--mr-w); height: var(--mr-h); flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* back layers: light under the glass, the glass itself, the drop's neck */
+.bg { position: absolute; inset: 0; pointer-events: none; }
+.aura { position: absolute; left: -120px; top: -120px; width: 1000px; height: 440px; }
+.glass { position: absolute; background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); }
+.fieldBg { left: 0; top: 0; width: 100%; height: var(--mr-h); border-radius: var(--mr-r); }
+.answerBg { display: none; }
+.neck { position: absolute; left: 0; top: 0; overflow: visible; }
+
+/* the field */
+.field { position: absolute; left: 0; top: 0; width: 100%; height: var(--mr-h); }
+.line { position: absolute; left: -20px; top: -20px; width: 800px; height: 240px; pointer-events: none; }
+.input {
+  position: absolute; left: 28px; right: 200px; top: 26px; height: 96px; margin: 0; padding: 0; border: 0; outline: 0; resize: none; background: transparent;
+  font: 400 22px/1.45 var(--font-sans); letter-spacing: -.01em; color: var(--graphite); caret-color: var(--iris); overflow: auto; scrollbar-width: none;
+}
+.input::placeholder { color: var(--slate); opacity: 1; }
+.input::-webkit-scrollbar { display: none; }
+
+.tag {
+  position: absolute; right: 20px; top: 20px; height: 32px; padding: 0 14px 0 12px; border-radius: var(--r-round); background: var(--white); box-shadow: var(--pill-shadow);
+  display: flex; align-items: center; gap: 8px; font: 400 14px/1 var(--font-sans); letter-spacing: -.005em; color: var(--slate); white-space: nowrap;
+}
+.tag b { font-weight: 500; color: var(--graphite); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--iris); display: block; flex: none; }
+
+.row { position: absolute; left: 24px; right: 24px; bottom: 24px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.chips { display: flex; gap: 8px; }
+.chip {
+  height: 40px; padding: 0 18px; border: 0; border-radius: var(--r-round); background: rgba(255, 255, 255, .72); box-shadow: 0 2px 5px rgba(28, 33, 51, .06);
+  color: var(--graphite); font: 500 16px/1 var(--font-sans); letter-spacing: -.01em; cursor: pointer;
+}
+.chip:hover { background: var(--white); }
+.chip[data-on="true"] { background: var(--iris-100); color: var(--iris-700); box-shadow: inset 0 0 0 1px rgba(110, 91, 255, .12); }
+.chip:active, .chip[data-press="true"] { transform: scale(.96); }
+.chip:disabled { cursor: default; opacity: .45; }
+.chip:focus-visible, .send:focus-visible, .btn:focus-visible { outline: 2px solid var(--iris); outline-offset: 3px; }
+
+.error { display: none; align-items: center; gap: 12px; height: 36px; padding: 0 6px 0 14px; border-radius: var(--r-round); background: var(--bloom-100); font: 400 15px/1 var(--font-sans); color: var(--graphite); }
+.error .dot { width: 8px; height: 8px; background: var(--bloom); }
+.retry { height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-round); background: var(--white); font: 500 13px/1 var(--font-sans); color: var(--graphite); cursor: pointer; box-shadow: var(--e1); }
+.retry:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
+.root[data-error="true"] .error { display: flex; }
+.root[data-error="true"] .chips { display: none; }
+
+.send {
+  width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: var(--iris); color: #fff; display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(110, 91, 255, .28), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.send:hover { background: var(--iris-600); }
+.send:active, .send[data-press="true"] { transform: scale(.92); }
+.send:disabled { box-shadow: none; background: rgba(232, 235, 239, .8); color: var(--n-400); cursor: default; }
+
+/* the answer card (opens from the drop) */
+.answer { position: absolute; display: none; overflow: hidden; pointer-events: none; }
+.answer[data-live="true"] { pointer-events: auto; }
+.answerIn { position: absolute; top: 0; width: var(--mr-w); height: var(--mr-answer-h); padding: 26px 28px 24px; border-top: 1px solid transparent; }
+.head { display: flex; justify-content: space-between; align-items: center; font: 400 13px/1 var(--font-sans); color: var(--slate); }
+.head span { display: flex; align-items: center; gap: 8px; }
+.text { margin: 16px 0 0; max-width: 660px; font: 400 17px/1.55 var(--font-sans); letter-spacing: -.005em; color: var(--graphite); }
+.actions { position: absolute; left: 28px; bottom: 24px; display: flex; gap: 8px; align-items: center; }
+.btn { height: 44px; padding: 0 20px; border: 0; border-radius: var(--r-round); font: 500 15px/1 var(--font-sans); letter-spacing: -.005em; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.btn:active, .btn[data-press="true"] { transform: scale(.96); }
+.log { background: var(--iris); color: #fff; }
+.log:hover { background: var(--iris-600); }
+.log[data-done="true"] { background: var(--iris-100); color: var(--iris-700); }
+.log svg { display: none; }
+.log[data-done="true"] svg { display: block; }
+.dismiss { background: transparent; color: var(--slate); }
+.dismiss:hover { background: var(--mist); color: var(--graphite); }
+.note { position: absolute; right: 28px; bottom: 38px; font: 400 13px/1 var(--font-sans); color: var(--slate); }
+```
+
+## `src/components/DemoStage.tsx`
+
+```tsx
+// <DemoStage /> — the 1440 × 900 showcase: the component in the centre, a virtual cursor, the demo and the recorder.
+import { useEffect, useRef, useState } from 'react'
+import MoodRim from './MoodRim'
+import { runStage, type Handlers, type StageOpts } from '../lib/engine'
+import type { Controller } from '../lib/render'
+import s from './DemoStage.module.css'
+
+const Q = new URLSearchParams(location.search)
+const MODE: StageOpts['mode'] = Q.has('rec') ? 'rec' : Q.has('t') ? 'frame' : Q.get('demo') === '0' ? 'live' : 'demo'
+const fitScale = () => Math.min(innerWidth / 1440, innerHeight / 900)
+
+export default function DemoStage() {
+  const cursor = useRef<HTMLDivElement>(null)
+  const [k, setK] = useState(fitScale)
+  useEffect(() => { const on = () => setK(fitScale()); addEventListener('resize', on); return () => removeEventListener('resize', on) }, [])
+
+  const drive = (ctl: Controller, handlers: Handlers) => runStage(ctl, {
+    mode: MODE, frameT: parseFloat(Q.get('t') ?? '0') || 0, cursor: cursor.current!, cursorScale: fitScale, handlers,
+  })
+
+  return (
+    <>
+      <div className={s.stage} style={{ transform: `scale(${k}) translate(-50%, -50%)` }}>
+        <MoodRim
+          onController={drive}
+          onSubmit={(p) => console.log('[mood-rim] onSubmit', p)}
+          onLog={(p) => console.log('[mood-rim] onLog', p)}
+          onError={(p) => console.log('[mood-rim] onError', p)}
+        />
+      </div>
+      <div ref={cursor} className={s.cursor} aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 28 28"><path d="M5 3.5 21.5 15l-7.4 1.2L10 23z" fill="#1D1F24" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+      </div>
+    </>
+  )
+}
+```
+
+## `src/components/DemoStage.module.css`
+
+```css
+.stage { position: absolute; left: 50%; top: 50%; width: 1440px; height: 900px; transform-origin: 0 0; display: flex; align-items: center; justify-content: center; }
+.cursor { position: fixed; left: 0; top: 0; width: 28px; height: 28px; pointer-events: none; z-index: 10; opacity: 0; transform-origin: 0 0; will-change: transform; }
+.cursor svg { display: block; overflow: visible; }
+```
