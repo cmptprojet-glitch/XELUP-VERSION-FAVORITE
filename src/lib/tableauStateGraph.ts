@@ -146,6 +146,7 @@ const ALLOWED_TRANSITIONS: Record<TableauGraphPhase, Set<TableauGraphPhase>> = {
   paused: new Set([
     "narrating",
     "fallback_standard",
+    "answering_question",
     "paused_for_question",
     "completed",
     "idle",
@@ -214,9 +215,16 @@ export function buildLocalStandardSteps(
 ): EnrichedNarrationStep[] {
   const cleanProse = String(prose || "")
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<mark[^>]*>([\s\S]*?)<\/mark>/gi, "$1")
     .replace(/[#*_`>|~]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+  // Split prose into crisp pedagogical sentences so fallback narration teaches the real subject
+  const proseSentences = cleanProse
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 18);
 
   const annotationCycle: Array<"box" | "highlight" | "circle" | "underline"> = [
     "box",
@@ -225,43 +233,48 @@ export function buildLocalStandardSteps(
     "underline",
   ];
   const total = Math.max(1, blocks.length);
+  const perBlock = Math.max(1, Math.ceil(proseSentences.length / total));
+
+  const isGenericUiLabel = (lbl: string): boolean =>
+    /^(?:bloc|zone|étape|élément|calcul\s*pas\s*[àa]\s*pas|légende|note|schéma)\b/i.test(lbl);
 
   const rawSteps: TableauNarrationStep[] = blocks.map((b, idx) => {
-    const labelClean = String(b.label || (lang === "en" ? `Element ${idx + 1}` : `Élément ${idx + 1}`)).trim();
+    const rawLabel = String(b.label || (lang === "en" ? `Point ${idx + 1}` : `Point ${idx + 1}`)).trim();
+    const labelClean =
+      rawLabel
+        .replace(
+          /^(?:\d+\.\s*)?(?:Schémas?\s*&\s*Structure|Mécanisme\s*&\s*Exemple|Explication\s*&\s*Principe|Exemple\s*pas\s*[àa]\s*pas|Approfondissement)\s*[—–-]\s*/i,
+          ""
+        )
+        .trim() || rawLabel;
     const summaryClean = String(b.summary || "")
       .replace(/\[SMILES:[^\]]+\]/gi, " ")
+      .replace(/^(?:Calcul\s*pas\s*[àa]\s*pas|Légende(?:\s*&\s*symboles)?)\s*[·:—–-]?\s*/i, "")
       .replace(/[#*_`>|~]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 600);
-    const prevLabel = idx > 0 ? String(blocks[idx - 1]?.label || "").trim() : "";
-    const nextLabel = idx < total - 1 ? String(blocks[idx + 1]?.label || "").trim() : "";
     const annotationStyle = annotationCycle[idx % annotationCycle.length];
 
+    const startS = idx * perBlock;
+    const assignedProse = proseSentences.slice(startS, startS + Math.max(2, perBlock)).join(" ").trim();
+
     let text: string;
-    if (lang === "en") {
-      const part1 = `First, let's focus on ${labelClean}.`;
-      const part2 =
-        idx === 0
-          ? `In the overall board, it sets up the core foundation${nextLabel ? ` that leads directly into ${nextLabel}` : ""}.`
-          : idx === total - 1
-            ? `Within the whole explanation, it brings together everything built${prevLabel ? ` from ${prevLabel}` : ""} into the key takeaway.`
-            : `In the big picture, it bridges${prevLabel ? ` ${prevLabel}` : " the previous step"} toward${nextLabel ? ` ${nextLabel}` : " the final conclusion"}.`;
-      const part3 =
-        summaryClean || (idx === 0 && cleanProse ? cleanProse.slice(0, 320) : "Look closely at its internal structure, symbols, and how each part interacts right here.");
-      text = `${part1} ${part2} Inside this block, we find: ${part3}`;
+    if (assignedProse && assignedProse.length >= 40) {
+      text =
+        summaryClean && !isGenericUiLabel(labelClean) && !assignedProse.toLowerCase().includes(labelClean.toLowerCase().slice(0, 14))
+          ? `${assignedProse} En particulier ici, ${summaryClean}.`
+          : assignedProse;
+    } else if (lang === "en") {
+      text =
+        summaryClean ||
+        (cleanProse ? cleanProse.slice(0, 380) : "Let's walk through how each physical quantity, species, or step directly determines the result.");
     } else {
-      const part1 = `Observons d'abord le bloc « ${labelClean} ».`;
-      const part2 =
-        idx === 0
-          ? `Dans la logique globale du tableau, il pose la base indispensable${nextLabel ? ` avant d'enchaîner vers « ${nextLabel} »` : ""}.`
-          : idx === total - 1
-            ? `Dans l'ensemble du raisonnement, il rassemble ce qui a été construit${prevLabel ? ` depuis « ${prevLabel} »` : ""} pour aboutir à la conclusion clé.`
-            : `Dans la progression d'ensemble, il assure le lien essentiel${prevLabel ? ` après « ${prevLabel} »` : ""}${nextLabel ? ` et prépare directement « ${nextLabel} »` : ""}.`;
-      const detail =
-        summaryClean || (idx === 0 && cleanProse ? cleanProse.slice(0, 320) : "Regardons précisément sa structure interne, ses symboles et la façon dont ses éléments interagissent sous nos yeux.");
-      const part3 = `À l'intérieur de ce bloc, chaque élément a son importance : ${detail}`;
-      text = `${part1} ${part2} ${part3}`;
+      text =
+        summaryClean ||
+        (cleanProse
+          ? cleanProse.slice(0, 380)
+          : "Voyons concrètement comment chaque grandeur, espèce en jeu ou étape de raisonnement conduit au résultat exact.");
     }
 
     return {
@@ -375,6 +388,7 @@ export class TableauStateGraph {
   private activeAnswer: string | null = null;
   private spatialAudioEnabled = true;
   private usingStandardFallback = false;
+  private pausedFromPhase: "narrating" | "fallback_standard" | "answering_question" | null = null;
   private fallbackReason: string | null = null;
   private error: string | null = null;
   private interactionsByBoard: Record<
@@ -685,11 +699,24 @@ export class TableauStateGraph {
   public pause(): void {
     if (
       this.phase === "narrating" ||
-      this.phase === "fallback_standard"
+      this.phase === "fallback_standard" ||
+      this.phase === "answering_question"
     ) {
+      this.pausedFromPhase = this.phase;
       this.transitionTo("paused", "user-pause");
       this.emit();
     }
+  }
+
+  public resumeInPlace(): boolean {
+    if (this.phase !== "paused") return false;
+    const target =
+      this.pausedFromPhase ??
+      (this.usingStandardFallback ? "fallback_standard" : "narrating");
+    this.pausedFromPhase = null;
+    const ok = this.transitionTo(target, "user-resume-in-place");
+    this.emit();
+    return ok;
   }
 
   public pauseForQuestion(question: string): number {

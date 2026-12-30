@@ -37,7 +37,7 @@ export const InteractiveGeometryCard = React.memo(function InteractiveGeometryCa
       spec={spec}
       transparent={true}
       compact={true}
-      allowModeSwitch={true}
+      allowModeSwitch={false}
     />
   );
 });

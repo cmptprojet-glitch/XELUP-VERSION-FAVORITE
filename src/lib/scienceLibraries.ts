@@ -343,7 +343,59 @@ export function replaceAllPuCommands(
  * pour qu'aucun `\commande` parasite ne s'affiche en rouge à l'utilisateur.
  */
 export function cleanKatexInput(rawLatex: string): string {
+  const stripDelims = (s: string) =>
+    s
+      .replace(/\$\$/g, "")
+      .replace(/\$/g, "")
+      .replace(/\\\[|\\\]|\\\(|\\\)/g, "")
+      .trim();
+
   let out = replaceAllPuCommands(rawLatex.trim(), false);
+  // Déplie toute commande englobant un $...$ parasite (ex: \boxed{$C_A \times V_A$})
+  out = out.replace(
+    /\\(boxed|fbox|underline|overline|cancel|bcancel|xcancel|boldsymbol|mathbf|mathrm|text)\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g,
+    (full, cmd: string, inner: string) => {
+      if (!/\$|\\\[|\\\]|\\\(|\\\)/.test(inner)) return full;
+      const cleanInner = stripDelims(inner);
+      return cmd === "text" ? `\\text{${cleanInner}}` : `\\${cmd}{${cleanInner}}`;
+    }
+  );
+  // Convertit toute balise <mark ...>...</mark> égarée dans \text{...}, \mathrm{...} ou en brut LaTeX
+  out = out
+    .replace(
+      /\\(?:text|mathrm|mathbf)\{\s*<mark\b[^>]*type=["']?(?:box|circle)["']?[^>]*>([\s\S]*?)<\/mark>\s*\}/gi,
+      (_m, inner: string) => `\\boxed{${stripDelims(inner)}}`
+    )
+    .replace(
+      /\\(?:text|mathrm|mathbf)\{\s*<mark\b[^>]*type=["']?underline["']?[^>]*>([\s\S]*?)<\/mark>\s*\}/gi,
+      (_m, inner: string) => `\\underline{${stripDelims(inner)}}`
+    )
+    .replace(
+      /\\(?:text|mathrm|mathbf)\{\s*<mark\b[^>]*type=["']?strike["']?[^>]*>([\s\S]*?)<\/mark>\s*\}/gi,
+      (_m, inner: string) => `\\cancel{${stripDelims(inner)}}`
+    )
+    .replace(
+      /\\(?:text|mathrm|mathbf)\{\s*<mark\b[^>]*>([\s\S]*?)<\/mark>\s*\}/gi,
+      (_m, inner: string) => `\\boxed{${stripDelims(inner)}}`
+    )
+    .replace(
+      /<mark\b[^>]*type=["']?(?:box|circle)["']?[^>]*>([\s\S]*?)<\/mark>/gi,
+      (_m, inner: string) => `\\boxed{${stripDelims(inner)}}`
+    )
+    .replace(
+      /<mark\b[^>]*type=["']?underline["']?[^>]*>([\s\S]*?)<\/mark>/gi,
+      (_m, inner: string) => `\\underline{${stripDelims(inner)}}`
+    )
+    .replace(
+      /<mark\b[^>]*type=["']?strike["']?[^>]*>([\s\S]*?)<\/mark>/gi,
+      (_m, inner: string) => `\\cancel{${stripDelims(inner)}}`
+    )
+    .replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, "$1")
+    .replace(/<\/?(?:mark|span|u|b|i|em|strong|sub|sup|code)\b[^>]*>/gi, "");
+
+  // Nettoie tout délimiteur mathématique résiduel à l'intérieur du bloc KaTeX
+  out = out.replace(/^\s*\$\$|\$\$\s*$/g, "").replace(/^\s*\$|\$\s*$/g, "");
+
   // Harmonise les espaces et flèches fréquentes mal échappées
   out = out
     .replace(/\\degres\b/g, "^\\circ")

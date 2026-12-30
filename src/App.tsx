@@ -706,9 +706,48 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
     }
   }, [chatScrollRef]);
 
+  const [isResponseZoneActive, setIsResponseZoneActive] = useState(false);
+
+  useEffect(() => {
+    if (!isResponseZoneActive) return;
+    const handleOutsideTouch = (ev: TouchEvent | PointerEvent) => {
+      if ("pointerType" in ev && ev.pointerType !== "touch") return;
+      const container = document.getElementById(`msg-${msg.id}`);
+      if (container && ev.target instanceof Node && !container.contains(ev.target)) {
+        setIsResponseZoneActive(false);
+      }
+    };
+    window.addEventListener("touchstart", handleOutsideTouch, { passive: true });
+    window.addEventListener("pointerdown", handleOutsideTouch, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", handleOutsideTouch);
+      window.removeEventListener("pointerdown", handleOutsideTouch);
+    };
+  }, [isResponseZoneActive, msg.id]);
+
   return (
     <div
       id={`msg-${msg.id}`}
+      onPointerEnter={(e) => {
+        if (msg.role === "assistant" && e.pointerType !== "touch") {
+          setIsResponseZoneActive(true);
+        }
+      }}
+      onPointerLeave={(e) => {
+        if (msg.role === "assistant" && e.pointerType !== "touch") {
+          setIsResponseZoneActive(false);
+        }
+      }}
+      onTouchStart={() => {
+        if (msg.role === "assistant") {
+          setIsResponseZoneActive(true);
+        }
+      }}
+      onTouchMove={() => {
+        if (msg.role === "assistant" && !isResponseZoneActive) {
+          setIsResponseZoneActive(true);
+        }
+      }}
       className={
         msg.role === "user"
           ? "ml-auto flex max-w-[88%] flex-col items-end gap-2"
@@ -942,6 +981,14 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
               <ScienceTableauSuggestion
                 kind="math"
                 rawCode={compileWhiteboardFromStream(msg.text).prose}
+                title={
+                  msg.text
+                    .match(/^#{1,3}\s+([^\n]+)/m)?.[1]
+                    ?.replace(/[*_`]/g, "")
+                    .trim()
+                    .slice(0, 72) || undefined
+                }
+                responseText={msg.text}
                 compact
               />
             )}
@@ -1486,6 +1533,7 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
           text={msg.text}
           isLatest={isLatestAssistant}
           isStreaming={isLiveStreaming}
+          isZoneActive={isResponseZoneActive}
           disabled={isSending}
           feedback={msg.feedback ?? null}
           reportedReason={msg.reportedReason}
@@ -1616,7 +1664,7 @@ export default function App() {
   const [lockedVoiceHeight, setLockedVoiceHeight] = useState<number>(48);
   const [isOverSevenLines, setIsOverSevenLines] = useState(false);
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [activePage, setActivePage] = useState<WorkspacePageId>("chat");
   const [tableauSeed, setTableauSeed] = useState<TableauSeedPayload | null>(
@@ -2852,7 +2900,7 @@ export default function App() {
       } else if (liveTranscriptRef.current.trim()) {
         finishDictationTransition(liveTranscriptRef.current, mode);
       } else {
-        setVoiceError("Aucune parole détectée dans l'enregistrement.");
+        setVoiceError(null);
         setLiveTranscriptText("");
         setPrefixBeforeVoice("");
         voiceCaptureModeRef.current = null;
@@ -3037,6 +3085,8 @@ export default function App() {
       let wsFallback = false;
       let stoppingVoice = false;
       let srHasWords = false;
+      let silenceAutoStopped = false;
+      const SILENCE_AUTO_STOP_MS = 15000;
       const earlyPcmQueue: string[] = [];
 
       // Concurrent Web Speech API instant live preview (<80ms appearance)
@@ -3434,6 +3484,22 @@ export default function App() {
           return;
         }
 
+        if (
+          silenceAutoStopped &&
+          !liveTranscriptRef.current.trim()
+        ) {
+          setVoiceError(null);
+          setLiveTranscriptText("");
+          setPrefixBeforeVoice("");
+          setAssistantFollowUpSecLeft(null);
+          voiceCaptureModeRef.current = null;
+          setVoiceCaptureMode(null);
+          if (capturedMode === "assistant") {
+            cancelAssistantFollowUp();
+          }
+          return;
+        }
+
         if (blob.size > 0) {
           await transcribeAudioBlob(blob, resolvedMime, capturedMode);
         } else {
@@ -3462,8 +3528,7 @@ export default function App() {
         setRecordingSeconds((sec) => sec + 1);
       }, 1000);
 
-      if (mode === "assistant") {
-        const FOLLOW_UP_TIMEOUT_MS = 15000;
+      {
         let lastDisplayedSec = isFollowUp ? 15 : -1;
         silenceTimerRef.current = window.setInterval(() => {
           const now = Date.now();
@@ -3472,7 +3537,10 @@ export default function App() {
               lastDisplayedSec = -1;
               setAssistantFollowUpSecLeft(null);
             }
-            if (now - lastSpeechAtRef.current >= 1050) {
+            if (
+              mode === "assistant" &&
+              now - lastSpeechAtRef.current >= 1050
+            ) {
               if (silenceTimerRef.current !== null) {
                 window.clearInterval(silenceTimerRef.current);
                 silenceTimerRef.current = null;
@@ -3481,22 +3549,25 @@ export default function App() {
             }
           } else {
             const elapsed = now - listenStartedAt;
-            if (assistantIsFollowUpListenRef.current) {
+            if (mode === "assistant" && assistantIsFollowUpListenRef.current) {
               const secLeft = Math.max(
                 0,
-                Math.ceil((FOLLOW_UP_TIMEOUT_MS - elapsed) / 1000)
+                Math.ceil((SILENCE_AUTO_STOP_MS - elapsed) / 1000)
               );
               if (secLeft !== lastDisplayedSec) {
                 lastDisplayedSec = secLeft;
                 setAssistantFollowUpSecLeft(secLeft);
               }
             }
-            if (elapsed >= FOLLOW_UP_TIMEOUT_MS) {
+            if (elapsed >= SILENCE_AUTO_STOP_MS) {
+              silenceAutoStopped = true;
               if (silenceTimerRef.current !== null) {
                 window.clearInterval(silenceTimerRef.current);
                 silenceTimerRef.current = null;
               }
-              cancelAssistantFollowUp();
+              if (mode === "assistant") {
+                cancelAssistantFollowUp();
+              }
               stopCurrentVoiceRecording();
             }
           }

@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import katex from "katex";
+import { renderSafeKatexHtml } from "../lib/scienceLibraries";
+import { formatStackedFractionsOffline } from "../lib/offlineDocFormatter";
 import {
   ChevronLeft,
   ChevronRight,
@@ -119,12 +120,7 @@ export function tokenizeSpeechText(input: string): SpeechToken[] {
 
 function renderInlineMath(latex: string): string {
   try {
-    return katex.renderToString(latex, {
-      throwOnError: false,
-      displayMode: false,
-      strict: "ignore",
-      trust: false,
-    });
+    return renderSafeKatexHtml(latex, false);
   } catch {
     return latex;
   }
@@ -182,7 +178,11 @@ export const VoiceToTextDots: React.FC<VoiceToTextDotsProps> = ({
   const [showTranscript, setShowTranscript] = useState(defaultExpanded);
   const [waveTick, setWaveTick] = useState(0);
 
-  const tokens = useMemo(() => tokenizeSpeechText(text.trim()), [text]);
+  const formattedText = useMemo(
+    () => formatStackedFractionsOffline(text.trim()),
+    [text]
+  );
+  const tokens = useMemo(() => tokenizeSpeechText(formattedText), [formattedText]);
   const mathHtmlByIndex = useMemo(() => {
     const map = new Map<number, string>();
     tokens.forEach((tok, idx) => {
@@ -237,31 +237,42 @@ export const VoiceToTextDots: React.FC<VoiceToTextDotsProps> = ({
       return;
     }
     const container = transcriptRef.current;
-    const btn = wordRefs.current[safeIdx];
-    if (!container || !btn) {
-      setPillRect(null);
-      return;
-    }
-    setPillRect({
-      left: btn.offsetLeft - 5,
-      top: btn.offsetTop - 1,
-      width: btn.offsetWidth + 10,
-      height: btn.offsetHeight + 2,
-    });
-
-    // Strictly keep active line within the 2-line viewport, scrolling down progressively
-    const lineH = Math.max(28, btn.offsetHeight + 2);
-    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-    const desiredTop = Math.min(maxScrollTop, Math.max(0, btn.offsetTop - lineH * 0.15));
-    if (
-      btn.offsetTop < container.scrollTop ||
-      btn.offsetTop + btn.offsetHeight > container.scrollTop + container.clientHeight - 2
-    ) {
-      container.scrollTo({
-        top: desiredTop,
-        behavior: reduced ? "auto" : "smooth",
+    const syncPill = () => {
+      const btn = wordRefs.current[safeIdx];
+      if (!container || !btn) {
+        setPillRect(null);
+        return;
+      }
+      setPillRect({
+        left: btn.offsetLeft - 5,
+        top: btn.offsetTop - 1,
+        width: btn.offsetWidth + 10,
+        height: btn.offsetHeight + 2,
       });
+
+      const lineH = Math.max(28, btn.offsetHeight + 2);
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      const desiredTop = Math.min(maxScrollTop, Math.max(0, btn.offsetTop - lineH * 0.15));
+      if (
+        btn.offsetTop < container.scrollTop ||
+        btn.offsetTop + btn.offsetHeight > container.scrollTop + container.clientHeight - 2
+      ) {
+        container.scrollTo({
+          top: desiredTop,
+          behavior: reduced ? "auto" : "smooth",
+        });
+      }
+    };
+
+    syncPill();
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => syncPill());
+      ro.observe(container);
     }
+    return () => {
+      ro?.disconnect();
+    };
   }, [safeIdx, showTranscript, tokens.length, tokens, reduced]);
 
   const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {

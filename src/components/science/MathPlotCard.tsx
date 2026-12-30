@@ -2,6 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { compile } from "mathjs";
+import {
+  ScienceFullscreenButton,
+  ScienceFullscreenPortal,
+  useScienceFullscreen,
+} from "./ScienceFullscreenButton";
 
 interface PlotFunctionSpec {
   fn: string;
@@ -104,6 +109,7 @@ export const MathPlotCard = React.memo(function MathPlotCard({
 }) {
   const spec = useMemo(() => parsePlotCode(code), [code]);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const { isFullscreen, toggleFullscreen, closeFullscreen } = useScienceFullscreen();
 
   const computed = useMemo(() => {
     if (!spec) return null;
@@ -186,9 +192,9 @@ export const MathPlotCard = React.memo(function MathPlotCard({
   const gridCols = 6;
   const gridRows = 5;
 
-  return (
+  const renderPlotCard = (fullscreenView: boolean) => (
     <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
         <div className="flex items-center gap-2">
           <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sky-300 uppercase">
             Courbe
@@ -210,6 +216,9 @@ export const MathPlotCard = React.memo(function MathPlotCard({
               <span>{s.label || s.fn}</span>
             </span>
           ))}
+          {!fullscreenView && (
+            <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+          )}
         </div>
       </div>
 
@@ -393,5 +402,18 @@ export const MathPlotCard = React.memo(function MathPlotCard({
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {renderPlotCard(false)}
+      <ScienceFullscreenPortal
+        open={isFullscreen}
+        onClose={closeFullscreen}
+        title={spec.title || "Représentation graphique"}
+      >
+        {renderPlotCard(true)}
+      </ScienceFullscreenPortal>
+    </>
   );
 });

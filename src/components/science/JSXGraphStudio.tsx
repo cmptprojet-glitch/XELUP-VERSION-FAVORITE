@@ -7,10 +7,14 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   Compass,
   Grid3X3,
   Layers,
   LocateFixed,
+  Maximize2,
+  Minimize2,
+  MoreHorizontal,
   PlusCircle,
   Sigma,
   TrendingUp,
@@ -106,6 +110,7 @@ export interface JSXGraphStudioProps {
 }
 
 interface JxgBoardLike {
+  renderer?: { resize?: (width: number, height: number) => void } | null;
   create: (
     type: string,
     parents: unknown[],
@@ -116,6 +121,7 @@ interface JxgBoardLike {
   update: () => void;
   suspendUpdate: () => void;
   unsuspendUpdate: () => void;
+  resizeContainer?: (width: number, height: number, dontset?: boolean, dontSetBoundingBox?: boolean) => void;
   setBoundingBox: (
     bbox: [number, number, number, number],
     keepaspectratio?: boolean
@@ -126,25 +132,64 @@ interface JxgBoardLike {
 interface JxgElementLike {
   X?: () => number;
   Y?: () => number;
-  moveTo?: (coords: number[], time?: number) => void;
-  setPosition?: (method: number, coords: number[]) => void;
-  on?: (event: string, fn: () => void) => void;
-  create?: (
-    type: string,
-    parents: unknown[],
-    attrs?: Record<string, unknown>
-  ) => JxgElementLike;
-  point1?: JxgElementLike;
-  point2?: JxgElementLike;
 }
 
 interface JxgModuleLike {
-  COORDS_BY_USER: number;
   JSXGraph: {
     initBoard: (id: string, opts: Record<string, unknown>) => JxgBoardLike;
     freeBoard: (board: JxgBoardLike) => void;
   };
 }
+
+interface IntervalPreset {
+  id: string;
+  label: string;
+  bbox: [number, number, number, number];
+  tickStep: number;
+  isPi?: boolean;
+}
+
+const INTERVAL_PRESETS: IntervalPreset[] = [
+  {
+    id: "unit",
+    label: "[-1,5 ; 1,5] · pas 0,5",
+    bbox: [-1.55, 1.48, 1.55, -1.48],
+    tickStep: 0.5,
+  },
+  {
+    id: "std2",
+    label: "[-2 ; 2] · pas 0,5",
+    bbox: [-2.2, 2.2, 2.2, -2.2],
+    tickStep: 0.5,
+  },
+  {
+    id: "std5",
+    label: "[-5 ; 5] · pas 1",
+    bbox: [-5, 5, 5, -5],
+    tickStep: 1,
+  },
+  {
+    id: "wide10",
+    label: "[-10 ; 10] · pas 2",
+    bbox: [-10, 10, 10, -10],
+    tickStep: 2,
+  },
+  {
+    id: "trigpi",
+    label: "[-2π ; 2π] · pas π/2",
+    bbox: [-6.6, 2.2, 6.6, -2.2],
+    tickStep: Math.PI / 2,
+    isPi: true,
+  },
+];
+
+const TICK_STEPS: Array<{ label: string; value: number; isPi?: boolean }> = [
+  { label: "0,25", value: 0.25 },
+  { label: "0,5", value: 0.5 },
+  { label: "1", value: 1 },
+  { label: "2", value: 2 },
+  { label: "π/2", value: Math.PI / 2, isPi: true },
+];
 
 const REMARKABLE_TRIG: Array<{
   deg: number;
@@ -171,15 +216,6 @@ const REMARKABLE_TRIG: Array<{
   { deg: 330, rad: "11π/6", cos: "√3/2", sin: "−1/2", tan: "−√3/3" },
 ];
 
-const CALCULUS_PRESETS = [
-  { label: "x² − 2", expr: "x^2 - 2" },
-  { label: "x³ − 3x", expr: "x^3 - 3*x" },
-  { label: "sin(x) + 0.3x", expr: "sin(x) + 0.3*x" },
-  { label: "e^(−x²/2)", expr: "exp(-x^2 / 2)" },
-  { label: "cos(2x)", expr: "cos(2*x)" },
-  { label: "ln(x + 3)", expr: "ln(x + 3)" },
-];
-
 function fmt(n: number, decimals = 2): string {
   if (!Number.isFinite(n)) return "Indéfini";
   const rounded = Math.abs(n) < 1e-9 ? 0 : n;
@@ -187,8 +223,54 @@ function fmt(n: number, decimals = 2): string {
 }
 
 function normalizeDeg(deg: number): number {
-  const m = ((deg % 360) + 360) % 360;
-  return m;
+  return ((deg % 360) + 360) % 360;
+}
+
+function parseFractionParts(raw: string): {
+  sign: string;
+  num: string;
+  den: string;
+} | null {
+  const trimmed = raw.trim();
+  const slashIdx = trimmed.indexOf("/");
+  if (slashIdx <= 0 || slashIdx >= trimmed.length - 1) return null;
+  let num = trimmed.slice(0, slashIdx).trim();
+  const den = trimmed.slice(slashIdx + 1).trim();
+  let sign = "";
+  if (num.startsWith("−") || num.startsWith("-")) {
+    sign = "−";
+    num = num.slice(1).trim();
+  }
+  if (!num || !den) return null;
+  return { sign, num, den };
+}
+
+function formatTrigFractionHtml(raw: string, fontSizePx = 11): string {
+  const parts = parseFractionParts(raw);
+  if (!parts) {
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;font-size:${fontSizePx}px;line-height:1;">${raw}</span>`;
+  }
+  const subPx = Math.max(8.5, Number((fontSizePx * 0.84).toFixed(1)));
+  const signHtml = parts.sign
+    ? `<span style="font-size:${fontSizePx}px;line-height:1;margin-right:1px;">${parts.sign}</span>`
+    : "";
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;line-height:1;vertical-align:middle;">${signHtml}<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.05;font-size:${subPx}px;"><span style="padding:0 2.5px 1.5px;border-bottom:1.25px solid currentColor;text-align:center;">${parts.num}</span><span style="padding:1.5px 2px 0;text-align:center;">${parts.den}</span></span></span>`;
+}
+
+function StackedMathValue({ value }: { value: string }) {
+  const parts = parseFractionParts(value);
+  if (!parts) return <span>{value}</span>;
+  return (
+    <span className="inline-flex items-center align-middle leading-none">
+      {parts.sign && <span className="mr-0.5">{parts.sign}</span>}
+      <span className="inline-flex flex-col items-center text-[0.82em] leading-[1.05]">
+        <span className="border-b border-current px-1 pb-[1px] text-center">
+          {parts.num}
+        </span>
+        <span className="px-0.5 pt-[1.5px] text-center">{parts.den}</span>
+      </span>
+    </span>
+  );
 }
 
 function erfApprox(x: number): number {
@@ -297,7 +379,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
   themeMode,
   accentHex = "#38bdf8",
   compact = false,
-  allowModeSwitch = true,
+  allowModeSwitch = false,
   className = "",
   onInsertToBoard,
 }: JSXGraphStudioProps) {
@@ -328,103 +410,90 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
   const isLight = themeMode ? themeMode === "light" : docLight;
   const isTransparent = spec?.transparent ?? transparent;
 
-  // Active module & structural flags
   const [moduleId, setModuleId] = useState<JSXGraphModuleId>(() =>
     resolveInitialModule(initialMode, spec)
   );
   const [frameType, setFrameType] = useState<FrameType>(
     () => spec?.frame || "orthonormal"
   );
+  // Axes visibles par défaut, grille masquée par défaut
   const [showAxes, setShowAxes] = useState<boolean>(spec?.axis !== false);
-  const [showGrid, setShowGrid] = useState<boolean>(spec?.grid !== false);
+  const [showGrid, setShowGrid] = useState<boolean>(spec?.grid === true);
+  const [angleUnit, setAngleUnit] = useState<"rad" | "deg">("rad");
+  const [intervalMenuOpen, setIntervalMenuOpen] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Trig state (bidirectional with JSXGraph glider)
-  const [angleDeg, setAngleDeg] = useState<number>(() => spec?.angleDeg ?? 30);
-  const [trigRadius, setTrigRadius] = useState<number>(() => spec?.radius ?? 1);
-  const [showTrigTangent, setShowTrigTangent] = useState<boolean>(true);
-  const [showTrigWaves, setShowTrigWaves] = useState<boolean>(false);
-
-  // Vectors 2D state (bidirectional with draggable points A and B)
-  const [vecA, setVecA] = useState<[number, number]>([3, 1.5]);
-  const [vecB, setVecB] = useState<[number, number]>([1, 2.5]);
-  const [showSumVec, setShowSumVec] = useState<boolean>(true);
-  const [showProjVec, setShowProjVec] = useState<boolean>(true);
-  const [showNormalVec, setShowNormalVec] = useState<boolean>(true);
-
-  // Calculus state
-  const [fnExpr, setFnExpr] = useState<string>(
-    () => spec?.fn || "0.25*x^3 - x + 0.5"
-  );
-  const [calcX0, setCalcX0] = useState<number>(() => spec?.x0 ?? 1.2);
-  const [intBounds, setIntBounds] = useState<[number, number]>(
-    () => spec?.integralBounds ?? [-1, 2]
-  );
-  const [showTangent, setShowTangent] = useState<boolean>(true);
-  const [showDerivative, setShowDerivative] = useState<boolean>(true);
-  const [showCurvature, setShowCurvature] = useState<boolean>(false);
-  const [showIntegral, setShowIntegral] = useState<boolean>(true);
-
-  // Probability distributions state
-  const [probaLaw, setProbaLaw] = useState<ProbaLawId>(
-    () => spec?.probaLaw || "normal"
-  );
-  const [mu, setMu] = useState<number>(() => spec?.mu ?? 0);
-  const [sigma, setSigma] = useState<number>(() => spec?.sigma ?? 1);
-  const [lambda, setLambda] = useState<number>(() => spec?.lambda ?? 0.8);
-  const [uniRange, setUniRange] = useState<[number, number]>([-2, 3]);
-  const [probaBounds, setProbaBounds] = useState<[number, number]>(
-    () => spec?.bounds ?? [-1, 1]
+  const [userBbox, setUserBbox] = useState<[number, number, number, number] | null>(null);
+  const [tickStep, setTickStep] = useState<number>(() =>
+    resolveInitialModule(initialMode, spec) === "trig" ? 0.5 : 1
   );
 
-  // Custom editable layers when mode === "custom"
-  const [customPoints, setCustomPoints] = useState<GeoPointSpec[]>(
-    () => spec?.points ?? []
-  );
-  const [customReadout, setCustomReadout] = useState<
-    Array<{ name: string; x: number; y: number }>
-  >(() =>
-    (spec?.points ?? []).map((p) => ({
-      name: p.label ?? p.name,
-      x: p.coords[0],
-      y: p.coords[1],
-    }))
-  );
+  const customBbox = useMemo<[number, number, number, number] | null>(() => {
+    if (userBbox) return userBbox;
+    const raw = spec?.boundingbox;
+    if (!raw) return null;
+    if (moduleId === "trig") {
+      const r = Math.max(0.5, spec?.radius ?? 1);
+      const spanX = Math.abs(raw[2] - raw[0]);
+      const spanY = Math.abs(raw[1] - raw[3]);
+      // Prevent oversized AI bboxes (e.g. [-8, 8, 8, -8]) from shrinking the unit circle
+      if (spanX > 4.6 * r || spanY > 4.6 * r || spanX < 2.2 * r || spanY < 2.2 * r) {
+        return null;
+      }
+    }
+    return raw;
+  }, [userBbox, spec?.boundingbox, spec?.radius, moduleId]);
+
+  const angleDeg = spec?.angleDeg ?? 30;
+  const trigRadius = spec?.radius ?? 1;
+  const vecA: [number, number] = [3, 1.5];
+  const vecB: [number, number] = [1, 2.5];
+  const fnExpr = spec?.fn || "0.25*x^3 - x + 0.5";
+  const calcX0 = spec?.x0 ?? 1.2;
+  const intBounds: [number, number] = spec?.integralBounds ?? [-1, 2];
+  const probaLaw: ProbaLawId = spec?.probaLaw || "normal";
+  const mu = spec?.mu ?? 0;
+  const sigma = spec?.sigma ?? 1;
+  const lambda = spec?.lambda ?? 0.8;
+  const uniRange: [number, number] = [-2, 3];
+  const probaBounds: [number, number] = spec?.bounds ?? [-1, 1];
+  const customPoints = useMemo(() => spec?.points ?? [], [spec?.points]);
 
   useEffect(() => {
     if (!spec) return;
-    setModuleId(resolveInitialModule(initialMode, spec));
-    if (spec.points) {
-      setCustomPoints(spec.points);
-      setCustomReadout(
-        spec.points.map((p) => ({
-          name: p.label ?? p.name,
-          x: p.coords[0],
-          y: p.coords[1],
-        }))
-      );
-    }
-    if (typeof spec.angleDeg === "number") setAngleDeg(spec.angleDeg);
-    if (typeof spec.fn === "string") setFnExpr(spec.fn);
+    const nextMod = resolveInitialModule(initialMode, spec);
+    setModuleId(nextMod);
+    setUserBbox(null);
+    setTickStep(nextMod === "trig" ? 0.5 : 1);
   }, [spec, initialMode]);
 
-  // Live imperative JSXGraph refs
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
   const jxgRef = useRef<JxgModuleLike | null>(null);
   const boardRef = useRef<JxgBoardLike | null>(null);
-  const refs = useRef<{
-    trigPoint?: JxgElementLike;
-    vecPtA?: JxgElementLike;
-    vecPtB?: JxgElementLike;
-    calcX0Pt?: JxgElementLike;
-    calcIntA?: JxgElementLike;
-    calcIntB?: JxgElementLike;
-    probaA?: JxgElementLike;
-    probaB?: JxgElementLike;
-  }>({});
-  const syncingFromBoardRef = useRef(false);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!intervalMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIntervalMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [intervalMenuOpen]);
 
   const fnCompiled = useMemo(() => safeCompileMath(fnExpr), [fnExpr]);
 
-  // Derived numerical readouts in React state
   const trigMetrics = useMemo(() => {
     const deg = normalizeDeg(angleDeg);
     const rad = (deg * Math.PI) / 180;
@@ -439,28 +508,21 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     const normU = Math.hypot(vecA[0], vecA[1]);
     const normV = Math.hypot(vecB[0], vecB[1]);
     const dot = vecA[0] * vecB[0] + vecA[1] * vecB[1];
-    const det = vecA[0] * vecB[1] - vecA[1] * vecB[0];
     const denom = normU * normV;
     const cosAng = denom > 1e-9 ? Math.max(-1, Math.min(1, dot / denom)) : 1;
     const angle = (Math.acos(cosAng) * 180) / Math.PI;
     const v2 = vecB[0] * vecB[0] + vecB[1] * vecB[1];
     const proj: [number, number] =
       v2 > 1e-9 ? [(dot / v2) * vecB[0], (dot / v2) * vecB[1]] : [0, 0];
-    return { normU, normV, dot, det, angle, proj };
-  }, [vecA, vecB]);
+    return { normU, normV, dot, angle, proj };
+  }, []);
 
   const calcMetrics = useMemo(() => {
     const h = 1e-4;
     const fx = fnCompiled(calcX0);
     const fp = (fnCompiled(calcX0 + h) - fnCompiled(calcX0 - h)) / (2 * h);
-    const fpp =
-      (fnCompiled(calcX0 + h) - 2 * fx + fnCompiled(calcX0 - h)) / (h * h);
-    const kappa =
-      Number.isFinite(fp) && Number.isFinite(fpp)
-        ? Math.abs(fpp) / Math.pow(1 + fp * fp, 1.5)
-        : NaN;
     const integralVal = simpsonIntegral(fnCompiled, intBounds[0], intBounds[1]);
-    return { fx, fp, fpp, kappa, integralVal };
+    return { fx, fp, integralVal };
   }, [fnCompiled, calcX0, intBounds]);
 
   const probaMetrics = useMemo(() => {
@@ -469,12 +531,10 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     if (probaLaw === "normal") {
       const s = Math.max(0.1, sigma);
       const pInterval = Math.max(0, normalCdf(hi, mu, s) - normalCdf(lo, mu, s));
-      const pLe = normalCdf(hi, mu, s);
       return {
         lo,
         hi,
         pInterval,
-        pLe,
         mean: mu,
         std: s,
         lawLabel: `𝒩(${fmt(mu, 1)} ; ${fmt(s * s, 2)})`,
@@ -483,12 +543,10 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     if (probaLaw === "exponential") {
       const l = Math.max(0.1, lambda);
       const cdf = (x: number) => (x <= 0 ? 0 : 1 - Math.exp(-l * x));
-      const pInterval = Math.max(0, cdf(hi) - cdf(lo));
       return {
         lo,
         hi,
-        pInterval,
-        pLe: cdf(hi),
+        pInterval: Math.max(0, cdf(hi) - cdf(lo)),
         mean: 1 / l,
         std: 1 / l,
         lawLabel: `ℰ(λ = ${fmt(l, 2)})`,
@@ -497,20 +555,17 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     const u0 = Math.min(uniRange[0], uniRange[1]);
     const u1 = Math.max(uniRange[0] + 0.5, uniRange[1]);
     const span = u1 - u0;
-    const cdf = (x: number) =>
-      x <= u0 ? 0 : x >= u1 ? 1 : (x - u0) / span;
+    const cdf = (x: number) => (x <= u0 ? 0 : x >= u1 ? 1 : (x - u0) / span);
     return {
       lo,
       hi,
       pInterval: Math.max(0, cdf(hi) - cdf(lo)),
-      pLe: cdf(hi),
       mean: (u0 + u1) / 2,
       std: span / Math.sqrt(12),
       lawLabel: `𝒰([${fmt(u0, 1)} ; ${fmt(u1, 1)}])`,
     };
-  }, [probaLaw, mu, sigma, lambda, uniRange, probaBounds]);
+  }, [probaLaw, mu, sigma, lambda, probaBounds]);
 
-  // Colors synced cleanly for transparent light/dark rendering
   const palette = useMemo(() => {
     return isLight
       ? {
@@ -519,9 +574,10 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           label: "#334155",
           ink: "#0f172a",
           muted: "rgba(15, 23, 42, 0.58)",
-          trigCircle: "#0284c7",
-          trigSin: "#e11d48",
-          trigCos: "#059669",
+          trigCircle: "#7c3aed",
+          trigAngle: "#e11d48",
+          trigCos: "#0284c7",
+          trigSin: "#059669",
           trigTan: "#d97706",
           vecU: "#0284c7",
           vecV: "#7c3aed",
@@ -532,17 +588,17 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           deriv: "#7c3aed",
           tangent: "#d97706",
           integral: "#10b981",
-          curvature: "#e11d48",
         }
       : {
-          axis: "rgba(255, 255, 255, 0.42)",
+          axis: "rgba(255, 255, 255, 0.44)",
           grid: "rgba(255, 255, 255, 0.09)",
           label: "#cbd5e1",
           ink: "#f8fafc",
           muted: "rgba(248, 250, 252, 0.58)",
-          trigCircle: "#38bdf8",
-          trigSin: "#fb7185",
-          trigCos: "#34d399",
+          trigCircle: "#c084fc",
+          trigAngle: "#fb7185",
+          trigCos: "#38bdf8",
+          trigSin: "#34d399",
           trigTan: "#fbbf24",
           vecU: "#38bdf8",
           vecV: "#a78bfa",
@@ -553,17 +609,14 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           deriv: "#c084fc",
           tangent: "#fbbf24",
           integral: "#34d399",
-          curvature: "#fb7185",
         };
   }, [isLight]);
 
   const getInitialBoundingBox = useCallback((): [number, number, number, number] => {
-    if (spec?.boundingbox) return spec.boundingbox;
+    if (customBbox) return customBbox;
     if (moduleId === "trig") {
-      const r = Math.max(1, trigRadius);
-      return showTrigWaves
-        ? [-1.6 * r, 1.8 * r, 4.4 * r, -1.8 * r]
-        : [-1.75 * r, 1.65 * r, 1.75 * r, -1.65 * r];
+      const r = Math.max(0.5, trigRadius);
+      return [-2.06 * r, 2.02 * r, 2.06 * r, -2.02 * r];
     }
     if (moduleId === "vectors") return [-4.5, 4.5, 4.5, -4.5];
     if (moduleId === "calculus") return [-4.5, 4.5, 4.5, -4.5];
@@ -573,23 +626,83 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
       return [-4.2, 0.72, 4.2, -0.18];
     }
     return [-5, 5, 5, -5];
-  }, [moduleId, probaLaw, showTrigWaves, spec?.boundingbox, trigRadius]);
+  }, [customBbox, moduleId, probaLaw, trigRadius]);
 
-  // Main JSXGraph board creation effect (structural dependencies only — drag stays silky smooth!)
+  // Safe, lifecycle-managed ResizeObserver (replaces JSXGraph's internal uncancelled setTimeout observer)
+  useEffect(() => {
+    const el = stageWrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    let lastW = 0;
+    let lastH = 0;
+    const obs = new ResizeObserver((entries) => {
+      const rect = entries[entries.length - 1]?.contentRect;
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w <= 40 || h <= 40 || (w === lastW && h === lastH)) return;
+      lastW = w;
+      lastH = h;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const b = boardRef.current;
+        if (b && b.renderer && typeof b.resizeContainer === "function") {
+          try {
+            b.resizeContainer(w, h, true);
+            b.setBoundingBox(b.getBoundingBox(), moduleId !== "proba");
+            b.update();
+          } catch {
+            // ignore transient layout errors
+          }
+        }
+      });
+    });
+    obs.observe(el);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      obs.disconnect();
+    };
+  }, [moduleId]);
+
+  // Resize JSXGraph container smoothly when fullscreen changes
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const b = boardRef.current;
+      const el = stageWrapRef.current;
+      if (b && b.renderer && typeof b.resizeContainer === "function" && el) {
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        if (w > 40 && h > 40) {
+          try {
+            b.resizeContainer(w, h);
+            b.setBoundingBox(b.getBoundingBox(), moduleId !== "proba");
+            b.update();
+          } catch {
+            // ignore transient resize errors
+          }
+        }
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [isFullscreen, moduleId]);
+
   useEffect(() => {
     let cancelled = false;
-    refs.current = {};
 
     const init = async () => {
       const mod = await import("jsxgraph");
-      if (cancelled || !document.getElementById(boardId)) return;
+      const host = document.getElementById(boardId);
+      if (cancelled || !host) return;
       const JXG = ((mod as unknown as { default?: JxgModuleLike }).default ??
         mod) as unknown as JxgModuleLike;
       jxgRef.current = JXG;
 
       const isProba = moduleId === "proba";
       const bbox = getInitialBoundingBox();
+      const usePiScale = frameType === "trig-pi" || Math.abs(tickStep - Math.PI / 2) < 1e-3;
+      const majorTickSize = showGrid && frameType !== "minimal" ? -1 : 6;
 
+      const isTrig = moduleId === "trig";
       const board = JXG.JSXGraph.initBoard(boardId, {
         boundingbox: bbox,
         axis: showAxes && frameType !== "minimal",
@@ -597,6 +710,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
         showCopyright: false,
         showNavigation: false,
         keepaspectratio: !isProba,
+        resize: { enabled: false },
         pan: { enabled: true, needShift: false },
         zoom: { enabled: true, wheel: true, needShift: false, factorX: 1.15, factorY: 1.15 },
         defaultAxes: {
@@ -605,11 +719,15 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
             strokeWidth: 1.3,
             lastArrow: true,
             ticks: {
-              strokeColor: palette.grid,
-              majorHeight: frameType === "orthonormal" || frameType === "trig-pi" ? -1 : 8,
+              strokeColor: showGrid ? palette.grid : palette.axis,
+              majorHeight: majorTickSize,
+              minorTicks: showGrid ? 1 : 0,
+              ticksDistance: tickStep,
+              insertTicks: false,
               drawZero: false,
-              scale: frameType === "trig-pi" ? Math.PI / 2 : 1,
-              scaleSymbol: frameType === "trig-pi" ? "π/2" : "",
+              drawLabels: !isTrig,
+              scale: usePiScale ? Math.PI / 2 : 1,
+              scaleSymbol: usePiScale ? "π/2" : "",
               label: { strokeColor: palette.label, fontSize: 10 },
             },
           },
@@ -618,9 +736,13 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
             strokeWidth: 1.3,
             lastArrow: true,
             ticks: {
-              strokeColor: palette.grid,
-              majorHeight: frameType === "orthonormal" || frameType === "trig-pi" ? -1 : 8,
+              strokeColor: showGrid ? palette.grid : palette.axis,
+              majorHeight: majorTickSize,
+              minorTicks: showGrid ? 1 : 0,
+              ticksDistance: moduleId === "proba" ? 0.2 : tickStep,
+              insertTicks: false,
               drawZero: false,
+              drawLabels: !isTrig,
               label: { strokeColor: palette.label, fontSize: 10 },
             },
           },
@@ -628,225 +750,395 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
       });
       boardRef.current = board;
 
-      if (moduleId === "trig") {
+      if (isTrig) {
         const R = Math.max(0.5, trigRadius);
         const O = board.create("point", [0, 0], {
           name: "O",
           fixed: true,
+          highlight: false,
+          showInfobox: false,
           size: 2.5,
           strokeColor: palette.ink,
           fillColor: palette.ink,
-          label: { strokeColor: palette.ink, fontSize: 11, offset: [-12, -12] },
+          label: { strokeColor: palette.ink, fontSize: 11, offset: [-16, -15] },
         });
         const XUnit = board.create("point", [R, 0], {
           visible: false,
           fixed: true,
         });
-        const unitCircle = board.create("circle", [O, R], {
+        board.create("circle", [O, R], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.trigCircle,
           strokeWidth: 2,
           fillColor: palette.trigCircle,
           fillOpacity: 0.04,
         });
 
+        if (showAxes && frameType !== "minimal") {
+          const bNow = board.getBoundingBox();
+          board.create("text", [Math.min(bNow[2] - 0.14 * R, 1.86 * R), -0.15 * R, "x"], {
+            fixed: true,
+            highlight: false,
+            strokeColor: palette.label,
+            fontSize: 11,
+            cssStyle: "font-weight:600;font-style:italic;",
+          });
+          board.create("text", [-0.15 * R, Math.min(bNow[1] - 0.16 * R, 1.76 * R), "y"], {
+            fixed: true,
+            highlight: false,
+            strokeColor: palette.label,
+            fontSize: 11,
+            cssStyle: "font-weight:600;font-style:italic;",
+          });
+        }
+
+        // Tous les 16 angles remarquables centrés radialement dans l'axe exact de leur point
+        // avec décalage radial alterné pour que les fractions empilées ne se chevauchent jamais verticalement
+        for (const ang of REMARKABLE_TRIG) {
+          const aRad = (ang.deg * Math.PI) / 180;
+          const px = R * Math.cos(aRad);
+          const py = R * Math.sin(aRad);
+          const isCurrent = Math.abs(normalizeDeg(angleDeg) - ang.deg) <= 0.6;
+          const activeAngColor = palette.trigAngle;
+
+          board.create(
+            "segment",
+            [
+              [0.955 * px, 0.955 * py],
+              [1.055 * px, 1.055 * py],
+            ],
+            {
+              fixed: true,
+              highlight: false,
+              strokeColor: isCurrent ? activeAngColor : palette.trigCircle,
+              strokeWidth: isCurrent ? 2.2 : 1.25,
+              strokeOpacity: isCurrent ? 0.95 : 0.68,
+            }
+          );
+
+          board.create("point", [px, py], {
+            name: "",
+            fixed: true,
+            highlight: false,
+            showInfobox: false,
+            size: isCurrent ? 3.8 : 2.3,
+            strokeColor: isCurrent ? activeAngColor : palette.trigCircle,
+            fillColor: isCurrent ? activeAngColor : palette.ink,
+          });
+
+          const isCardinal = ang.deg === 0 || ang.deg === 90 || ang.deg === 180 || ang.deg === 270;
+          const isNear45 = ang.deg % 90 === 45;
+          const isNear30Or60 = ang.deg % 90 === 30 || ang.deg % 90 === 60;
+          const outerRadius = isCardinal
+            ? 1.26 * R
+            : isNear45
+              ? 1.44 * R
+              : isNear30Or60
+                ? 1.33 * R
+                : 1.36 * R;
+          let lx = outerRadius * Math.cos(aRad);
+          let ly = outerRadius * Math.sin(aRad);
+          if (ang.deg === 0) {
+            lx = 1.18 * R;
+            ly = -0.17 * R;
+          } else if (ang.deg === 180) {
+            lx = -1.2 * R;
+            ly = 0.16 * R;
+          } else if (ang.deg === 90) {
+            lx = 0.17 * R;
+            ly = 1.34 * R;
+          } else if (ang.deg === 270) {
+            lx = 0.19 * R;
+            ly = -1.36 * R;
+          } else if (ang.deg === 30 || ang.deg === 150 || ang.deg === 210 || ang.deg === 330) {
+            ly *= 0.94;
+            lx *= 1.04;
+          } else if (ang.deg === 60 || ang.deg === 120 || ang.deg === 240 || ang.deg === 300) {
+            ly *= 1.08;
+            lx *= 0.94;
+          }
+
+          const rawText = angleUnit === "rad" ? ang.rad : `${ang.deg}°`;
+          const labelHtml =
+            angleUnit === "rad"
+              ? formatTrigFractionHtml(rawText, isCurrent ? 12 : 10)
+              : rawText;
+
+          board.create("text", [lx, ly, labelHtml], {
+            fixed: true,
+            highlight: false,
+            display: "html",
+            strokeColor: isCurrent ? activeAngColor : palette.label,
+            fontSize: isCurrent ? 12 : 10,
+            cssStyle: isCurrent ? "font-weight:700;" : "font-weight:500;",
+            anchorX: "middle",
+            anchorY: "middle",
+          });
+        }
+
         const rad0 = (angleDeg * Math.PI) / 180;
-        const M = board.create(
-          "glider",
-          [R * Math.cos(rad0), R * Math.sin(rad0), unitCircle],
-          {
-            name: "M",
-            size: 5,
-            strokeColor: accentHex,
-            fillColor: accentHex,
-            highlightFillColor: "#ffffff",
-            label: { strokeColor: palette.ink, fontSize: 12, offset: [8, 10] },
-          }
-        );
-        refs.current.trigPoint = M;
+        const mx = R * Math.cos(rad0);
+        const my = R * Math.sin(rad0);
+        const mLabelDir = -16;
+        const M = board.create("point", [mx, my], {
+          name: "M",
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          size: 4.8,
+          strokeColor: palette.trigAngle,
+          fillColor: palette.trigAngle,
+          label: {
+            strokeColor: palette.ink,
+            fontSize: 12,
+            offset: [
+              Math.round(mLabelDir * Math.cos(rad0)),
+              Math.round(mLabelDir * Math.sin(rad0)) || -13,
+            ],
+          },
+        });
 
-        // Radius segment OM
         board.create("segment", [O, M], {
-          strokeColor: palette.ink,
-          strokeWidth: 2,
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.trigAngle,
+          strokeWidth: 2.1,
         });
 
-        // Angle arc sector
         board.create("angle", [XUnit, O, M], {
+          fixed: true,
+          highlight: false,
           radius: 0.34 * R,
-          fillColor: accentHex,
-          fillOpacity: 0.2,
-          strokeColor: accentHex,
-          strokeWidth: 1.6,
+          fillColor: palette.trigAngle,
+          fillOpacity: 0.18,
+          strokeColor: palette.trigAngle,
+          strokeWidth: 1.7,
           name: "θ",
-          label: { strokeColor: palette.ink, fontSize: 11 },
+          label: { strokeColor: palette.trigAngle, fontSize: 11.5 },
         });
 
-        // Orthogonal projections onto Ox (cos) and Oy (sin)
-        const H = board.create(
-          "point",
-          [() => M.X?.() ?? 0, 0],
-          {
-            name: "",
-            size: 2.5,
-            fixed: true,
-            strokeColor: palette.trigCos,
-            fillColor: palette.trigCos,
-          }
-        );
-        const K = board.create(
-          "point",
-          [0, () => M.Y?.() ?? 0],
-          {
-            name: "",
-            size: 2.5,
-            fixed: true,
-            strokeColor: palette.trigSin,
-            fillColor: palette.trigSin,
-          }
-        );
+        // Projections orthogonales cos(θ) et sin(θ) avec repères d'angle droit explicites
+        const H = board.create("point", [mx, 0], {
+          name: "",
+          size: 2.8,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.trigCos,
+          fillColor: palette.trigCos,
+        });
+        const K = board.create("point", [0, my], {
+          name: "",
+          size: 2.8,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.trigSin,
+          fillColor: palette.trigSin,
+        });
 
         board.create("segment", [O, H], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.trigCos,
-          strokeWidth: 3.2,
+          strokeWidth: 3.4,
         });
+        // Ligne de projection verticale vers l'axe des cosinus (x)
         board.create("segment", [M, H], {
-          strokeColor: palette.trigSin,
-          strokeWidth: 1.5,
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.trigCos,
+          strokeOpacity: 0.48,
+          strokeWidth: 1.3,
           dash: 2,
         });
         board.create("segment", [O, K], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.trigSin,
-          strokeWidth: 3.2,
+          strokeWidth: 3.4,
         });
+        // Ligne de projection horizontale vers l'axe des sinus (y)
         board.create("segment", [M, K], {
-          strokeColor: palette.trigCos,
-          strokeWidth: 1.5,
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.trigSin,
+          strokeOpacity: 0.48,
+          strokeWidth: 1.3,
           dash: 2,
         });
 
-        if (showTrigTangent) {
-          // Tangent line x = R and point T(R, R*tan(theta))
-          board.create("line", [[R, -1], [R, 1]], {
-            strokeColor: palette.trigTan,
-            strokeOpacity: 0.35,
-            strokeWidth: 1.2,
-            dash: 2,
-            fixed: true,
-          });
-          const T = board.create(
-            "point",
+        // Petits angles droits de projection sur H et K (lèvent toute ambiguïté sur les pointillés)
+        const sqSize = 0.055 * R;
+        if (Math.abs(mx) > 0.14 * R && Math.abs(my) > 0.14 * R) {
+          const sx = mx >= 0 ? -1 : 1;
+          const sy = my >= 0 ? 1 : -1;
+          board.create(
+            "curve",
             [
-              R,
-              () => {
-                const mx = M.X?.() ?? 0;
-                const my = M.Y?.() ?? 0;
-                if (Math.abs(mx) < 0.03 * R) return NaN;
-                return (R * my) / mx;
-              },
+              [mx + sx * sqSize, mx + sx * sqSize, mx],
+              [0, sy * sqSize, sy * sqSize],
             ],
             {
-              name: "T",
-              size: 3,
               fixed: true,
+              highlight: false,
+              strokeColor: palette.trigCos,
+              strokeOpacity: 0.6,
+              strokeWidth: 1.1,
+            }
+          );
+          board.create(
+            "curve",
+            [
+              [0, -sx * sqSize, -sx * sqSize],
+              [my - sy * sqSize, my - sy * sqSize, my],
+            ],
+            {
+              fixed: true,
+              highlight: false,
+              strokeColor: palette.trigSin,
+              strokeOpacity: 0.6,
+              strokeWidth: 1.1,
+            }
+          );
+        }
+
+        // Étiquettes directes cos θ et sin θ sur les segments projetés
+        if (Math.abs(mx) > 0.22 * R) {
+          board.create(
+            "text",
+            [mx * 0.5, my >= 0 ? -0.1 * R : 0.1 * R, "cos θ"],
+            {
+              fixed: true,
+              highlight: false,
+              strokeColor: palette.trigCos,
+              fontSize: 10.5,
+              cssStyle: "font-weight:700;",
+              anchorX: "middle",
+              anchorY: "middle",
+            }
+          );
+        }
+        if (Math.abs(my) > 0.22 * R) {
+          board.create(
+            "text",
+            [mx >= 0 ? -0.14 * R : 0.14 * R, my * 0.5, "sin θ"],
+            {
+              fixed: true,
+              highlight: false,
+              strokeColor: palette.trigSin,
+              fontSize: 10.5,
+              cssStyle: "font-weight:700;",
+              anchorX: "middle",
+              anchorY: "middle",
+            }
+          );
+        }
+
+        // Axe des tangentes (droite x = R) et segment tan(θ) en couleur assortie (#fbbf24)
+        board.create("line", [[R, -1], [R, 1]], {
+          strokeColor: palette.trigTan,
+          strokeOpacity: 0.34,
+          strokeWidth: 1.2,
+          dash: 2,
+          fixed: true,
+          highlight: false,
+        });
+
+        if (Math.abs(mx) > 0.08 * R) {
+          const tanY = (R * my) / mx;
+          if (Math.abs(tanY) <= 2.4 * R) {
+            const T = board.create("point", [R, tanY], {
+              name: "T",
+              size: 3.4,
+              fixed: true,
+              highlight: false,
+              showInfobox: false,
               strokeColor: palette.trigTan,
               fillColor: palette.trigTan,
-              label: { strokeColor: palette.trigTan, fontSize: 11, offset: [8, 4] },
-            }
-          );
-          board.create("segment", [XUnit, T], {
-            strokeColor: palette.trigTan,
-            strokeWidth: 2.6,
-          });
-          board.create("line", [O, M], {
-            strokeColor: palette.trigTan,
-            strokeOpacity: 0.38,
-            strokeWidth: 1.1,
-            dash: 2,
-          });
-        }
-
-        if (showTrigWaves) {
-          board.create(
-            "functiongraph",
-            [(x: number) => (x >= 0 ? R * Math.sin(x) : NaN), 0, 4.2 * R],
-            { strokeColor: palette.trigSin, strokeWidth: 2 }
-          );
-          board.create(
-            "functiongraph",
-            [(x: number) => (x >= 0 ? R * Math.cos(x) : NaN), 0, 4.2 * R],
-            { strokeColor: palette.trigCos, strokeWidth: 1.8, dash: 2 }
-          );
-          board.create(
-            "point",
-            [
-              () => {
-                const a = Math.atan2(M.Y?.() ?? 0, M.X?.() ?? 1);
-                return a < 0 ? a + 2 * Math.PI : a;
-              },
-              () => M.Y?.() ?? 0,
-            ],
-            {
-              name: "",
-              size: 3.5,
+              label: { strokeColor: palette.trigTan, fontSize: 11, offset: [9, tanY >= 0 ? 8 : -10] },
+            });
+            board.create("segment", [XUnit, T], {
               fixed: true,
-              strokeColor: palette.trigSin,
-              fillColor: palette.trigSin,
+              highlight: false,
+              strokeColor: palette.trigTan,
+              strokeWidth: 2.8,
+            });
+            if (Math.abs(tanY) > 0.22 * R) {
+              board.create("text", [R + 0.14 * R, tanY * 0.56, "tan θ"], {
+                fixed: true,
+                highlight: false,
+                strokeColor: palette.trigTan,
+                fontSize: 10.5,
+                cssStyle: "font-weight:700;",
+                anchorX: "left",
+                anchorY: "middle",
+              });
             }
-          );
+            board.create("line", [O, M], {
+              fixed: true,
+              highlight: false,
+              strokeColor: palette.trigTan,
+              strokeOpacity: 0.36,
+              strokeWidth: 1.1,
+              dash: 2,
+            });
+          }
         }
-
-        // Sync glider M -> React angle state
-        M.on?.("drag", () => {
-          syncingFromBoardRef.current = true;
-          const x = M.X?.() ?? 1;
-          const y = M.Y?.() ?? 0;
-          const deg = normalizeDeg((Math.atan2(y, x) * 180) / Math.PI);
-          setAngleDeg(Math.round(deg * 10) / 10);
-          queueMicrotask(() => {
-            syncingFromBoardRef.current = false;
-          });
-        });
       } else if (moduleId === "vectors") {
         const O = board.create("point", [0, 0], {
           name: "O",
           fixed: true,
+          highlight: false,
+          showInfobox: false,
           size: 3,
           strokeColor: palette.ink,
           fillColor: palette.ink,
-          label: { strokeColor: palette.ink, fontSize: 11, offset: [-12, -12] },
+          label: { strokeColor: palette.ink, fontSize: 11, offset: [-14, -12] },
         });
         const A = board.create("point", vecA, {
           name: "A",
-          size: 4.5,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          size: 4,
           strokeColor: palette.vecU,
           fillColor: palette.vecU,
-          label: { strokeColor: palette.vecU, fontSize: 12, offset: [7, 8] },
+          label: { strokeColor: palette.vecU, fontSize: 12, offset: [8, 8] },
         });
         const B = board.create("point", vecB, {
           name: "B",
-          size: 4.5,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          size: 4,
           strokeColor: palette.vecV,
           fillColor: palette.vecV,
-          label: { strokeColor: palette.vecV, fontSize: 12, offset: [7, 8] },
+          label: { strokeColor: palette.vecV, fontSize: 12, offset: [8, 8] },
         });
-        refs.current.vecPtA = A;
-        refs.current.vecPtB = B;
 
         board.create("arrow", [O, A], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.vecU,
           strokeWidth: 2.5,
           name: "u",
           withLabel: true,
-          label: { strokeColor: palette.vecU, fontSize: 12 },
+          label: { strokeColor: palette.vecU, fontSize: 12, offset: [-8, -12] },
         });
         board.create("arrow", [O, B], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.vecV,
           strokeWidth: 2.5,
           name: "v",
           withLabel: true,
-          label: { strokeColor: palette.vecV, fontSize: 12 },
+          label: { strokeColor: palette.vecV, fontSize: 12, offset: [-14, 6] },
         });
         board.create("angle", [A, O, B], {
+          fixed: true,
+          highlight: false,
           radius: 0.65,
           fillColor: accentHex,
           fillOpacity: 0.16,
@@ -856,284 +1148,160 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           label: { strokeColor: palette.ink, fontSize: 11 },
         });
 
-        if (showSumVec) {
-          const S = board.create(
-            "point",
-            [() => (A.X?.() ?? 0) + (B.X?.() ?? 0), () => (A.Y?.() ?? 0) + (B.Y?.() ?? 0)],
-            {
-              name: "A+B",
-              size: 3,
-              fixed: true,
-              strokeColor: palette.vecSum,
-              fillColor: palette.vecSum,
-              label: { strokeColor: palette.vecSum, fontSize: 11, offset: [7, 7] },
-            }
-          );
-          board.create("arrow", [O, S], {
-            strokeColor: palette.vecSum,
-            strokeWidth: 2.2,
-            name: "u+v",
-            withLabel: true,
-            label: { strokeColor: palette.vecSum, fontSize: 11 },
-          });
-          board.create("segment", [A, S], {
-            strokeColor: palette.vecSum,
-            strokeOpacity: 0.45,
-            strokeWidth: 1.2,
-            dash: 2,
-          });
-          board.create("segment", [B, S], {
-            strokeColor: palette.vecSum,
-            strokeOpacity: 0.45,
-            strokeWidth: 1.2,
-            dash: 2,
-          });
-        }
+        const S = board.create("point", [vecA[0] + vecB[0], vecA[1] + vecB[1]], {
+          name: "A+B",
+          size: 3,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.vecSum,
+          fillColor: palette.vecSum,
+          label: { strokeColor: palette.vecSum, fontSize: 11, offset: [8, 6] },
+        });
+        board.create("arrow", [O, S], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecSum,
+          strokeWidth: 2.2,
+          name: "u+v",
+          withLabel: true,
+          label: { strokeColor: palette.vecSum, fontSize: 11, offset: [6, 12] },
+        });
+        board.create("segment", [A, S], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecSum,
+          strokeOpacity: 0.45,
+          strokeWidth: 1.2,
+          dash: 2,
+        });
+        board.create("segment", [B, S], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecSum,
+          strokeOpacity: 0.45,
+          strokeWidth: 1.2,
+          dash: 2,
+        });
 
-        if (showProjVec) {
-          // Supporting line along v
-          board.create("line", [O, B], {
-            strokeColor: palette.vecV,
-            strokeOpacity: 0.28,
-            strokeWidth: 1.1,
-            dash: 2,
-          });
-          const P = board.create(
-            "point",
-            [
-              () => {
-                const ax = A.X?.() ?? 0;
-                const ay = A.Y?.() ?? 0;
-                const bx = B.X?.() ?? 0;
-                const by = B.Y?.() ?? 0;
-                const d2 = bx * bx + by * by;
-                return d2 > 1e-8 ? ((ax * bx + ay * by) / d2) * bx : 0;
-              },
-              () => {
-                const ax = A.X?.() ?? 0;
-                const ay = A.Y?.() ?? 0;
-                const bx = B.X?.() ?? 0;
-                const by = B.Y?.() ?? 0;
-                const d2 = bx * bx + by * by;
-                return d2 > 1e-8 ? ((ax * bx + ay * by) / d2) * by : 0;
-              },
-            ],
-            {
-              name: "H",
-              size: 3.2,
-              fixed: true,
-              strokeColor: palette.vecProj,
-              fillColor: palette.vecProj,
-              label: { strokeColor: palette.vecProj, fontSize: 11, offset: [6, -12] },
-            }
-          );
-          board.create("arrow", [O, P], {
-            strokeColor: palette.vecProj,
-            strokeWidth: 2.3,
-          });
-          board.create("segment", [A, P], {
-            strokeColor: palette.vecProj,
-            strokeWidth: 1.6,
-            dash: 2,
-          });
-        }
+        board.create("line", [O, B], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecV,
+          strokeOpacity: 0.28,
+          strokeWidth: 1.1,
+          dash: 2,
+        });
+        const P = board.create("point", vectorMetrics.proj, {
+          name: "H",
+          size: 3.2,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.vecProj,
+          fillColor: palette.vecProj,
+          label: { strokeColor: palette.vecProj, fontSize: 11, offset: [8, -12] },
+        });
+        board.create("arrow", [O, P], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecProj,
+          strokeWidth: 2.3,
+        });
+        board.create("segment", [A, P], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecProj,
+          strokeWidth: 1.6,
+          dash: 2,
+        });
 
-        if (showNormalVec) {
-          const N = board.create(
-            "point",
-            [() => -(B.Y?.() ?? 0), () => B.X?.() ?? 0],
-            {
-              name: "n",
-              size: 2.8,
-              fixed: true,
-              strokeColor: palette.vecNormal,
-              fillColor: palette.vecNormal,
-              label: { strokeColor: palette.vecNormal, fontSize: 11, offset: [6, 6] },
-            }
-          );
-          board.create("arrow", [O, N], {
-            strokeColor: palette.vecNormal,
-            strokeWidth: 2,
-            dash: 1,
-          });
-        }
-
-        const syncVec = () => {
-          syncingFromBoardRef.current = true;
-          setVecA([
-            Math.round((A.X?.() ?? 0) * 100) / 100,
-            Math.round((A.Y?.() ?? 0) * 100) / 100,
-          ]);
-          setVecB([
-            Math.round((B.X?.() ?? 0) * 100) / 100,
-            Math.round((B.Y?.() ?? 0) * 100) / 100,
-          ]);
-          queueMicrotask(() => {
-            syncingFromBoardRef.current = false;
-          });
-        };
-        A.on?.("drag", syncVec);
-        B.on?.("drag", syncVec);
+        const N = board.create("point", [-vecB[1], vecB[0]], {
+          name: "n",
+          size: 2.8,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.vecNormal,
+          fillColor: palette.vecNormal,
+          label: { strokeColor: palette.vecNormal, fontSize: 11, offset: [-14, 6] },
+        });
+        board.create("arrow", [O, N], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.vecNormal,
+          strokeWidth: 2,
+          dash: 1,
+        });
       } else if (moduleId === "calculus") {
         const f = fnCompiled;
         const graph = board.create("functiongraph", [f], {
           strokeColor: palette.curve,
           strokeWidth: 2.6,
-          name: "f",
+          highlight: false,
         });
 
-        if (showDerivative) {
-          const h = 1e-4;
-          board.create(
-            "functiongraph",
-            [(x: number) => (f(x + h) - f(x - h)) / (2 * h)],
-            {
-              strokeColor: palette.deriv,
-              strokeWidth: 1.8,
-              dash: 2,
-              name: "f'",
-            }
-          );
-        }
-
-        const xAxis = board.create("line", [[0, 0], [1, 0]], {
-          visible: false,
-          fixed: true,
-        });
-
-        const X0 = board.create("glider", [calcX0, 0, xAxis], {
-          name: "a",
-          size: 4.5,
-          strokeColor: palette.tangent,
-          fillColor: palette.tangent,
-          label: { strokeColor: palette.tangent, fontSize: 11, offset: [0, -14] },
-        });
-        refs.current.calcX0Pt = X0;
-
-        const M = board.create(
-          "point",
-          [() => X0.X?.() ?? 0, () => f(X0.X?.() ?? 0)],
+        const h = 1e-4;
+        board.create(
+          "functiongraph",
+          [(x: number) => (f(x + h) - f(x - h)) / (2 * h)],
           {
-            name: "M",
-            size: 4,
-            fixed: true,
-            strokeColor: palette.tangent,
-            fillColor: palette.tangent,
-            label: { strokeColor: palette.ink, fontSize: 11, offset: [8, 8] },
+            strokeColor: palette.deriv,
+            strokeWidth: 1.8,
+            dash: 2,
+            highlight: false,
           }
         );
+
+        const X0 = board.create("point", [calcX0, 0], {
+          name: "a",
+          size: 3.8,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.tangent,
+          fillColor: palette.tangent,
+          label: { strokeColor: palette.tangent, fontSize: 11, offset: [0, -15] },
+        });
+
+        const M = board.create("point", [calcX0, f(calcX0)], {
+          name: "M",
+          size: 4,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
+          strokeColor: palette.tangent,
+          fillColor: palette.tangent,
+          label: { strokeColor: palette.ink, fontSize: 11, offset: [8, 10] },
+        });
         board.create("segment", [X0, M], {
+          fixed: true,
+          highlight: false,
           strokeColor: palette.tangent,
           strokeOpacity: 0.45,
           strokeWidth: 1.2,
           dash: 2,
         });
 
-        if (showTangent) {
-          const h = 1e-4;
-          const T2 = board.create(
-            "point",
-            [
-              () => (X0.X?.() ?? 0) + 1,
-              () => {
-                const x = X0.X?.() ?? 0;
-                const fp = (f(x + h) - f(x - h)) / (2 * h);
-                return f(x) + fp;
-              },
-            ],
-            { visible: false, fixed: true }
-          );
-          board.create("line", [M, T2], {
-            strokeColor: palette.tangent,
-            strokeWidth: 2,
-          });
-        }
+        const fp = (f(calcX0 + h) - f(calcX0 - h)) / (2 * h);
+        const T2 = board.create("point", [calcX0 + 1, f(calcX0) + fp], {
+          visible: false,
+          fixed: true,
+        });
+        board.create("line", [M, T2], {
+          fixed: true,
+          highlight: false,
+          strokeColor: palette.tangent,
+          strokeWidth: 2,
+        });
 
-        if (showCurvature) {
-          const h = 1e-3;
-          const oscCenter = board.create(
-            "point",
-            [
-              () => {
-                const x = X0.X?.() ?? 0;
-                const y = f(x);
-                const fp = (f(x + h) - f(x - h)) / (2 * h);
-                const fpp = (f(x + h) - 2 * y + f(x - h)) / (h * h);
-                if (!Number.isFinite(fpp) || Math.abs(fpp) < 1e-4) return NaN;
-                return x - (fp * (1 + fp * fp)) / fpp;
-              },
-              () => {
-                const x = X0.X?.() ?? 0;
-                const y = f(x);
-                const fp = (f(x + h) - f(x - h)) / (2 * h);
-                const fpp = (f(x + h) - 2 * y + f(x - h)) / (h * h);
-                if (!Number.isFinite(fpp) || Math.abs(fpp) < 1e-4) return NaN;
-                return y + (1 + fp * fp) / fpp;
-              },
-            ],
-            {
-              name: "C",
-              size: 2.5,
-              fixed: true,
-              strokeColor: palette.curvature,
-              fillColor: palette.curvature,
-            }
-          );
-          board.create("circle", [oscCenter, M], {
-            strokeColor: palette.curvature,
-            strokeWidth: 1.5,
-            dash: 2,
-            fillColor: palette.curvature,
-            fillOpacity: 0.04,
-          });
-        }
-
-        if (showIntegral) {
-          const gA = board.create("glider", [intBounds[0], 0, xAxis], {
-            name: "α",
-            size: 4,
-            strokeColor: palette.integral,
-            fillColor: palette.integral,
-            label: { strokeColor: palette.integral, fontSize: 11, offset: [0, -14] },
-          });
-          const gB = board.create("glider", [intBounds[1], 0, xAxis], {
-            name: "β",
-            size: 4,
-            strokeColor: palette.integral,
-            fillColor: palette.integral,
-            label: { strokeColor: palette.integral, fontSize: 11, offset: [0, -14] },
-          });
-          refs.current.calcIntA = gA;
-          refs.current.calcIntB = gB;
-
-          board.create("integral", [[() => gA.X?.() ?? -1, () => gB.X?.() ?? 1], graph], {
-            fillColor: palette.integral,
-            fillOpacity: 0.22,
-            strokeWidth: 0,
-            curveLeft: { visible: false },
-            curveRight: { visible: false },
-          });
-
-          const syncInt = () => {
-            syncingFromBoardRef.current = true;
-            setIntBounds([
-              Math.round((gA.X?.() ?? 0) * 100) / 100,
-              Math.round((gB.X?.() ?? 0) * 100) / 100,
-            ]);
-            queueMicrotask(() => {
-              syncingFromBoardRef.current = false;
-            });
-          };
-          gA.on?.("drag", syncInt);
-          gB.on?.("drag", syncInt);
-        }
-
-        X0.on?.("drag", () => {
-          syncingFromBoardRef.current = true;
-          setCalcX0(Math.round((X0.X?.() ?? 0) * 100) / 100);
-          queueMicrotask(() => {
-            syncingFromBoardRef.current = false;
-          });
+        board.create("integral", [[intBounds[0], intBounds[1]], graph], {
+          fillColor: palette.integral,
+          fillOpacity: 0.22,
+          strokeWidth: 0,
+          highlight: false,
+          curveLeft: { visible: false },
+          curveRight: { visible: false },
         });
       } else if (moduleId === "proba") {
         const pdf = (x: number): number => {
@@ -1154,34 +1322,37 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
         const curve = board.create("functiongraph", [pdf], {
           strokeColor: palette.curve,
           strokeWidth: 2.5,
+          highlight: false,
         });
 
-        const xAxis = board.create("line", [[0, 0], [1, 0]], {
-          visible: false,
-          fixed: true,
-        });
-
-        const gA = board.create("glider", [probaBounds[0], 0, xAxis], {
+        const lo = Math.min(probaBounds[0], probaBounds[1]);
+        const hi = Math.max(probaBounds[0], probaBounds[1]);
+        board.create("point", [lo, 0], {
           name: "a",
-          size: 4.5,
+          size: 3.5,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
           strokeColor: palette.integral,
           fillColor: palette.integral,
-          label: { strokeColor: palette.integral, fontSize: 12, offset: [0, -14] },
+          label: { strokeColor: palette.integral, fontSize: 11, offset: [-6, -15] },
         });
-        const gB = board.create("glider", [probaBounds[1], 0, xAxis], {
+        board.create("point", [hi, 0], {
           name: "b",
-          size: 4.5,
+          size: 3.5,
+          fixed: true,
+          highlight: false,
+          showInfobox: false,
           strokeColor: palette.integral,
           fillColor: palette.integral,
-          label: { strokeColor: palette.integral, fontSize: 12, offset: [0, -14] },
+          label: { strokeColor: palette.integral, fontSize: 11, offset: [4, -15] },
         });
-        refs.current.probaA = gA;
-        refs.current.probaB = gB;
 
-        board.create("integral", [[() => Math.min(gA.X?.() ?? 0, gB.X?.() ?? 0), () => Math.max(gA.X?.() ?? 0, gB.X?.() ?? 0)], curve], {
+        board.create("integral", [[lo, hi], curve], {
           fillColor: palette.integral,
           fillOpacity: 0.28,
           strokeWidth: 0,
+          highlight: false,
           curveLeft: { visible: false },
           curveRight: { visible: false },
         });
@@ -1189,66 +1360,54 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
         if (probaLaw === "normal") {
           const s = Math.max(0.1, sigma);
           board.create("segment", [[mu, 0], [mu, pdf(mu)]], {
+            fixed: true,
+            highlight: false,
             strokeColor: palette.tangent,
             strokeWidth: 1.5,
             dash: 2,
           });
           board.create("segment", [[mu - s, 0], [mu - s, pdf(mu - s)]], {
+            fixed: true,
+            highlight: false,
             strokeColor: palette.muted,
             strokeWidth: 1.1,
             dash: 3,
           });
           board.create("segment", [[mu + s, 0], [mu + s, pdf(mu + s)]], {
+            fixed: true,
+            highlight: false,
             strokeColor: palette.muted,
             strokeWidth: 1.1,
             dash: 3,
           });
         }
-
-        const syncProba = () => {
-          syncingFromBoardRef.current = true;
-          setProbaBounds([
-            Math.round((gA.X?.() ?? 0) * 100) / 100,
-            Math.round((gB.X?.() ?? 0) * 100) / 100,
-          ]);
-          queueMicrotask(() => {
-            syncingFromBoardRef.current = false;
-          });
-        };
-        gA.on?.("drag", syncProba);
-        gB.on?.("drag", syncProba);
       } else if (moduleId === "custom" && spec) {
         const pointMap = new Map<string, JxgElementLike>();
-        const pointList: Array<{ name: string; el: JxgElementLike }> = [];
         for (const pt of customPoints) {
+          const ox = pt.coords[0] >= 0 ? 8 : -12;
+          const oy = pt.coords[1] >= 0 ? 10 : -14;
           const p = board.create("point", [pt.coords[0], pt.coords[1]], {
             name: pt.label ?? pt.name,
-            size: 4,
-            fixed: Boolean(pt.fixed),
+            size: 3.8,
+            fixed: true,
+            highlight: false,
+            showInfobox: false,
             strokeColor: pt.color || accentHex,
             fillColor: pt.color || accentHex,
-            label: { strokeColor: palette.ink, fontSize: 12, offset: [6, 8] },
+            label: { strokeColor: palette.ink, fontSize: 11.5, offset: [ox, oy] },
           });
           pointMap.set(pt.name, p);
-          pointList.push({ name: pt.label ?? pt.name, el: p });
-          p.on?.("drag", () => {
-            setCustomReadout(
-              pointList.map((item) => ({
-                name: item.name,
-                x: Math.round((item.el.X?.() ?? 0) * 100) / 100,
-                y: Math.round((item.el.Y?.() ?? 0) * 100) / 100,
-              }))
-            );
-          });
         }
 
         for (const poly of spec.polygons ?? []) {
           const pts = poly.points.map((n) => pointMap.get(n)).filter(Boolean);
           if (pts.length >= 3) {
             board.create("polygon", pts, {
+              fixed: true,
+              highlight: false,
               fillColor: poly.color || accentHex,
               fillOpacity: 0.14,
-              borders: { strokeColor: poly.color || accentHex, strokeWidth: 1.8 },
+              borders: { strokeColor: poly.color || accentHex, strokeWidth: 1.8, highlight: false },
             });
           }
         }
@@ -1258,6 +1417,8 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           if (!center) continue;
           const through = c.through ? pointMap.get(c.through) : undefined;
           board.create("circle", [center, through ?? c.radius ?? 2], {
+            fixed: true,
+            highlight: false,
             strokeColor: c.color || "#c084fc",
             strokeWidth: 1.9,
             fillColor: c.color || "#c084fc",
@@ -1272,6 +1433,8 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           const p3 = pointMap.get(n3);
           if (p1 && p2 && p3) {
             board.create("angle", [p1, p2, p3], {
+              fixed: true,
+              highlight: false,
               radius: ang.radius ?? 0.6,
               strokeColor: ang.color || "#fbbf24",
               fillColor: ang.color || "#fbbf24",
@@ -1290,12 +1453,14 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           const b = pointMap.get(seg.to);
           if (!a || !b) continue;
           board.create(seg.isVector ? "arrow" : "segment", [a, b], {
+            fixed: true,
+            highlight: false,
             strokeColor: seg.color || (seg.isVector ? "#fbbf24" : palette.ink),
             strokeWidth: seg.isVector ? 2.4 : 1.8,
             dash: seg.dashed ? 2 : 0,
             name: seg.label || "",
             withLabel: Boolean(seg.label),
-            label: { strokeColor: seg.color || palette.ink, fontSize: 11 },
+            label: { strokeColor: seg.color || palette.ink, fontSize: 11, offset: [6, 10] },
           });
         }
 
@@ -1304,6 +1469,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           board.create("functiongraph", [f], {
             strokeColor: fnSpec.color || "#34d399",
             strokeWidth: 2.3,
+            highlight: false,
           });
         }
       }
@@ -1315,7 +1481,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
       cancelled = true;
       const prev = boardRef.current;
       boardRef.current = null;
-      if (prev && jxgRef.current) {
+      if (prev && prev.renderer && jxgRef.current) {
         try {
           jxgRef.current.JSXGraph.freeBoard(prev);
         } catch {
@@ -1329,91 +1495,82 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     frameType,
     showAxes,
     showGrid,
+    angleUnit,
+    tickStep,
+    angleDeg,
     trigRadius,
-    showTrigTangent,
-    showTrigWaves,
-    showSumVec,
-    showProjVec,
-    showNormalVec,
     fnCompiled,
-    showTangent,
-    showDerivative,
-    showCurvature,
-    showIntegral,
+    calcX0,
+    intBounds,
     probaLaw,
     mu,
     sigma,
     lambda,
-    uniRange,
+    probaBounds,
     customPoints,
+    vectorMetrics.proj,
     spec,
     palette,
     accentHex,
     getInitialBoundingBox,
   ]);
 
-  // Imperative React -> JSXGraph sync (keeps drags ultra-fluid without rebuilding board)
-  useEffect(() => {
-    if (syncingFromBoardRef.current || !boardRef.current) return;
-    if (moduleId === "trig" && refs.current.trigPoint) {
-      const r = Math.max(0.5, trigRadius);
-      const rad = (angleDeg * Math.PI) / 180;
-      refs.current.trigPoint.moveTo?.([r * Math.cos(rad), r * Math.sin(rad)], 0);
-      boardRef.current.update();
-    }
-  }, [angleDeg, trigRadius, moduleId]);
+  // Pan & zoom controls
+  const pan2D = useCallback(
+    (dxFrac: number, dyFrac: number) => {
+      const b = boardRef.current;
+      if (!b || !b.renderer) return;
+      const [left, top, right, bottom] = b.getBoundingBox();
+      const w = right - left;
+      const h = top - bottom;
+      b.setBoundingBox(
+        [left + dxFrac * w, top + dyFrac * h, right + dxFrac * w, bottom + dyFrac * h],
+        moduleId !== "proba"
+      );
+    },
+    [moduleId]
+  );
 
-  useEffect(() => {
-    if (syncingFromBoardRef.current || !boardRef.current || moduleId !== "vectors") return;
-    refs.current.vecPtA?.moveTo?.([vecA[0], vecA[1]], 0);
-    refs.current.vecPtB?.moveTo?.([vecB[0], vecB[1]], 0);
-    boardRef.current.update();
-  }, [vecA, vecB, moduleId]);
-
-  useEffect(() => {
-    if (syncingFromBoardRef.current || !boardRef.current || moduleId !== "calculus") return;
-    refs.current.calcX0Pt?.moveTo?.([calcX0, 0], 0);
-    refs.current.calcIntA?.moveTo?.([intBounds[0], 0], 0);
-    refs.current.calcIntB?.moveTo?.([intBounds[1], 0], 0);
-    boardRef.current.update();
-  }, [calcX0, intBounds, moduleId]);
-
-  useEffect(() => {
-    if (syncingFromBoardRef.current || !boardRef.current || moduleId !== "proba") return;
-    refs.current.probaA?.moveTo?.([probaBounds[0], 0], 0);
-    refs.current.probaB?.moveTo?.([probaBounds[1], 0], 0);
-    boardRef.current.update();
-  }, [probaBounds, moduleId]);
-
-  // Smooth 2D pan & zoom controls
-  const pan2D = useCallback((dxFrac: number, dyFrac: number) => {
-    const b = boardRef.current;
-    if (!b) return;
-    const [left, top, right, bottom] = b.getBoundingBox();
-    const w = right - left;
-    const h = top - bottom;
-    b.setBoundingBox(
-      [left + dxFrac * w, top + dyFrac * h, right + dxFrac * w, bottom + dyFrac * h],
-      moduleId !== "proba"
-    );
-  }, [moduleId]);
-
-  const zoom2D = useCallback((factor: number) => {
-    const b = boardRef.current;
-    if (!b) return;
-    const [left, top, right, bottom] = b.getBoundingBox();
-    const cx = (left + right) / 2;
-    const cy = (top + bottom) / 2;
-    const hw = ((right - left) / 2) * factor;
-    const hh = ((top - bottom) / 2) * factor;
-    b.setBoundingBox([cx - hw, cy + hh, cx + hw, cy - hh], moduleId !== "proba");
-  }, [moduleId]);
+  const zoom2D = useCallback(
+    (factor: number) => {
+      const b = boardRef.current;
+      if (!b || !b.renderer) return;
+      const [left, top, right, bottom] = b.getBoundingBox();
+      const cx = (left + right) / 2;
+      const cy = (top + bottom) / 2;
+      const hw = ((right - left) / 2) * factor;
+      const hh = ((top - bottom) / 2) * factor;
+      b.setBoundingBox([cx - hw, cy + hh, cx + hw, cy - hh], moduleId !== "proba");
+    },
+    [moduleId]
+  );
 
   const resetView = useCallback(() => {
+    setUserBbox(null);
+    setTickStep(moduleId === "trig" ? 0.5 : 1);
     const b = boardRef.current;
-    if (!b) return;
-    b.setBoundingBox(getInitialBoundingBox(), moduleId !== "proba");
-  }, [getInitialBoundingBox, moduleId]);
+    if (b && b.renderer) {
+      const r = Math.max(0.5, trigRadius);
+      const fallbackBox: [number, number, number, number] =
+        moduleId === "trig"
+          ? [-2.06 * r, 2.02 * r, 2.06 * r, -2.02 * r]
+          : spec?.boundingbox ??
+            (moduleId === "proba"
+              ? [-4.2, 0.72, 4.2, -0.18]
+              : [-4.5, 4.5, 4.5, -4.5]);
+      b.setBoundingBox(fallbackBox, moduleId !== "proba");
+    }
+  }, [moduleId, spec?.boundingbox, trigRadius]);
+
+  const applyIntervalPreset = useCallback(
+    (preset: IntervalPreset) => {
+      setUserBbox(preset.bbox);
+      setTickStep(preset.tickStep);
+      setFrameType(preset.isPi ? "trig-pi" : "orthonormal");
+      setIntervalMenuOpen(false);
+    },
+    []
+  );
 
   const buildSummaryText = useCallback((): string => {
     if (moduleId === "trig") {
@@ -1428,7 +1585,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     if (moduleId === "proba") {
       return `${probaMetrics.lawLabel} : P(${fmt(probaMetrics.lo, 2)} ≤ X ≤ ${fmt(probaMetrics.hi, 2)}) = ${fmt(probaMetrics.pInterval, 4)}`;
     }
-    return spec?.title || "Figure interactive JSXGraph";
+    return spec?.title || "Figure géométrique";
   }, [
     calcMetrics,
     calcX0,
@@ -1438,22 +1595,110 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
     probaMetrics,
     spec?.title,
     trigMetrics,
-    vecA,
-    vecB,
-    vectorMetrics,
+    vectorMetrics.dot,
+    vectorMetrics.angle,
   ]);
 
-  const cardShellClass = isTransparent
+  const defaultTitleByModule: Record<JSXGraphModuleId, string> = {
+    trig: "Cercle trigonométrique · cosinus, sinus et tangente",
+    vectors: "Vecteurs & Projection orthogonale",
+    calculus: "Analyse de courbe · tangente et intégrale",
+    proba: "Loi de probabilité continue",
+    custom: "Figure géométrique annotée",
+  };
+  const resolvedTitle = spec?.title?.trim() || defaultTitleByModule[moduleId];
+
+  const legendItems = useMemo<
+    Array<{ color: string; prefix?: string; mathValue?: string; label: string }>
+  >(() => {
+    if (moduleId === "trig") {
+      const angLabel =
+        angleUnit === "rad"
+          ? trigMetrics.exact?.rad ?? `${fmt(trigMetrics.rad, 2)} rad`
+          : `${fmt(trigMetrics.deg, 1)}°`;
+      const cosVal = trigMetrics.exact?.cos ?? fmt(trigMetrics.cos, 3);
+      const sinVal = trigMetrics.exact?.sin ?? fmt(trigMetrics.sin, 3);
+      const tanVal = trigMetrics.exact?.tan ?? fmt(trigMetrics.tan, 3);
+      return [
+        { color: palette.trigCircle, prefix: "", label: `Cercle unité (r=${fmt(trigRadius, 1).replace(",0", "")})` },
+        { color: palette.trigAngle, prefix: "θ = ", mathValue: angLabel, label: `θ = ${angLabel}` },
+        { color: palette.trigCos, prefix: "cos(θ) = ", mathValue: cosVal, label: `cos(θ) = ${cosVal}` },
+        { color: palette.trigSin, prefix: "sin(θ) = ", mathValue: sinVal, label: `sin(θ) = ${sinVal}` },
+        { color: palette.trigTan, prefix: "tan(θ) = ", mathValue: tanVal, label: `tan(θ) = ${tanVal}` },
+      ];
+    }
+    if (moduleId === "vectors") {
+      return [
+        { color: palette.vecU, prefix: "", label: `u = (${fmt(vecA[0], 1)} ; ${fmt(vecA[1], 1)})` },
+        { color: palette.vecV, prefix: "", label: `v = (${fmt(vecB[0], 1)} ; ${fmt(vecB[1], 1)})` },
+        { color: palette.vecSum, prefix: "", label: "u + v" },
+        { color: palette.vecProj, prefix: "", label: `Proj. H (${fmt(vectorMetrics.proj[0], 2)} ; ${fmt(vectorMetrics.proj[1], 2)})` },
+        { color: palette.vecNormal, prefix: "", label: "Normale n ⊥ v" },
+      ];
+    }
+    if (moduleId === "calculus") {
+      return [
+        { color: palette.curve, label: `f(x) = ${fnExpr}` },
+        { color: palette.deriv, label: `f'(x) · f'(${fmt(calcX0, 1)}) = ${fmt(calcMetrics.fp, 2)}` },
+        { color: palette.tangent, label: `Tangente en a = ${fmt(calcX0, 1)}` },
+        { color: palette.integral, label: `∫[${fmt(intBounds[0], 1)} ; ${fmt(intBounds[1], 1)}] = ${fmt(calcMetrics.integralVal, 2)}` },
+      ];
+    }
+    if (moduleId === "proba") {
+      return [
+        { color: palette.curve, label: `Densité ${probaMetrics.lawLabel}` },
+        { color: palette.integral, label: `P(${fmt(probaMetrics.lo, 1)} ≤ X ≤ ${fmt(probaMetrics.hi, 1)}) = ${fmt(probaMetrics.pInterval, 3)}` },
+        { color: palette.tangent, label: `E(X) = ${fmt(probaMetrics.mean, 2)} · σ = ${fmt(probaMetrics.std, 2)}` },
+      ];
+    }
+    const items: Array<{ color: string; label: string }> = [];
+    for (const v of spec?.vectors ?? []) {
+      items.push({ color: v.color || "#fbbf24", label: v.label || `${v.from}→${v.to}` });
+    }
+    for (const f of spec?.functions ?? []) {
+      items.push({ color: f.color || "#34d399", label: f.label || f.fn });
+    }
+    for (const pt of customPoints.slice(0, 4)) {
+      items.push({
+        color: pt.color || accentHex,
+        label: `${pt.label ?? pt.name}(${fmt(pt.coords[0], 1)} ; ${fmt(pt.coords[1], 1)})`,
+      });
+    }
+    return items;
+  }, [
+    accentHex,
+    angleUnit,
+    calcMetrics.fp,
+    calcMetrics.integralVal,
+    calcX0,
+    customPoints,
+    fnExpr,
+    intBounds,
+    moduleId,
+    palette,
+    probaMetrics,
+    spec?.functions,
+    spec?.vectors,
+    trigMetrics,
+    trigRadius,
+    vectorMetrics.proj,
+  ]);
+
+  const cardShellClass = isFullscreen
     ? isLight
-      ? "border-black/10 bg-transparent text-slate-900"
-      : "border-white/12 bg-transparent text-white"
-    : isLight
-      ? "border-slate-200 bg-white text-slate-900"
-      : "border-white/10 bg-[#0c0d10] text-white";
+      ? "border-slate-200 bg-white/95 text-slate-900 shadow-2xl backdrop-blur-xl"
+      : "border-white/15 bg-[#090a0e]/95 text-white shadow-2xl backdrop-blur-xl"
+    : isTransparent
+      ? isLight
+        ? "border-black/10 bg-transparent text-slate-900"
+        : "border-white/12 bg-transparent text-white"
+      : isLight
+        ? "border-slate-200 bg-white text-slate-900"
+        : "border-white/10 bg-[#0c0d10] text-white";
 
   const controlSurfaceClass = isLight
-    ? "border-black/10 bg-white/85 text-slate-800 backdrop-blur-md"
-    : "border-white/12 bg-black/65 text-zinc-100 backdrop-blur-md";
+    ? "border-black/10 bg-white/85 text-slate-800 backdrop-blur-md hover:bg-slate-100"
+    : "border-white/12 bg-black/65 text-zinc-100 backdrop-blur-md hover:bg-white/12";
 
   const navBtnClass = `inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors whitespace-nowrap ${
     isLight
@@ -1473,763 +1718,351 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
   ];
 
   return (
-    <div
-      className={`rounded-2xl border p-3 sm:p-4 ${cardShellClass} ${className}`}
-      style={{ backgroundColor: isTransparent ? "transparent" : undefined }}
-    >
-      {/* Top Studio Header & Module Switcher */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-sm">
-          <span
-            className="text-[11px] font-semibold tracking-wide uppercase whitespace-nowrap"
-            style={{ color: accentHex }}
-          >
-            Studio JSXGraph · 2D
-          </span>
-          {spec?.title && (
-            <>
-              <span aria-hidden="true" className="opacity-35">·</span>
-              <span className="truncate font-semibold">{spec.title}</span>
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setShowAxes((a) => !a);
-              setShowGrid((g) => !g);
-            }}
-            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${controlSurfaceClass}`}
-            title="Afficher ou masquer les axes et la grille"
-          >
-            <span>{showAxes && showGrid ? "Grille : ON" : "Grille : OFF"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setFrameType((prev) =>
-                prev === "orthonormal"
-                  ? "trig-pi"
-                  : prev === "trig-pi"
-                    ? "minimal"
-                    : "orthonormal"
-              )
-            }
-            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${controlSurfaceClass}`}
-            title="Changer le type de repère"
-          >
-            <Grid3X3 className="size-3" />
-            <span>
-              {frameType === "orthonormal"
-                ? "Repère orthonormé"
-                : frameType === "trig-pi"
-                  ? "Repère en π"
-                  : "Fond épuré"}
-            </span>
-          </button>
-
-          {onInsertToBoard && (
-            <button
-              type="button"
-              onClick={() => onInsertToBoard(buildSummaryText())}
-              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90"
-              style={{
-                backgroundColor: accentHex,
-                borderColor: accentHex,
-                color: "#090b10",
-              }}
-            >
-              <PlusCircle className="size-3" />
-              <span>Insérer au tableau</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {allowModeSwitch && (
+    <>
+      {isFullscreen && (
         <div
-          role="tablist"
-          aria-label="Modules mathématiques JSXGraph"
-          className="mb-3 flex flex-wrap items-center gap-1.5"
-        >
-          {moduleTabs.map((tab) => {
-            const active = moduleId === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setModuleId(tab.id)}
-                className={`inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? isLight
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-white bg-white text-black"
-                    : controlSurfaceClass
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-          {spec && customPoints.length > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={moduleId === "custom"}
-              onClick={() => setModuleId("custom")}
-              className={`inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
-                moduleId === "custom"
-                  ? isLight
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-white bg-white text-black"
-                  : controlSurfaceClass
-              }`}
-            >
-              <span>Figure JSON</span>
-            </button>
-          )}
-        </div>
+          className="fixed inset-0 z-[255] bg-black/75 backdrop-blur-md"
+          onClick={() => setIsFullscreen(false)}
+          aria-hidden="true"
+        />
       )}
 
-      {/* Two-zone layout: Transparent Interactive Stage + Modular Control & Readout Deck */}
       <div
-        className={`grid gap-3 ${
-          compact ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-[1.55fr_1fr]"
-        }`}
+        className={
+          isFullscreen
+            ? `fixed inset-3 z-[260] flex flex-col rounded-2xl border p-4 sm:inset-6 sm:p-5 ${cardShellClass}`
+            : `rounded-2xl border p-3 sm:p-4 ${cardShellClass} ${className}`
+        }
+        style={{ backgroundColor: !isFullscreen && isTransparent ? "transparent" : undefined }}
       >
-        {/* Interactive Stage with true transparent background & dedicated pan/zoom/orbit overlay */}
+        {/* En-tête propre isolé au-dessus du graphe (zéro chevauchement avec le repère) */}
+        <div className="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] pb-3">
+          <div className="min-w-[180px] flex-1 text-sm leading-snug">
+            <h4 className="font-semibold text-balance">{resolvedTitle}</h4>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {moduleId === "trig" && (
+              <div
+                className={`inline-flex h-7 items-center rounded-lg border p-0.5 text-[11px] ${
+                  isLight ? "border-black/10 bg-black/[0.03]" : "border-white/12 bg-white/[0.04]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setAngleUnit("deg")}
+                  className={`h-5.5 cursor-pointer rounded-md px-2 font-medium transition-colors ${
+                    angleUnit === "deg"
+                      ? isLight
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-black"
+                      : "opacity-70 hover:opacity-100"
+                  }`}
+                >
+                  Degrés
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAngleUnit("rad")}
+                  className={`h-5.5 cursor-pointer rounded-md px-2 font-medium transition-colors ${
+                    angleUnit === "rad"
+                      ? isLight
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-black"
+                      : "opacity-70 hover:opacity-100"
+                  }`}
+                >
+                  Radians
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowAxes((a) => !a)}
+              className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${controlSurfaceClass}`}
+              title="Afficher ou masquer les axes O, x, y"
+            >
+              <span>{showAxes ? "Axes : ON" : "Axes : OFF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGrid((g) => !g)}
+              className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${controlSurfaceClass}`}
+              title="Afficher ou masquer la grille"
+            >
+              <Grid3X3 className="size-3" />
+              <span>{showGrid ? "Grille : ON" : "Grille : OFF"}</span>
+            </button>
+
+            {/* Menu d'intervalles & pas des graduations (⋯) */}
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setIntervalMenuOpen((o) => !o)}
+                className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors ${controlSurfaceClass}`}
+                title="Intervalles et graduations"
+                aria-label="Intervalles et graduations"
+                aria-expanded={intervalMenuOpen}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+
+              {intervalMenuOpen && (
+                <div
+                  className={`absolute top-8.5 right-0 z-40 w-56 rounded-xl border p-2 shadow-xl backdrop-blur-xl ${
+                    isLight
+                      ? "border-black/12 bg-white/95 text-slate-900"
+                      : "border-white/14 bg-[#111319]/95 text-white"
+                  }`}
+                >
+                  <div className="px-2 py-1 text-[10px] font-semibold tracking-wider uppercase opacity-60">
+                    Intervalle du repère
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {INTERVAL_PRESETS.map((preset) => {
+                      const active =
+                        customBbox &&
+                        Math.abs(customBbox[0] - preset.bbox[0]) < 0.1 &&
+                        Math.abs(tickStep - preset.tickStep) < 0.05;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyIntervalPreset(preset)}
+                          className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                            active
+                              ? isLight
+                                ? "bg-slate-900 text-white"
+                                : "bg-white/15 text-white"
+                              : isLight
+                                ? "hover:bg-slate-100"
+                                : "hover:bg-white/[0.08]"
+                          }`}
+                        >
+                          <span>{preset.label}</span>
+                          {active && <Check className="size-3" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-2 border-t border-[var(--border-subtle)] pt-2">
+                    <div className="px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase opacity-60">
+                      Pas des graduations
+                    </div>
+                    <div className="flex flex-wrap gap-1 px-1">
+                      {TICK_STEPS.map((st) => {
+                        const isCur = Math.abs(tickStep - st.value) < 0.02;
+                        return (
+                          <button
+                            key={st.label}
+                            type="button"
+                            onClick={() => {
+                              setTickStep(st.value);
+                              setFrameType(st.isPi ? "trig-pi" : "orthonormal");
+                              setIntervalMenuOpen(false);
+                            }}
+                            className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                              isCur
+                                ? "border-sky-400 bg-sky-500/20 text-sky-400"
+                                : "border-[var(--border-subtle)] opacity-80 hover:opacity-100"
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${controlSurfaceClass}`}
+              title={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
+              aria-label={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
+            >
+              {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+              <span className="hidden sm:inline">{isFullscreen ? "Réduire" : "Plein écran"}</span>
+            </button>
+
+            {onInsertToBoard && (
+              <button
+                type="button"
+                onClick={() => onInsertToBoard(buildSummaryText())}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: accentHex,
+                  borderColor: accentHex,
+                  color: "#090b10",
+                }}
+              >
+                <PlusCircle className="size-3" />
+                <span>Insérer au tableau</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Sélecteur de module (affiché uniquement dans le tiroir autonome du Tableau blanc) */}
+        {allowModeSwitch && (
+          <div
+            role="tablist"
+            aria-label="Modules mathématiques JSXGraph"
+            className="mb-2.5 flex flex-wrap items-center gap-1.5"
+          >
+            {moduleTabs.map((tab) => {
+              const active = moduleId === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setModuleId(tab.id);
+                    setUserBbox(null);
+                    setTickStep(tab.id === "trig" ? 0.5 : 1);
+                  }}
+                  className={`inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? isLight
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-white bg-white text-black"
+                      : controlSurfaceClass
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Légende simplifiée par couleur en haut du graphe */}
+        {legendItems.length > 0 && (
+          <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px]">
+            {legendItems.map((item, idx) => (
+              <span key={idx} className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                <span
+                  className="inline-block size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+                {item.mathValue ? (
+                  <span style={{ color: item.color }}>
+                    {item.prefix}
+                    <StackedMathValue value={item.mathValue} />
+                  </span>
+                ) : (
+                  <span>{item.label}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Espace JSXGraph en lecture seule (déplacement & zoom uniquement) */}
         <div
+          ref={stageWrapRef}
           className={`relative overflow-hidden rounded-xl border ${
             isLight ? "border-black/12" : "border-white/12"
-          }`}
+          } ${isFullscreen ? "min-h-0 flex-1" : ""}`}
           style={{ backgroundColor: "transparent" }}
         >
           <div
             id={boardId}
             className={`jxgbox ${isTransparent ? "jxg-transparent" : ""} w-full ${
-              compact ? "h-[310px]" : "h-[370px]"
+              isFullscreen
+                ? "h-full min-h-[420px]"
+                : moduleId === "trig"
+                  ? compact
+                    ? "h-[365px]"
+                    : "h-[410px]"
+                  : compact
+                    ? "h-[330px]"
+                    : "h-[380px]"
             }`}
-            aria-label={`Espace interactif JSXGraph (${moduleId})`}
+            aria-label={`Repère interactif (${moduleId})`}
           />
 
-          {/* Top-Left Live Hint */}
-          <div
-            className={`pointer-events-none absolute top-2.5 left-2.5 rounded-lg border px-2 py-1 text-[10.5px] font-medium ${controlSurfaceClass}`}
-          >
-            Déplacer les points directement sur le repère
-          </div>
-
-          {/* Dedicated Optimized Navigation Pad (Bottom-Right) */}
+          {/* Contrôles de déplacement & zoom (Bas-droite) */}
           <div className="absolute right-2.5 bottom-2.5 z-20 flex items-center gap-1">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => pan2D(-0.18, 0)}
-                className={navBtnClass}
-                title="Déplacer à gauche"
-                aria-label="Déplacer à gauche"
-              >
-                <ArrowLeft className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => pan2D(0, 0.18)}
-                className={navBtnClass}
-                title="Déplacer en haut"
-                aria-label="Déplacer en haut"
-              >
-                <ArrowUp className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => pan2D(0, -0.18)}
-                className={navBtnClass}
-                title="Déplacer en bas"
-                aria-label="Déplacer en bas"
-              >
-                <ArrowDown className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => pan2D(0.18, 0)}
-                className={navBtnClass}
-                title="Déplacer à droite"
-                aria-label="Déplacer à droite"
-              >
-                <ArrowRight className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => zoom2D(0.8)}
-                className={navBtnClass}
-                title="Zoomer"
-                aria-label="Zoomer"
-              >
-                <ZoomIn className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => zoom2D(1.25)}
-                className={navBtnClass}
-                title="Dézoomer"
-                aria-label="Dézoomer"
-              >
-                <ZoomOut className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={resetView}
-                className={navBtnClass}
-                title="Recentrer le repère"
-                aria-label="Recentrer le repère"
-              >
-                <LocateFixed className="size-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => pan2D(-0.18, 0)}
+              className={navBtnClass}
+              title="Déplacer à gauche"
+              aria-label="Déplacer à gauche"
+            >
+              <ArrowLeft className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pan2D(0, 0.18)}
+              className={navBtnClass}
+              title="Déplacer en haut"
+              aria-label="Déplacer en haut"
+            >
+              <ArrowUp className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pan2D(0, -0.18)}
+              className={navBtnClass}
+              title="Déplacer en bas"
+              aria-label="Déplacer en bas"
+            >
+              <ArrowDown className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pan2D(0.18, 0)}
+              className={navBtnClass}
+              title="Déplacer à droite"
+              aria-label="Déplacer à droite"
+            >
+              <ArrowRight className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => zoom2D(0.8)}
+              className={navBtnClass}
+              title="Zoomer"
+              aria-label="Zoomer"
+            >
+              <ZoomIn className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => zoom2D(1.25)}
+              className={navBtnClass}
+              title="Dézoomer"
+              aria-label="Dézoomer"
+            >
+              <ZoomOut className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              className={navBtnClass}
+              title="Recentrer le repère"
+              aria-label="Recentrer le repère"
+            >
+              <LocateFixed className="size-3.5" />
+            </button>
           </div>
         </div>
 
-        {/* Modular Parameter Controls & Live Synced Readouts */}
-        <div
-          className={`flex flex-col gap-3 rounded-xl border p-3 ${
-            isLight
-              ? "border-black/10 bg-black/[0.025]"
-              : "border-white/10 bg-white/[0.03]"
-          }`}
-        >
-          {/* Module: TRIG */}
-          {moduleId === "trig" && (
-            <>
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Angle θ</div>
-                  <div className="text-sm font-semibold">
-                    {fmt(trigMetrics.deg, 1)}° ·{" "}
-                    <span style={{ color: accentHex }}>
-                      {trigMetrics.exact?.rad ?? `${fmt(trigMetrics.rad, 3)} rad`}
-                    </span>
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">cos(θ)</div>
-                  <div className="text-sm font-semibold text-emerald-400">
-                    {trigMetrics.exact?.cos ?? fmt(trigMetrics.cos, 4)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">sin(θ)</div>
-                  <div className="text-sm font-semibold text-rose-400">
-                    {trigMetrics.exact?.sin ?? fmt(trigMetrics.sin, 4)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">tan(θ)</div>
-                  <div className="text-sm font-semibold text-amber-400">
-                    {trigMetrics.exact?.tan ?? fmt(trigMetrics.tan, 4)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label htmlFor={`${boardId}-angle`} className="font-medium">
-                    Angle θ (degrés)
-                  </label>
-                  <span className="tabular-nums font-semibold">
-                    {fmt(trigMetrics.deg, 1)}°
-                  </span>
-                </div>
-                <input
-                  id={`${boardId}-angle`}
-                  type="range"
-                  min={0}
-                  max={360}
-                  step={0.5}
-                  value={trigMetrics.deg}
-                  onChange={(e) => setAngleDeg(Number(e.target.value))}
-                  className="w-full accent-sky-400"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label htmlFor={`${boardId}-radius`} className="font-medium">
-                    Rayon du cercle R
-                  </label>
-                  <span className="tabular-nums font-semibold">{fmt(trigRadius, 1)}</span>
-                </div>
-                <input
-                  id={`${boardId}-radius`}
-                  type="range"
-                  min={1}
-                  max={3}
-                  step={0.5}
-                  value={trigRadius}
-                  onChange={(e) => setTrigRadius(Number(e.target.value))}
-                  className="w-full accent-sky-400"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 text-[11px] font-medium opacity-70">
-                  Angles remarquables
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {[0, 30, 45, 60, 90, 120, 135, 150, 180, 270].map((d) => {
-                    const meta = REMARKABLE_TRIG.find((r) => r.deg === d);
-                    const isActive = Math.abs(trigMetrics.deg - d) <= 0.6;
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setAngleDeg(d)}
-                        className={`h-6.5 cursor-pointer rounded-md border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                          isActive
-                            ? "border-sky-400 bg-sky-500/20 text-sky-300"
-                            : "border-[var(--border-subtle)] hover:bg-[var(--surface-subtle)]"
-                        }`}
-                      >
-                        {meta?.rad ?? `${d}°`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showTrigTangent}
-                    onChange={(e) => setShowTrigTangent(e.target.checked)}
-                  />
-                  <span>Axe & tangente tan(θ)</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showTrigWaves}
-                    onChange={(e) => setShowTrigWaves(e.target.checked)}
-                  />
-                  <span>Courbes sin / cos</span>
-                </label>
-              </div>
-            </>
-          )}
-
-          {/* Module: VECTORS */}
-          {moduleId === "vectors" && (
-            <>
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Produit scalaire u · v</div>
-                  <div className="text-sm font-semibold text-sky-400">
-                    {fmt(vectorMetrics.dot, 2)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Angle (u, v)</div>
-                  <div className="text-sm font-semibold">
-                    {fmt(vectorMetrics.angle, 1)}°
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Normes ‖u‖ / ‖v‖</div>
-                  <div className="text-xs font-semibold">
-                    {fmt(vectorMetrics.normU, 2)} / {fmt(vectorMetrics.normV, 2)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Proj. orthogonale H</div>
-                  <div className="text-xs font-semibold text-amber-400">
-                    ({fmt(vectorMetrics.proj[0], 2)} ; {fmt(vectorMetrics.proj[1], 2)})
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-sky-400">
-                    u = OA ({fmt(vecA[0], 1)} ; {fmt(vecA[1], 1)})
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={vecA[0]}
-                      onChange={(e) => setVecA([Number(e.target.value), vecA[1]])}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                      aria-label="Composante x de u"
-                    />
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={vecA[1]}
-                      onChange={(e) => setVecA([vecA[0], Number(e.target.value)])}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                      aria-label="Composante y de u"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-violet-400">
-                    v = OB ({fmt(vecB[0], 1)} ; {fmt(vecB[1], 1)})
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={vecB[0]}
-                      onChange={(e) => setVecB([Number(e.target.value), vecB[1]])}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                      aria-label="Composante x de v"
-                    />
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={vecB[1]}
-                      onChange={(e) => setVecB([vecB[0], Number(e.target.value)])}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                      aria-label="Composante y de v"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5 text-xs">
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showSumVec}
-                    onChange={(e) => setShowSumVec(e.target.checked)}
-                  />
-                  <span>Somme vectorielle u + v</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showProjVec}
-                    onChange={(e) => setShowProjVec(e.target.checked)}
-                  />
-                  <span>Projection orthogonale de u sur v</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showNormalVec}
-                    onChange={(e) => setShowNormalVec(e.target.checked)}
-                  />
-                  <span>Vecteur normal n ⊥ v</span>
-                </label>
-              </div>
-            </>
-          )}
-
-          {/* Module: CALCULUS */}
-          {moduleId === "calculus" && (
-            <>
-              <div>
-                <label
-                  htmlFor={`${boardId}-fn`}
-                  className="mb-1 block text-[11px] font-medium opacity-75"
-                >
-                  Fonction f(x)
-                </label>
-                <input
-                  id={`${boardId}-fn`}
-                  type="text"
-                  value={fnExpr}
-                  onChange={(e) => setFnExpr(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none focus:border-sky-400"
-                  placeholder="ex: x^2 - 2 ou sin(x)"
-                />
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {CALCULUS_PRESETS.map((p) => (
-                    <button
-                      key={p.expr}
-                      type="button"
-                      onClick={() => setFnExpr(p.expr)}
-                      className="h-6 cursor-pointer rounded-md border border-[var(--border-subtle)] px-2 text-[10.5px] font-medium whitespace-nowrap hover:bg-[var(--surface-subtle)]"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">f(a) en a = {fmt(calcX0, 2)}</div>
-                  <div className="text-sm font-semibold text-sky-400">
-                    {fmt(calcMetrics.fx, 3)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Dérivée f&apos;(a)</div>
-                  <div className="text-sm font-semibold text-amber-400">
-                    {fmt(calcMetrics.fp, 3)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">
-                    ∫[{fmt(intBounds[0], 1)} ; {fmt(intBounds[1], 1)}] f(t) dt
-                  </div>
-                  <div className="text-sm font-semibold text-emerald-400">
-                    {fmt(calcMetrics.integralVal, 3)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Courbure κ(a)</div>
-                  <div className="text-sm font-semibold text-rose-400">
-                    {fmt(calcMetrics.kappa, 3)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between text-xs">
-                  <label htmlFor={`${boardId}-x0`} className="font-medium">
-                    Abscisse du point M (a)
-                  </label>
-                  <span className="tabular-nums font-semibold">{fmt(calcX0, 2)}</span>
-                </div>
-                <input
-                  id={`${boardId}-x0`}
-                  type="range"
-                  min={-4}
-                  max={4}
-                  step={0.05}
-                  value={calcX0}
-                  onChange={(e) => setCalcX0(Number(e.target.value))}
-                  className="w-full accent-amber-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showTangent}
-                    onChange={(e) => setShowTangent(e.target.checked)}
-                  />
-                  <span>Tangente</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showDerivative}
-                    onChange={(e) => setShowDerivative(e.target.checked)}
-                  />
-                  <span>Courbe f&apos;(x)</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showIntegral}
-                    onChange={(e) => setShowIntegral(e.target.checked)}
-                  />
-                  <span>Intégrale ∫ f</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={showCurvature}
-                    onChange={(e) => setShowCurvature(e.target.checked)}
-                  />
-                  <span>Cercle osculateur</span>
-                </label>
-              </div>
-            </>
-          )}
-
-          {/* Module: PROBA */}
-          {moduleId === "proba" && (
-            <>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: "normal", label: "Normale 𝒩(μ, σ²)" },
-                    { id: "exponential", label: "Exponentielle ℰ(λ)" },
-                    { id: "uniform", label: "Uniforme 𝒰(a, b)" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setProbaLaw(item.id);
-                      if (item.id === "exponential") setProbaBounds([0.4, 2.2]);
-                      else if (item.id === "uniform") setProbaBounds([-1, 1.5]);
-                      else setProbaBounds([-1, 1]);
-                    }}
-                    className={`h-7 cursor-pointer rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap ${
-                      probaLaw === item.id
-                        ? "border-sky-400 bg-sky-500/20 text-sky-300"
-                        : "border-[var(--border-subtle)]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                <div className="col-span-2 rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">
-                    P({fmt(probaMetrics.lo, 2)} ≤ X ≤ {fmt(probaMetrics.hi, 2)}) · {probaMetrics.lawLabel}
-                  </div>
-                  <div className="text-base font-bold text-emerald-400">
-                    {fmt(probaMetrics.pInterval, 4)} ({fmt(probaMetrics.pInterval * 100, 2)} %)
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Espérance E(X)</div>
-                  <div className="text-sm font-semibold">{fmt(probaMetrics.mean, 2)}</div>
-                </div>
-                <div className="rounded-lg border border-[var(--border-subtle)] p-2">
-                  <div className="text-[10.5px] opacity-65">Écart-type σ(X)</div>
-                  <div className="text-sm font-semibold">{fmt(probaMetrics.std, 2)}</div>
-                </div>
-              </div>
-
-              {probaLaw === "normal" && (
-                <div className="flex flex-col gap-2 text-xs">
-                  <div>
-                    <div className="flex justify-between">
-                      <span>Moyenne μ</span>
-                      <span className="tabular-nums font-semibold">{fmt(mu, 2)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-2.5}
-                      max={2.5}
-                      step={0.1}
-                      value={mu}
-                      onChange={(e) => setMu(Number(e.target.value))}
-                      className="w-full accent-sky-400"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between">
-                      <span>Écart-type σ</span>
-                      <span className="tabular-nums font-semibold">{fmt(sigma, 2)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.2}
-                      step={0.05}
-                      value={sigma}
-                      onChange={(e) => setSigma(Number(e.target.value))}
-                      className="w-full accent-sky-400"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {probaLaw === "exponential" && (
-                <div className="text-xs">
-                  <div className="flex justify-between">
-                    <span>Paramètre λ</span>
-                    <span className="tabular-nums font-semibold">{fmt(lambda, 2)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.25}
-                    max={2.5}
-                    step={0.05}
-                    value={lambda}
-                    onChange={(e) => setLambda(Number(e.target.value))}
-                    className="w-full accent-sky-400"
-                  />
-                </div>
-              )}
-
-              {probaLaw === "uniform" && (
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-[11px] opacity-70">Borne inf</span>
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={uniRange[0]}
-                      onChange={(e) => setUniRange([Number(e.target.value), uniRange[1]])}
-                      className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[11px] opacity-70">Borne sup</span>
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={uniRange[1]}
-                      onChange={(e) => setUniRange([uniRange[0], Number(e.target.value)])}
-                      className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span className="text-[11px] opacity-70">Borne a</span>
-                  <input
-                    type="number"
-                    step={0.1}
-                    value={probaBounds[0]}
-                    onChange={(e) =>
-                      setProbaBounds([Number(e.target.value), probaBounds[1]])
-                    }
-                    className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] opacity-70">Borne b</span>
-                  <input
-                    type="number"
-                    step={0.1}
-                    value={probaBounds[1]}
-                    onChange={(e) =>
-                      setProbaBounds([probaBounds[0], Number(e.target.value)])
-                    }
-                    className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2 py-1 tabular-nums"
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Module: CUSTOM JSON */}
-          {moduleId === "custom" && (
-            <div className="flex flex-col gap-2 text-xs">
-              <div className="font-medium opacity-75">
-                Points manipulables ({customReadout.length})
-              </div>
-              {customReadout.map((pt, idx) => (
-                <div
-                  key={`${pt.name}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 tabular-nums"
-                >
-                  <span className="font-semibold">{pt.name}</span>
-                  <span>
-                    ({fmt(pt.x, 2)} ; {fmt(pt.y, 2)})
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {spec?.caption && (
+          <p className="mt-2.5 text-[11.5px] opacity-70">{spec.caption}</p>
+        )}
       </div>
-
-      {spec?.caption && (
-        <p className="mt-2.5 text-[11.5px] opacity-70">{spec.caption}</p>
-      )}
-    </div>
+    </>
   );
 });

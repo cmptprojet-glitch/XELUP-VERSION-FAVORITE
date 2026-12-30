@@ -22,6 +22,12 @@ import {
   type AssistantVoiceOption,
 } from "./assistantVoiceStore";
 import { apiFetch } from "./requestGuard";
+import {
+  buildVoiceAudioCacheKey,
+  encodePcm16ToWav,
+  getCachedVoiceAudio,
+  setCachedVoiceAudio,
+} from "./voiceAudioCache";
 
 export type VoiceEngineKind =
   | "gemini-stream"
@@ -84,6 +90,12 @@ export interface OrchestrateVoiceOptions {
   rateMultiplier?: number;
   onStart?: (engine: VoiceEngineKind) => void;
   onBoundary?: (charIndex: number) => void;
+  onProgress?: (info: {
+    currentSec: number;
+    totalSec: number;
+    ratio: number;
+    charIndex: number;
+  }) => void;
   onFallback?: (reason: string, voice: AssistantVoiceOption) => void;
   onEnd?: () => void;
   onError?: (err: Error) => void;
@@ -650,10 +662,47 @@ export function orchestrateVoiceSpeak(
   let fallbackAudio: HTMLAudioElement | null = null;
   let fallbackUrl: string | null = null;
   let backupHandle: ReturnType<typeof playBrowserBackupSpeech> | null = null;
+  let progressRaf = 0;
+
+  const stopProgressLoop = () => {
+    if (progressRaf) {
+      window.cancelAnimationFrame(progressRaf);
+      progressRaf = 0;
+    }
+  };
+
+  /**
+   * Maps a playback time ratio [0..1] onto exact character offsets weighted by
+   * word length and punctuation pauses for ultra-accurate word cursor sync.
+   */
+  const estimateCharIndexAtRatio = (spokenText: string, ratio: number): number => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const matches = Array.from(spokenText.matchAll(/\S+/g));
+    if (matches.length === 0) return 0;
+    const weights: number[] = [];
+    let totalWeight = 0;
+    for (const m of matches) {
+      const w = m[0];
+      const punctPause = /[.!?…]$/.test(w) ? 3.2 : /[,;:]$/.test(w) ? 1.5 : 0;
+      const weight = Math.max(2, w.length) + punctPause;
+      weights.push(weight);
+      totalWeight += weight;
+    }
+    const target = clamped * totalWeight;
+    let acc = 0;
+    for (let i = 0; i < matches.length; i += 1) {
+      acc += weights[i];
+      if (acc >= target) {
+        return matches[i].index ?? 0;
+      }
+    }
+    return matches[matches.length - 1].index ?? 0;
+  };
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    stopProgressLoop();
     try {
       internalAbort.abort();
     } catch {
@@ -738,15 +787,16 @@ export function orchestrateVoiceSpeak(
   const schedulePcmBase64 = (
     b64: string,
     sampleRate: number,
-    onFirstChunk: () => void
-  ) => {
-    if (stopped || !b64) return;
+    onFirstChunk: () => void,
+    pcmCollector?: Uint8Array[]
+  ): number => {
+    if (stopped || !b64) return 0;
     if (!audioCtx) {
       const AudioCtxCtor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
           .webkitAudioContext;
-      if (!AudioCtxCtor) return;
+      if (!AudioCtxCtor) return 0;
       audioCtx = new AudioCtxCtor({ sampleRate });
       nextPlayTime = audioCtx.currentTime + 0.025;
     }
@@ -757,9 +807,9 @@ export function orchestrateVoiceSpeak(
     const bin = atob(b64);
     const totalLen = bin.length + (leftoverByte !== null ? 1 : 0);
     const usableBytes = totalLen - (totalLen % 2);
-    if (usableBytes <= 0) {
+    if (!usableBytes) {
       if (bin.length === 1) leftoverByte = bin.charCodeAt(0);
-      return;
+      return 0;
     }
 
     const rawBytes = new Uint8Array(usableBytes);
@@ -774,6 +824,9 @@ export function orchestrateVoiceSpeak(
     }
     if (readIdx < bin.length) {
       leftoverByte = bin.charCodeAt(readIdx);
+    }
+    if (pcmCollector) {
+      pcmCollector.push(rawBytes);
     }
 
     const sampleCount = usableBytes / 2;
@@ -802,13 +855,15 @@ export function orchestrateVoiceSpeak(
     }
 
     const startAt = Math.max(audioCtx.currentTime + 0.01, nextPlayTime);
-    nextPlayTime = startAt + buffer.duration / playbackRate;
+    const playedDur = buffer.duration / playbackRate;
+    nextPlayTime = startAt + playedDur;
     scheduledSources.add(src);
     src.onended = () => {
       scheduledSources.delete(src);
     };
     src.start(startAt);
     onFirstChunk();
+    return playedDur;
   };
 
   const tripCooldown = (retryAfterSec?: number) => {
@@ -908,6 +963,86 @@ export function orchestrateVoiceSpeak(
         return;
       }
 
+      const ttsLangCode = lang === "en" ? "en-US" : "fr-FR";
+      const audioCacheKey = buildVoiceAudioCacheKey(
+        voice.geminiVoice,
+        ttsLangCode,
+        validatedText
+      );
+
+      const playBlobAudioWithProgress = async (
+        blob: Blob,
+        engineKind: VoiceEngineKind
+      ) => {
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.preload = "auto";
+        audio.playbackRate = playbackRate;
+        if (stopped || internalAbort.signal.aborted) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        fallbackAudio = audio;
+        fallbackUrl = url;
+        activeEngine = engineKind;
+        currentEngine = engineKind;
+        currentPhase = "playing";
+        notifyState();
+
+        const estWordCount = Math.max(1, validatedText.split(/\s+/).length);
+        const fallbackDurSec = Math.max(1.2, estWordCount / (2.75 * playbackRate));
+        let lastEmittedChar = -1;
+
+        const syncAudioProgress = () => {
+          if (stopped) return;
+          if (!paused && !audio.paused) {
+            const rawDur =
+              Number.isFinite(audio.duration) && audio.duration > 0.2
+                ? audio.duration
+                : fallbackDurSec;
+            const totalSec = rawDur / playbackRate;
+            const currentSec = Math.min(totalSec, audio.currentTime / playbackRate);
+            const ratio = Math.max(0, Math.min(1, audio.currentTime / Math.max(0.2, rawDur)));
+            const charIndex = estimateCharIndexAtRatio(validatedText, ratio);
+            opts.onProgress?.({ currentSec, totalSec, ratio, charIndex });
+            if (charIndex !== lastEmittedChar) {
+              lastEmittedChar = charIndex;
+              opts.onBoundary?.(charIndex);
+            }
+          }
+          if (!stopped) {
+            progressRaf = window.requestAnimationFrame(syncAudioProgress);
+          }
+        };
+
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            stopProgressLoop();
+            resolve();
+          };
+          audio.onplaying = () => {
+            if (!progressRaf) {
+              opts.onStart?.(engineKind);
+              progressRaf = window.requestAnimationFrame(syncAudioProgress);
+            }
+          };
+          audio.onended = finish;
+          audio.onerror = finish;
+          void audio.play().catch(finish);
+        });
+      };
+
+      // Check persistent local audio cache FIRST (zero quota & 0ms startup, even if offline or during cooldown!)
+      const cachedAudio = await getCachedVoiceAudio(audioCacheKey);
+      if (cachedAudio && !stopped && !internalAbort.signal.aborted) {
+        await playBlobAudioWithProgress(cachedAudio.blob, "gemini-unary");
+        if (!stopped) opts.onEnd?.();
+        return;
+      }
+
       if (isGeminiTtsInCooldown()) {
         await runBrowserBackup(
           "Voix HD indisponible : bascule immédiate sur la voix classique d'origine.",
@@ -934,7 +1069,7 @@ export function orchestrateVoiceSpeak(
             body: JSON.stringify({
               text: validatedText.slice(0, 2200),
               voice: voice.geminiVoice,
-              language: lang === "en" ? "en-US" : "fr-FR",
+              language: ttsLangCode,
               style: voiceStyle,
             }),
           });
@@ -966,6 +1101,39 @@ export function orchestrateVoiceSpeak(
           let sampleRate = 24000;
           let receivedAnyChunk = false;
           let firstNotified = false;
+          let streamStartCtxTime = 0;
+          let streamCompleted = false;
+          const pcmCollector: Uint8Array[] = [];
+          const estWords = Math.max(1, validatedText.split(/\s+/).length);
+          const baselineTotalSec = Math.max(1.2, estWords / (2.75 * playbackRate));
+          let lastEmittedStreamChar = -1;
+
+          const syncStreamProgress = () => {
+            if (stopped) return;
+            const ctx = audioCtx as AudioContext | null;
+            if (ctx && !paused && firstNotified) {
+              const elapsedSec = Math.max(0, ctx.currentTime - streamStartCtxTime);
+              const queuedDur = Math.max(0, nextPlayTime - streamStartCtxTime);
+              const totalSec = streamCompleted
+                ? Math.max(0.5, queuedDur)
+                : Math.max(queuedDur, baselineTotalSec);
+              const ratio = Math.max(0, Math.min(1, elapsedSec / Math.max(0.4, totalSec)));
+              const charIndex = estimateCharIndexAtRatio(validatedText, ratio);
+              opts.onProgress?.({
+                currentSec: Math.min(totalSec, elapsedSec),
+                totalSec,
+                ratio,
+                charIndex,
+              });
+              if (charIndex !== lastEmittedStreamChar) {
+                lastEmittedStreamChar = charIndex;
+                opts.onBoundary?.(charIndex);
+              }
+            }
+            if (!stopped) {
+              progressRaf = window.requestAnimationFrame(syncStreamProgress);
+            }
+          };
 
           while (!stopped) {
             const { value, done: readerDone } = await reader.read();
@@ -1003,30 +1171,54 @@ export function orchestrateVoiceSpeak(
                   receivedAnyChunk = true;
                   activeEngine = "gemini-stream";
                   currentEngine = "gemini-stream";
-                  schedulePcmBase64(payload.data, sampleRate, () => {
-                    if (!firstNotified) {
-                      firstNotified = true;
-                      currentPhase = "playing";
-                      notifyState();
-                      opts.onStart?.("gemini-stream");
-                    }
-                  });
+                  schedulePcmBase64(
+                    payload.data,
+                    sampleRate,
+                    () => {
+                      if (!firstNotified) {
+                        firstNotified = true;
+                        streamStartCtxTime = audioCtx ? audioCtx.currentTime : 0;
+                        currentPhase = "playing";
+                        notifyState();
+                        opts.onStart?.("gemini-stream");
+                        progressRaf = window.requestAnimationFrame(syncStreamProgress);
+                      }
+                    },
+                    pcmCollector
+                  );
                 }
               }
             }
           }
 
+          streamCompleted = true;
+          if (pcmCollector.length > 0 && !stopped) {
+            const wavBlob = encodePcm16ToWav(pcmCollector, sampleRate);
+            void setCachedVoiceAudio({
+              key: audioCacheKey,
+              blob: wavBlob,
+              mimeType: "audio/wav",
+            });
+          }
+
           if (receivedAnyChunk && !stopped) {
             geminiSucceeded = true;
             while (!stopped) {
+              if (paused) {
+                await new Promise((r) => window.setTimeout(r, 80));
+                continue;
+              }
               const ctx = audioCtx as AudioContext | null;
               if (!ctx || nextPlayTime <= ctx.currentTime + 0.03) break;
               await new Promise((r) => window.setTimeout(r, 40));
             }
+            stopProgressLoop();
           } else if (!stopped) {
+            stopProgressLoop();
             throw new Error("Aucun bloc audio reçu en streaming.");
           }
         } catch (streamErr) {
+          stopProgressLoop();
           if (stopped || (streamErr as Error)?.name === "AbortError") return;
           shouldSkipUnary = true;
           pushDiagnostic({
@@ -1049,7 +1241,7 @@ export function orchestrateVoiceSpeak(
             body: JSON.stringify({
               text: validatedText.slice(0, 2600),
               voice: voice.geminiVoice,
-              language: lang === "en" ? "en-US" : "fr-FR",
+              language: ttsLangCode,
               style: voiceStyle,
               title: opts.title || `assistant-${voice.id}`,
             }),
@@ -1075,30 +1267,17 @@ export function orchestrateVoiceSpeak(
           for (let i = 0; i < binary.length; i++) {
             bytes[i] = binary.charCodeAt(i);
           }
-          const blob = new Blob([bytes], { type: data.mimeType || "audio/wav" });
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          audio.preload = "auto";
-          audio.playbackRate = playbackRate;
-          if (stopped || internalAbort.signal.aborted) {
-            URL.revokeObjectURL(url);
-            return;
-          }
-          fallbackAudio = audio;
-          fallbackUrl = url;
-          activeEngine = "gemini-unary";
-          currentEngine = "gemini-unary";
-          currentPhase = "playing";
-          notifyState();
-          opts.onStart?.("gemini-unary");
-          geminiSucceeded = true;
-
-          await new Promise<void>((resolve) => {
-            audio.onended = () => resolve();
-            audio.onerror = () => resolve();
-            void audio.play().catch(() => resolve());
+          const mimeType = data.mimeType || "audio/wav";
+          const blob = new Blob([bytes], { type: mimeType });
+          void setCachedVoiceAudio({
+            key: audioCacheKey,
+            blob,
+            mimeType,
           });
+          geminiSucceeded = true;
+          await playBlobAudioWithProgress(blob, "gemini-unary");
         } catch (unaryErr) {
+          stopProgressLoop();
           if (stopped || (unaryErr as Error)?.name === "AbortError") return;
           pushDiagnostic({
             phase: "synthesizing",

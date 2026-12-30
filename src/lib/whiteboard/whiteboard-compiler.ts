@@ -348,7 +348,13 @@ function makeTextEl(
   const estWidth =
     opts?.width ??
     Math.max(54, Math.min(440, maxLineLen * fontSize * 0.62 + 16));
-  const estHeight = Math.max(fontSize * 1.4, lines.length * fontSize * 1.45);
+  const charsPerLine = opts?.width
+    ? Math.max(12, Math.floor(estWidth / (fontSize * 0.56)))
+    : Infinity;
+  const wrappedLines = Number.isFinite(charsPerLine)
+    ? lines.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / charsPerLine)), 0)
+    : lines.length;
+  const estHeight = Math.max(fontSize * 1.4, wrappedLines * fontSize * 1.45);
   return {
     id,
     type: "text",
@@ -415,7 +421,7 @@ function makeLineEl(
   };
 }
 
-function compileCommand(
+export function compileCommand(
   cmd: Record<string, unknown>,
   cmdIndex: number,
   isLight: boolean
@@ -1716,24 +1722,41 @@ function compileCommand(
 
     case "equation":
     case "steps": {
-      const x = snapCoordToGrid(num(cmd.x, 380));
+      const x = snapCoordToGrid(num(cmd.x, 400));
       const y = snapCoordToGrid(num(cmd.y, 40));
       const steps = strArr(cmd.steps ?? cmd.lines);
       const title = str(cmd.title);
       const highlightLast = cmd.highlightLast !== false;
-      const lineGap = 36;
       const grp = `eq-${cmdIndex}`;
       const grpLabel = title || "Calcul pas à pas";
 
-      // Compute roomy container card around the step list so the whole derivation looks clean & moves together
+      // Compute roomy container card with per-step wrapped height so lines never overlap or overflow
       const maxLen = Math.max(
         title.length,
         ...steps.map((s) => s.length),
         18
       );
-      const panelW = Math.max(240, Math.min(390, maxLen * 9 + 44));
-      const panelH =
-        (title ? 30 : 0) + Math.max(1, steps.length) * lineGap + 24;
+      const panelW = Math.max(300, Math.min(460, Math.round(maxLen * 8.6 + 48)));
+      const innerTextW = panelW - 36;
+      const titleCharsPerLine = Math.max(22, Math.floor((panelW - 32) / 8.2));
+      const titleLines = title
+        ? Math.max(title.split("\n").length, Math.ceil(title.length / titleCharsPerLine))
+        : 0;
+      const titleBlockH = title ? titleLines * 20 + 14 : 0;
+
+      const stepCharsPerLine = Math.max(22, Math.floor(innerTextW / 8.7));
+      const stepHeights = steps.map((step) => {
+        const lines = Math.max(
+          step.split("\n").length,
+          Math.ceil(step.length / stepCharsPerLine)
+        );
+        return Math.max(34, lines * 22 + 12);
+      });
+      const stepGap = 8;
+      const totalStepsH =
+        stepHeights.reduce((acc, h) => acc + h, 0) +
+        Math.max(0, steps.length - 1) * stepGap;
+      const panelH = 16 + titleBlockH + Math.max(36, totalStepsH) + 18;
 
       out.push({
         id: pid(sub++),
@@ -1764,19 +1787,20 @@ function compileCommand(
             groupLabel: grpLabel,
           })
         );
-        curY += 30;
+        curY += titleBlockH;
       }
 
       steps.forEach((step, idx) => {
         const isLast = highlightLast && idx === steps.length - 1;
+        const stepH = stepHeights[idx] || 36;
         if (isLast) {
           out.push({
             id: pid(sub++),
             type: "rectangle",
             x: x + 12,
-            y: curY - 4,
+            y: curY - 3,
             width: panelW - 24,
-            height: 32,
+            height: stepH + 4,
             cornerRadius: 8,
             stroke: color,
             fill: softTintFill(color, 0.16),
@@ -1794,19 +1818,19 @@ function compileCommand(
           makeTextEl(
             pid(sub++),
             x + 18,
-            curY + (isLast ? 3 : 0),
+            curY + (isLast ? 4 : 1),
             step,
             isLast ? color : neutralStroke,
             {
               fontSize: 15,
               fontWeight: isLast ? 700 : 600,
-              width: panelW - 36,
+              width: innerTextW,
               groupId: grp,
               groupLabel: grpLabel,
             }
           )
         );
-        curY += lineGap;
+        curY += stepH + stepGap;
       });
       break;
     }
@@ -2080,16 +2104,99 @@ function boxesOverlap(
 }
 
 /**
+ * Clusters ungrouped raw geometric primitives (`grp-*` elements like circle + lines + arrows + annotations
+ * drawn in the same figure region) so `resolveBoardOverlaps` NEVER explodes a geometric schema into
+ * scattered floating segments down the page.
+ */
+function clusterDiagramPrimitives(elements: WhiteboardElement[]): WhiteboardElement[] {
+  if (elements.length <= 1) return elements;
+
+  const isFreePrimitive = (el: WhiteboardElement): boolean => {
+    const gid = el.groupId ?? "";
+    return (!gid || gid.startsWith("grp-")) && el.type !== "note";
+  };
+
+  const primIndices: number[] = [];
+  for (let i = 0; i < elements.length; i++) {
+    if (isFreePrimitive(elements[i])) primIndices.push(i);
+  }
+  if (primIndices.length <= 1) return elements;
+
+  const parent = new Map<number, number>();
+  for (const i of primIndices) parent.set(i, i);
+  const find = (x: number): number => {
+    let p = parent.get(x)!;
+    while (p !== parent.get(p)!) p = parent.get(p)!;
+    let cur = x;
+    while (cur !== p) {
+      const nxt = parent.get(cur)!;
+      parent.set(cur, p);
+      cur = nxt;
+    }
+    return p;
+  };
+  const unite = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+
+  const bounds = primIndices.map((idx) => ({ idx, box: elementBounds(elements[idx]) }));
+  for (let i = 0; i < bounds.length; i++) {
+    for (let j = i + 1; j < bounds.length; j++) {
+      const a = bounds[i];
+      const b = bounds[j];
+      const sameGroup =
+        elements[a.idx].groupId && elements[a.idx].groupId === elements[b.idx].groupId;
+      const bothInLeftSchemaZone = a.box.maxX < 395 && b.box.maxX < 395;
+      const near = boxesOverlap(a.box, b.box, 56);
+      if (sameGroup || near || (bothInLeftSchemaZone && boxesOverlap(a.box, b.box, 140))) {
+        unite(a.idx, b.idx);
+      }
+    }
+  }
+
+  // Group sizes; only re-tag clusters with >= 2 distinct commands or >= 2 elements
+  const clusters = new Map<number, number[]>();
+  for (const idx of primIndices) {
+    const root = find(idx);
+    const arr = clusters.get(root) ?? [];
+    arr.push(idx);
+    clusters.set(root, arr);
+  }
+
+  const out = [...elements];
+  clusters.forEach((idxs, root) => {
+    if (idxs.length <= 1) return;
+    const labelPieces = idxs
+      .map((i) => elements[i].text?.trim() || elements[i].groupLabel?.trim() || "")
+      .filter((t) => t.length > 0 && !/^(?:Cercle|Bloc|Ligne|Flèche)$/i.test(t));
+    const mergedLabel =
+      labelPieces.slice(0, 4).join(" · ").slice(0, 120) || "Schéma géométrique annoté";
+    const clusterGid = `diagram-cluster-${root}`;
+    for (const i of idxs) {
+      out[i] = {
+        ...out[i],
+        groupId: clusterGid,
+        groupLabel: mergedLabel,
+      };
+    }
+  });
+  return out;
+}
+
+/**
  * Guarantees zero visual overlap between distinct logical component groups
  * (e.g. a left diagram vs a right-hand Golden Rule / calculation / sticky note).
  */
 function resolveBoardOverlaps(elements: WhiteboardElement[]): WhiteboardElement[] {
   if (elements.length <= 1) return elements;
+  const clustered = clusterDiagramPrimitives(elements);
 
   // Preserve group appearance order
   const groupOrder: string[] = [];
   const groupMap = new Map<string, WhiteboardElement[]>();
-  for (const el of elements) {
+  for (const el of clustered) {
     const gid = el.groupId ?? el.id;
     let bucket = groupMap.get(gid);
     if (!bucket) {
@@ -2144,19 +2251,23 @@ function resolveBoardOverlaps(elements: WhiteboardElement[]): WhiteboardElement[
   for (const gid of groupOrder) {
     let items = groupMap.get(gid)!;
     let box = getGroupBox(items);
+    const isDiagramCluster =
+      gid.startsWith("diagram-cluster-") || gid.startsWith("trig-");
     const isRightCandidate =
-      gid.startsWith("eq-") ||
-      gid.includes("rule") ||
-      items.some((e) => e.type === "note") ||
-      box.minX >= 220;
+      !isDiagramCluster &&
+      (gid.startsWith("eq-") ||
+        gid.startsWith("legend-") ||
+        gid.includes("rule") ||
+        items.some((e) => e.type === "note") ||
+        box.minX >= 340);
 
-    // First pass: if colliding with a left-side figure, push cleanly into right column (x >= 380)
+    // First pass: if colliding with a left-side figure, push cleanly into right column (x >= 400)
     for (const prev of placedBoxes) {
-      if (boxesOverlap(box, prev, 22)) {
+      if (boxesOverlap(box, prev, 28)) {
         const prevCenter = (prev.minX + prev.maxX) / 2;
-        if (prevCenter < 310 && isRightCandidate) {
+        if (prevCenter < 350 && isRightCandidate) {
           const targetX = Math.max(
-            380,
+            400,
             snapCoordToGrid(prev.maxX + 48, WHITEBOARD_GRID_SIZE)
           );
           const dx = Math.max(0, targetX - box.minX);
@@ -2171,11 +2282,11 @@ function resolveBoardOverlaps(elements: WhiteboardElement[]): WhiteboardElement[
     // Second pass: resolve any vertical collisions in the same column
     let safety = 0;
     while (safety < 12) {
-      const collider = placedBoxes.find((prev) => boxesOverlap(box, prev, 20));
+      const collider = placedBoxes.find((prev) => boxesOverlap(box, prev, 26));
       if (!collider) break;
       const dy = Math.max(
         WHITEBOARD_GRID_SIZE,
-        snapCoordToGrid(collider.maxY + 24 - box.minY, WHITEBOARD_GRID_SIZE)
+        snapCoordToGrid(collider.maxY + 28 - box.minY, WHITEBOARD_GRID_SIZE)
       );
       items = shiftGroup(items, 0, dy);
       box = getGroupBox(items);
@@ -2301,7 +2412,8 @@ export function compileWhiteboardFromStream(
     hasWhiteboard = true;
   }
 
-  // Embed standalone ```smiles blocks into the whiteboard ONLY when explicitly requested (e.g. inside TableauWorkspace)
+  // Embed standalone visual blocks (```smiles, ```trig, ```circuit, ```optics, ```geometry, etc.)
+  // into the whiteboard ONLY when explicitly requested (e.g. inside TableauWorkspace)
   if (options?.embedStandaloneSmiles) {
     const existingSmiles = new Set<string>();
     for (const b of boardBuilders) {
@@ -2365,6 +2477,266 @@ export function compileWhiteboardFromStream(
       targetBoard.elements.push(...autoEls);
       targetBoard.commandCount += 1;
       smIdx += 1;
+    }
+
+    // If no ```wb diagram elements were drawn yet, synthesize whiteboard visuals from standalone science fences
+    const totalCurrentElements = boardBuilders.reduce(
+      (sum, b) => sum + b.elements.length,
+      0
+    );
+    if (totalCurrentElements === 0) {
+      const targetBoard = boardBuilders[0];
+      const visualFenceRegex =
+        /```(trig|trigo|unit-circle|circle|triangle|right-triangle|geometry|jsxgraph|geo|calculus|proba|probability|vectors|plot|graph|math-plot|circuit|elec|wheatstone|opamp|diode|transformer|oscilloscope|optics|optique|lens|refraction|mirror|prism|telescope|diffraction|schema|physics|forces|energy)\b[^\n]*\r?\n([\s\S]*?)```/gi;
+      let visMatch: RegExpExecArray | null;
+      let visCount = 0;
+
+      while ((visMatch = visualFenceRegex.exec(rawText)) !== null && visCount < 2) {
+        const vLang = (visMatch[1] || "").toLowerCase();
+        const vRaw = (visMatch[2] ?? "").trim();
+        let parsedObj: Record<string, unknown> = {};
+        if (vRaw.startsWith("{")) {
+          try {
+            parsedObj = JSON.parse(vRaw.replace(/,\s*([}\]])/g, "$1")) as Record<string, unknown>;
+          } catch {
+            parsedObj = {};
+          }
+        }
+        const vTitle =
+          typeof parsedObj.title === "string" && parsedObj.title.trim()
+            ? parsedObj.title.trim()
+            : "";
+
+        if (
+          vLang === "trig" ||
+          vLang === "trigo" ||
+          vLang === "unit-circle" ||
+          parsedObj.mode === "trig" ||
+          parsedObj.mode === "unit-circle"
+        ) {
+          const angleDegRaw = Number(
+            parsedObj.angleDeg ?? parsedObj.angle ?? parsedObj.deg ?? 30
+          );
+          const angleDeg = Number.isFinite(angleDegRaw) ? angleDegRaw : 30;
+          const diagTitle = vTitle || "Cercle trigonométrique";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "trig",
+                x: 40,
+                y: 35 + visCount * 360,
+                angleDeg,
+                title: diagTitle,
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "legend",
+                x: 400,
+                y: 35 + visCount * 360,
+                w: 360,
+                title: "1. Les bases : Cercle unité, sinus, cosinus, tangente",
+                items: [
+                  { symbol: "Cercle (R=1)", label: "Rayon = 1 : tout point M a pour coordonnées (cos θ ; sin θ)", color: isLight ? "#7c3aed" : "#c084fc" },
+                  { symbol: "θ & [OM]", label: "Angle orienté depuis (Ox) : demi-tour = π rad = 180°", color: isLight ? "#e11d48" : "#fb7185" },
+                  { symbol: "cos θ", label: "Abscisse horizontale de M sur l'axe (Ox)", color: isLight ? "#0284c7" : "#38bdf8" },
+                  { symbol: "sin θ", label: "Ordonnée verticale de M sur l'axe (Oy)", color: isLight ? "#059669" : "#34d399" },
+                  { symbol: "tan θ", label: "Pente sin θ / cos θ lue sur la droite x = 1", color: isLight ? "#d97706" : "#fbbf24" },
+                ],
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "equation",
+                x: 400,
+                y: 280 + visCount * 360,
+                title: "2. Passage pas à pas (π/6 ↔ 30°) :",
+                steps: [
+                  "Conversion : π rad = 180° ⇒ π/6 = 180°/6 = 30°",
+                  "Dans le demi-triangle équilatéral (R = 1) : sin(π/6) = 1/2",
+                  "Pythagore : cos²(π/6) + (1/2)² = 1 ⇒ cos(π/6) = √3/2",
+                  "Identité générale : cos² θ + sin² θ = 1",
+                ],
+                color: isLight ? "#0284c7" : "#38bdf8",
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) {
+            targetBoard.title = `1. Bases & Démarche — ${diagTitle}`;
+          }
+          targetBoard.commandCount += 3;
+          visCount += 1;
+        } else if (vLang === "right-triangle" || vLang === "triangle") {
+          const diagTitle = vTitle || "Triangle rectangle & trigonométrie";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "right-triangle",
+                x: 70,
+                y: 55 + visCount * 280,
+                w: 200,
+                h: 150,
+                vertices: ["A", "B", "C"],
+                sides: ["Opp. (sin)", "Adj. (cos)", "Hyp."],
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "legend",
+                x: 360,
+                y: 45 + visCount * 280,
+                w: 320,
+                title: diagTitle,
+                items: [
+                  { symbol: "cos θ", label: "Côté adjacent / Hypoténuse", color: isLight ? "#0284c7" : "#38bdf8" },
+                  { symbol: "sin θ", label: "Côté opposé / Hypoténuse", color: isLight ? "#059669" : "#34d399" },
+                  { symbol: "tan θ", label: "Côté opposé / Côté adjacent = sin θ / cos θ", color: isLight ? "#d97706" : "#fbbf24" },
+                ],
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) targetBoard.title = `1. Figure — ${diagTitle}`;
+          targetBoard.commandCount += 2;
+          visCount += 1;
+        } else if (
+          vLang === "circuit" ||
+          vLang === "elec" ||
+          vLang === "wheatstone" ||
+          vLang === "opamp" ||
+          vLang === "diode" ||
+          vLang === "transformer" ||
+          vLang === "oscilloscope"
+        ) {
+          const diagTitle = vTitle || "Circuit électrique";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "experiment",
+                kind: "circuit",
+                x: 60,
+                y: 45 + visCount * 280,
+                title: diagTitle,
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) targetBoard.title = `1. Schéma — ${diagTitle}`;
+          targetBoard.commandCount += 1;
+          visCount += 1;
+        } else if (
+          vLang === "optics" ||
+          vLang === "optique" ||
+          vLang === "lens" ||
+          vLang === "refraction" ||
+          vLang === "mirror" ||
+          vLang === "prism" ||
+          vLang === "telescope" ||
+          vLang === "diffraction"
+        ) {
+          const diagTitle = vTitle || "Optique géométrique";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "experiment",
+                kind: "optics",
+                x: 60,
+                y: 45 + visCount * 280,
+                title: diagTitle,
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) targetBoard.title = `1. Optique — ${diagTitle}`;
+          targetBoard.commandCount += 1;
+          visCount += 1;
+        } else if (
+          vLang === "geometry" ||
+          vLang === "jsxgraph" ||
+          vLang === "geo" ||
+          vLang === "calculus" ||
+          vLang === "proba" ||
+          vLang === "probability" ||
+          vLang === "vectors" ||
+          vLang === "plot" ||
+          vLang === "graph" ||
+          vLang === "math-plot" ||
+          vLang === "circle"
+        ) {
+          const diagTitle = vTitle || "Figure géométrique & repère";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "trig",
+                x: 40,
+                y: 40 + visCount * 320,
+                angleDeg: 45,
+                title: diagTitle,
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) targetBoard.title = `1. Repère & Analyse — ${diagTitle}`;
+          targetBoard.commandCount += 1;
+          visCount += 1;
+        } else if (
+          vLang === "forces" ||
+          vLang === "physics" ||
+          vLang === "schema" ||
+          vLang === "energy"
+        ) {
+          const diagTitle = vTitle || "Schéma de physique-chimie";
+          hasWhiteboard = true;
+          totalCommands += 1;
+          targetBoard.elements.push(
+            ...compileCommand(
+              {
+                op: "experiment",
+                kind: vLang === "forces" || vLang === "physics" ? "forces" : "beaker",
+                x: 60,
+                y: 45 + visCount * 280,
+                title: diagTitle,
+              },
+              totalCommands,
+              isLight
+            )
+          );
+          if (!targetBoard.title) targetBoard.title = `1. Schéma — ${diagTitle}`;
+          targetBoard.commandCount += 1;
+          visCount += 1;
+        }
+      }
     }
   }
 

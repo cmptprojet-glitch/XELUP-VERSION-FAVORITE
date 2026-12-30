@@ -17,19 +17,20 @@ import {
   BellOff,
   Check,
   CheckCircle2,
-  Clock,
+  ChevronLeft,
+  ChevronRight,
   Coffee,
   ListChecks,
   Maximize2,
   Pause,
   Play,
-  Repeat,
   RotateCcw,
   SkipForward,
   Target,
   Volume2,
   X,
 } from "lucide-react";
+import { getSubjectColor } from "../../lib/subjectColors";
 import { playPomodoroSound, POMODORO_SOUNDS } from "../../lib/pomodoroSounds";
 import {
   activatePomodoroFromRequest,
@@ -285,26 +286,47 @@ export default function CrestlyPomodoroTimer({
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [wizardTask, setWizardTask] = useState("");
   const [wizardTaskId, setWizardTaskId] = useState<string | null>(null);
-  const [wizardSubjectFilter, setWizardSubjectFilter] = useState<string>("Toutes");
-  const [wizardFocus, setWizardFocus] = useState(focusMinutes || 25);
+  const [wizardSubjectFilter, setWizardSubjectFilter] = useState<string>("Tout");
+  const [wizardCarouselIdx, setWizardCarouselIdx] = useState<number>(0);
+  const [wizardFocus, setWizardFocus] = useState(focusMinutes === 25 && activeRounds === 4 ? 45 : focusMinutes || 45);
   const [wizardBreak, setWizardBreak] = useState(breakMinutes || 5);
-  const [wizardRounds, setWizardRounds] = useState(activeRounds || 2);
+  const [wizardRounds, setWizardRounds] = useState(focusMinutes === 25 && activeRounds === 4 ? 2 : activeRounds || 2);
   const [wizardSoundId, setWizardSoundId] = useState(soundId || 1);
   const [wizardMuted, setWizardMuted] = useState(muted);
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const openWizard = () => {
+    const isFreshDefault = !task.trim() || (focusMinutes === 25 && activeRounds === 4);
+    const nextFocus = isFreshDefault ? 45 : focusMinutes || 45;
+    const nextRounds = isFreshDefault ? 2 : activeRounds || 2;
+    const nextBreak = isFreshDefault ? 5 : breakMinutes || 5;
+    const matchedIdx = WIZARD_PLAN_PRESETS.findIndex(
+      (p) => p.focus === nextFocus && p.rounds === nextRounds
+    );
     setWizardTask(task.trim());
     setWizardTaskId(selectedTaskId);
-    setWizardSubjectFilter("Toutes");
-    setWizardFocus(focusMinutes || 25);
-    setWizardBreak(breakMinutes || 5);
-    setWizardRounds(activeRounds || 2);
+    setWizardSubjectFilter("Tout");
+    setWizardCarouselIdx(matchedIdx >= 0 ? matchedIdx : 0);
+    setWizardFocus(nextFocus);
+    setWizardBreak(nextBreak);
+    setWizardRounds(nextRounds);
     setWizardSoundId(soundId || 1);
     setWizardMuted(muted);
     setWizardStep(1);
     setWizardOpen(true);
+  };
+
+  const selectRhythmSlide = (nextIdx: number) => {
+    const len = WIZARD_PLAN_PRESETS.length;
+    const wrapped = ((nextIdx % len) + len) % len;
+    const preset = WIZARD_PLAN_PRESETS[wrapped];
+    setWizardCarouselIdx(wrapped);
+    if (preset) {
+      setWizardRounds(preset.rounds);
+      setWizardFocus(preset.focus);
+      setWizardBreak(preset.pause);
+    }
   };
 
   useEffect(() => {
@@ -508,7 +530,7 @@ export default function CrestlyPomodoroTimer({
 
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { n: 1 as const, label: "1. Sujet / Tâche" },
+                  { n: 1 as const, label: "1. Tâche" },
                   { n: 2 as const, label: "2. Rythme" },
                   { n: 3 as const, label: "3. Sonnerie" },
                 ].map((st) => {
@@ -518,7 +540,7 @@ export default function CrestlyPomodoroTimer({
                     <button
                       key={st.n}
                       type="button"
-                      disabled={st.n > 1 && !wizardTask.trim()}
+                      disabled={st.n > 1 && availableTasks.length > 0 && !wizardTask.trim()}
                       onClick={() => setWizardStep(st.n)}
                       className={`flex cursor-pointer flex-col gap-1.5 text-left transition-opacity disabled:cursor-not-allowed disabled:opacity-40`}
                     >
@@ -547,16 +569,21 @@ export default function CrestlyPomodoroTimer({
             {/* Step Body */}
             <div className="flex-1">
               {wizardStep === 1 && (() => {
-                const allSubjects = Array.from(
+                // Uniquement les matières présentes dans les tâches existantes
+                const taskSubjects = Array.from(
                   new Set([
-                    ...availableSubjects,
+                    ...availableSubjects.filter((s) =>
+                      availableTasks.some(
+                        (t) => (t.subject ?? "").trim().toLowerCase() === s.trim().toLowerCase()
+                      )
+                    ),
                     ...availableTasks
-                      .map((t) => t.subject)
-                      .filter((s): s is string => Boolean(s && s.trim())),
+                      .map((t) => t.subject?.trim())
+                      .filter((s): s is string => Boolean(s)),
                   ])
                 );
                 const filteredTasks =
-                  wizardSubjectFilter === "Toutes"
+                  wizardSubjectFilter === "Tout"
                     ? availableTasks
                     : availableTasks.filter(
                         (t) =>
@@ -564,63 +591,60 @@ export default function CrestlyPomodoroTimer({
                           wizardSubjectFilter.trim().toLowerCase()
                       );
                 return (
-                  <div className="space-y-4">
-                    <div className="cp-field flex h-12 items-center gap-2.5 rounded-2xl bg-[var(--cp-well)] px-4">
-                      <Target size={18} className="shrink-0 text-[var(--cp-tone-text)]" />
-                      <input
-                        type="text"
-                        value={wizardTask}
-                        onChange={(e) => {
-                          setWizardTask(e.target.value);
-                          setWizardTaskId(null);
-                        }}
-                        maxLength={80}
-                        placeholder="Ex : Mathématiques · Suites numériques"
-                        className="min-w-0 flex-1 bg-transparent text-[14.5px] font-medium text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
-                      />
-                      {wizardTask.trim() && (
+                  <div className="space-y-3.5">
+                    {taskSubjects.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setWizardTask("");
-                            setWizardTaskId(null);
-                          }}
-                          className="grid size-6 cursor-pointer place-items-center rounded-full text-[var(--muted-foreground)] hover:bg-[var(--cp-line)] hover:text-[var(--foreground)]"
+                          onClick={() => setWizardSubjectFilter("Tout")}
+                          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition-colors ${
+                            wizardSubjectFilter === "Tout"
+                              ? "border-transparent bg-[var(--cp-focus)] text-[var(--cp-focus-on)]"
+                              : "border-[var(--cp-line)] bg-[var(--cp-well)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                          }`}
                         >
-                          <X size={13} />
+                          <span>Tout</span>
+                          <span className="font-mono text-[10.5px] opacity-75">
+                            {availableTasks.length}
+                          </span>
                         </button>
-                      )}
-                    </div>
-
-                    {allSubjects.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {["Toutes", ...allSubjects].map((sub) => {
+                        {taskSubjects.map((sub) => {
                           const active = wizardSubjectFilter === sub;
+                          const subTok = getSubjectColor(sub);
+                          const subHex = isLight ? subTok.lightHex : subTok.hex;
                           return (
                             <button
                               key={sub}
                               type="button"
-                              onClick={() => {
-                                setWizardSubjectFilter(sub);
-                                if (sub !== "Toutes" && !wizardTask.trim()) {
-                                  setWizardTask(sub);
-                                  setWizardTaskId(null);
-                                }
-                              }}
-                              className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                              onClick={() => setWizardSubjectFilter(sub)}
+                              style={
                                 active
-                                  ? "bg-[var(--cp-focus)] text-[var(--cp-focus-on)]"
-                                  : "bg-[var(--cp-well)] text-[var(--muted-foreground)] shadow-[inset_0_0_0_1px_var(--cp-line)] hover:text-[var(--foreground)]"
+                                  ? {
+                                      borderColor: `${subHex}77`,
+                                      backgroundColor: `${subHex}1f`,
+                                      color: subHex,
+                                    }
+                                  : undefined
+                              }
+                              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium transition-colors ${
+                                active
+                                  ? "font-semibold"
+                                  : "border-[var(--cp-line)] bg-[var(--cp-well)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                               }`}
                             >
-                              {sub}
+                              <span
+                                aria-hidden="true"
+                                className="size-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: subHex }}
+                              />
+                              <span>{sub}</span>
                             </button>
                           );
                         })}
                       </div>
                     )}
 
-                    <div className="no-scrollbar grid max-h-[215px] gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                    <div className="no-scrollbar grid max-h-[250px] gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
                       {filteredTasks.length > 0 ? (
                         filteredTasks.map((item) => {
                           const label = item.subject
@@ -632,6 +656,9 @@ export default function CrestlyPomodoroTimer({
                             item.columnId === "progress"
                               ? "En cours"
                               : "À faire";
+                          const subName = item.subject?.trim() || "Général";
+                          const subTok = getSubjectColor(subName);
+                          const subHex = isLight ? subTok.lightHex : subTok.hex;
                           return (
                             <button
                               key={item.id}
@@ -640,15 +667,27 @@ export default function CrestlyPomodoroTimer({
                                 setWizardTask(label);
                                 setWizardTaskId(item.id);
                               }}
-                              className={`flex cursor-pointer flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all ${
+                              className={`flex cursor-pointer flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left transition-all ${
                                 active
                                   ? "border-[var(--cp-focus)] bg-[var(--cp-focus)]/10 shadow-[0_0_0_1px_var(--cp-focus)]"
                                   : "border-[var(--cp-line)] bg-[var(--cp-well)] hover:border-[var(--muted-foreground)]/40"
                               }`}
                             >
                               <div className="flex w-full items-center justify-between gap-2">
-                                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-[var(--cp-tone-text)]">
-                                  {item.subject ?? "Général"}
+                                <span
+                                  className="inline-flex min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold"
+                                  style={{
+                                    borderColor: `${subHex}45`,
+                                    backgroundColor: `${subHex}16`,
+                                    color: subHex,
+                                  }}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="size-1.5 shrink-0 rounded-full"
+                                    style={{ backgroundColor: subHex }}
+                                  />
+                                  <span className="truncate">{subName}</span>
                                 </span>
                                 <span className="shrink-0 text-[10.5px] text-[var(--muted-foreground)]">
                                   {colLabel}
@@ -661,128 +700,203 @@ export default function CrestlyPomodoroTimer({
                           );
                         })
                       ) : (
-                        allSubjects.map((sub) => {
-                          const active = wizardTask.trim() === sub;
-                          return (
-                            <button
-                              key={`sub-only-${sub}`}
-                              type="button"
-                              onClick={() => {
-                                setWizardTask(sub);
-                                setWizardTaskId(null);
-                              }}
-                              className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 text-left text-[13.5px] font-semibold transition-all ${
-                                active
-                                  ? "border-[var(--cp-focus)] bg-[var(--cp-focus)]/10"
-                                  : "border-[var(--cp-line)] bg-[var(--cp-well)] hover:border-[var(--muted-foreground)]/40"
-                              }`}
-                            >
-                              <span className="truncate">{sub}</span>
-                              <ArrowRight size={14} className="shrink-0 opacity-60" />
-                            </button>
-                          );
-                        })
+                        <div className="col-span-full flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--cp-line)] bg-[var(--cp-well)] px-4 py-8 text-center">
+                          <p className="text-[13px] font-medium text-[var(--foreground)]">
+                            Aucune tâche active dans cette vue
+                          </p>
+                          <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">
+                            Ajoutez une tâche dans le tableau Kanban ci-dessus ou continuez directement pour lancer une séance libre.
+                          </p>
+                        </div>
                       )}
                     </div>
                   </div>
                 );
               })()}
 
-              {wizardStep === 2 && (
-                <div className="space-y-5">
-                  <div>
-                    <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-                      Rythmes recommandés
-                    </div>
-                    <div className="grid gap-2.5 sm:grid-cols-3">
-                      {WIZARD_PLAN_PRESETS.map((preset) => {
-                        const active =
-                          wizardFocus === preset.focus &&
-                          wizardBreak === preset.pause &&
-                          wizardRounds === preset.rounds;
-                        const totalEst =
-                          preset.rounds * preset.focus +
-                          Math.max(0, preset.rounds - 1) * preset.pause;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => {
-                              setWizardFocus(preset.focus);
-                              setWizardBreak(preset.pause);
-                              setWizardRounds(preset.rounds);
-                            }}
-                            className={`flex cursor-pointer flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all ${
-                              active
-                                ? "border-[var(--cp-focus)] bg-[var(--cp-focus)]/12 shadow-[0_0_0_1px_var(--cp-focus)]"
-                                : "border-[var(--cp-line)] bg-[var(--cp-well)] hover:border-[var(--muted-foreground)]/40"
-                            }`}
-                          >
-                            <span className="font-mono text-[15px] font-bold text-[var(--foreground)]">
-                              {preset.label}
-                            </span>
-                            <span className="text-[12px] text-[var(--muted-foreground)]">
-                              {preset.pause} min de pause
-                            </span>
-                            <div className="mt-1 flex w-full items-center justify-between text-[11px]">
-                              <span className="font-medium text-[var(--cp-tone-text)]">
-                                {preset.tag}
-                              </span>
-                              <span className="font-mono text-[var(--muted-foreground)]">
-                                ≈ {hm(totalEst)}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+              {wizardStep === 2 && (() => {
+                const activeSlide = WIZARD_PLAN_PRESETS[wizardCarouselIdx] ?? WIZARD_PLAN_PRESETS[0];
+                const matchesSlide =
+                  wizardRounds === activeSlide.rounds &&
+                  wizardFocus === activeSlide.focus;
+                const totalEst =
+                  wizardRounds * wizardFocus +
+                  Math.max(0, wizardRounds - 1) * wizardBreak;
 
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-2xl border border-[var(--cp-line)] bg-[var(--cp-well)] p-3.5">
-                      <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted-foreground)]">
-                        <Clock size={14} className="text-[var(--cp-tone-text)]" />
-                        <span>Focus (minutes)</span>
+                return (
+                  <div className="space-y-4">
+                    {/* Carrousel de rythme modifiable directement par écrit */}
+                    <div className="rounded-2xl border border-[var(--cp-line)] bg-[var(--cp-well)] p-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+                          Rythme de concentration
+                        </span>
+                        <div className="flex items-center gap-2 text-[11.5px]">
+                          <span className="font-semibold text-[var(--cp-tone-text)]">
+                            {matchesSlide ? activeSlide.tag : "Personnalisé"}
+                          </span>
+                          <span className="text-[var(--muted-foreground)]">·</span>
+                          <span className="font-mono font-medium text-[var(--muted-foreground)] tabular-nums">
+                            ≈ {hm(totalEst)}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
+
+                      <div className="flex items-center gap-2 sm:gap-3">
                         <button
                           type="button"
-                          onClick={() => setWizardFocus((v) => Math.max(5, v - 5))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
+                          onClick={() => selectRhythmSlide(wizardCarouselIdx - 1)}
+                          aria-label="Rythme précédent"
+                          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:border-[var(--muted-foreground)]/50"
                         >
-                          −
+                          <ChevronLeft size={16} />
                         </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={180}
-                          value={wizardFocus}
-                          onChange={(e) => {
-                            const n = parseInt(e.target.value, 10);
-                            if (!Number.isNaN(n)) setWizardFocus(Math.max(1, Math.min(180, n)));
+
+                        <motion.div
+                          key={wizardCarouselIdx}
+                          drag="x"
+                          dragConstraints={{ left: 0, right: 0 }}
+                          dragElastic={0.18}
+                          onDragEnd={(_e, info) => {
+                            if (info.offset.x < -36) {
+                              selectRhythmSlide(wizardCarouselIdx + 1);
+                            } else if (info.offset.x > 36) {
+                              selectRhythmSlide(wizardCarouselIdx - 1);
+                            }
                           }}
-                          className="w-16 bg-transparent text-center font-mono text-[20px] font-bold text-[var(--foreground)] focus:outline-none"
-                        />
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2, ease: EASE }}
+                          className="flex flex-1 flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-[var(--cp-focus)]/45 bg-[var(--card)] px-3 py-3.5 shadow-xs"
+                        >
+                          <div className="flex items-center gap-1 rounded-xl border border-[var(--cp-line)] bg-[var(--cp-well)] px-2 py-1">
+                            <button
+                              type="button"
+                              onClick={() => setWizardRounds((r) => Math.max(1, r - 1))}
+                              aria-label="Diminuer le nombre de cycles"
+                              className="grid size-7 cursor-pointer place-items-center rounded-lg text-sm font-bold text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={12}
+                              value={wizardRounds}
+                              onChange={(e) => {
+                                const n = parseInt(e.target.value, 10);
+                                if (!Number.isNaN(n)) {
+                                  setWizardRounds(Math.max(1, Math.min(12, n)));
+                                }
+                              }}
+                              aria-label="Nombre de cycles"
+                              className="w-10 bg-transparent text-center font-mono text-[22px] font-bold text-[var(--foreground)] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setWizardRounds((r) => Math.min(12, r + 1))}
+                              aria-label="Augmenter le nombre de cycles"
+                              className="grid size-7 cursor-pointer place-items-center rounded-lg text-sm font-bold text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          <span className="font-mono text-lg font-bold text-[var(--muted-foreground)]">
+                            ×
+                          </span>
+
+                          <div className="flex items-center gap-1 rounded-xl border border-[var(--cp-line)] bg-[var(--cp-well)] px-2 py-1">
+                            <button
+                              type="button"
+                              onClick={() => setWizardFocus((v) => Math.max(5, v - 5))}
+                              aria-label="Diminuer la durée de focus"
+                              className="grid size-7 cursor-pointer place-items-center rounded-lg text-sm font-bold text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={180}
+                              value={wizardFocus}
+                              onChange={(e) => {
+                                const n = parseInt(e.target.value, 10);
+                                if (!Number.isNaN(n)) {
+                                  setWizardFocus(Math.max(1, Math.min(180, n)));
+                                }
+                              }}
+                              aria-label="Durée de concentration en minutes"
+                              className="w-14 bg-transparent text-center font-mono text-[22px] font-bold text-[var(--foreground)] focus:outline-none"
+                            />
+                            <span className="pr-1 text-[13px] font-semibold text-[var(--muted-foreground)]">
+                              min
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWizardFocus((v) => Math.min(180, v + 5))}
+                              aria-label="Augmenter la durée de focus"
+                              className="grid size-7 cursor-pointer place-items-center rounded-lg text-sm font-bold text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </motion.div>
+
                         <button
                           type="button"
-                          onClick={() => setWizardFocus((v) => Math.min(180, v + 5))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
+                          onClick={() => selectRhythmSlide(wizardCarouselIdx + 1)}
+                          aria-label="Rythme suivant"
+                          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:border-[var(--muted-foreground)]/50"
                         >
-                          +
+                          <ChevronRight size={16} />
                         </button>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-center gap-2">
+                        {WIZARD_PLAN_PRESETS.map((preset, idx) => {
+                          const isCurrent = idx === wizardCarouselIdx;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => selectRhythmSlide(idx)}
+                              aria-label={`Rythme ${preset.label}`}
+                              className={`cursor-pointer rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold transition-all ${
+                                isCurrent
+                                  ? "bg-[var(--cp-focus)] text-[var(--cp-focus-on)]"
+                                  : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-[var(--cp-line)] bg-[var(--cp-well)] p-3.5">
-                      <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted-foreground)]">
-                        <Coffee size={14} className="text-[var(--cp-break-text)]" />
-                        <span>Pause (minutes)</span>
+                    {/* Pauses modifiables */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cp-line)] bg-[var(--cp-well)] p-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="grid size-9 place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] text-[var(--cp-break-text)]">
+                          <Coffee size={16} />
+                        </div>
+                        <div>
+                          <div className="text-[13px] font-semibold text-[var(--foreground)]">
+                            Pauses
+                          </div>
+                          <div className="text-[11.5px] text-[var(--muted-foreground)]">
+                            Durée de récupération entre les cycles (en minutes)
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
+
+                      <div className="flex items-center gap-1.5 rounded-xl border border-[var(--cp-line)] bg-[var(--card)] px-2 py-1">
                         <button
                           type="button"
                           onClick={() => setWizardBreak((v) => Math.max(1, v - 1))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
+                          aria-label="Diminuer la durée de pause"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg font-bold text-[var(--muted-foreground)] hover:bg-[var(--cp-well)] hover:text-[var(--foreground)]"
                         >
                           −
                         </button>
@@ -793,48 +907,29 @@ export default function CrestlyPomodoroTimer({
                           value={wizardBreak}
                           onChange={(e) => {
                             const n = parseInt(e.target.value, 10);
-                            if (!Number.isNaN(n)) setWizardBreak(Math.max(1, Math.min(60, n)));
+                            if (!Number.isNaN(n)) {
+                              setWizardBreak(Math.max(1, Math.min(60, n)));
+                            }
                           }}
-                          className="w-16 bg-transparent text-center font-mono text-[20px] font-bold text-[var(--foreground)] focus:outline-none"
+                          aria-label="Durée de pause en minutes"
+                          className="w-12 bg-transparent text-center font-mono text-[19px] font-bold text-[var(--foreground)] focus:outline-none"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setWizardBreak((v) => Math.min(60, v + 1))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-[var(--cp-line)] bg-[var(--cp-well)] p-3.5">
-                      <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted-foreground)]">
-                        <Repeat size={14} className="text-[var(--cp-tone-text)]" />
-                        <span>Intervalles</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setWizardRounds((v) => Math.max(1, v - 1))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
-                        >
-                          −
-                        </button>
-                        <span className="font-mono text-[20px] font-bold text-[var(--foreground)]">
-                          {wizardRounds}×
+                        <span className="pr-1 text-[12px] font-semibold text-[var(--muted-foreground)]">
+                          min
                         </span>
                         <button
                           type="button"
-                          onClick={() => setWizardRounds((v) => Math.min(12, v + 1))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] font-bold hover:opacity-80"
+                          onClick={() => setWizardBreak((v) => Math.min(60, v + 1))}
+                          aria-label="Augmenter la durée de pause"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg font-bold text-[var(--muted-foreground)] hover:bg-[var(--cp-well)] hover:text-[var(--foreground)]"
                         >
                           +
                         </button>
                       </div>
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {wizardStep === 3 && (
                 <div className="space-y-4">
@@ -936,9 +1031,12 @@ export default function CrestlyPomodoroTimer({
               {wizardStep < 3 ? (
                 <button
                   type="button"
-                  disabled={wizardStep === 1 && !wizardTask.trim()}
+                  disabled={wizardStep === 1 && availableTasks.length > 0 && !wizardTask.trim()}
                   onClick={() => {
-                    if (wizardStep === 1 && !wizardTask.trim()) return;
+                    if (wizardStep === 1) {
+                      if (availableTasks.length > 0 && !wizardTask.trim()) return;
+                      if (!wizardTask.trim()) setWizardTask("Séance libre");
+                    }
                     setWizardStep((s) => (s === 1 ? 2 : 3));
                   }}
                   className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--cp-focus)] px-5 text-[13px] font-semibold text-[var(--cp-focus-on)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
@@ -950,7 +1048,7 @@ export default function CrestlyPomodoroTimer({
                 <button
                   type="button"
                   onClick={() => {
-                    const cleanLabel = wizardTask.trim();
+                    const cleanLabel = wizardTask.trim() || "Séance libre";
                     applyPomodoroWizardConfig({
                       task: cleanLabel,
                       selectedTaskId: wizardTaskId,

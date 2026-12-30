@@ -32,6 +32,7 @@ import {
 import { type ColorThemeMode } from "../../types/themeMode";
 import { loadSubjects } from "../SubjectsManager";
 import { findMatchingSubjectColor } from "../../types/flashcards";
+import { getSubjectColor } from "../../lib/subjectColors";
 import CrestlyPomodoroTimer, {
   type PomodoroActivationRequest,
   type PomodoroRound,
@@ -363,22 +364,34 @@ export function KanbanBoard({
     for (const s of subjectFolders) {
       if (s.name?.trim()) set.add(s.name.trim());
     }
-    if (set.size === 0) {
-      [
-        "Mathématiques",
-        "Physique-Chimie",
-        "SVT & Biologie",
-        "Philosophie",
-        "Littérature & Français",
-        "Histoire-Géographie",
-        "Langues vivantes",
-      ].forEach((s) => set.add(s));
-    }
     for (const c of cards) {
-      if (c.tag) set.add(c.tag);
+      if (c.tag?.trim()) set.add(c.tag.trim());
     }
     return Array.from(set);
   }, [cards, subjectFolders]);
+
+  // Only subjects that actually exist on current tasks (no hardcoded default suggestion chips)
+  const taskFilterSubjects = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const c of cards) {
+      if (c.tag?.trim()) set.add(c.tag.trim());
+    }
+    return Array.from(set);
+  }, [cards]);
+
+  const resolveTaskSubjectColor = React.useCallback(
+    (subject: string): string => {
+      const matched = findMatchingSubjectColor(subject, subjectFolders);
+      const token = getSubjectColor(subject);
+      if (matched) {
+        return isLight
+          ? matched.palette.b2 || token.lightHex
+          : matched.palette.b1 || token.hex;
+      }
+      return isLight ? token.lightHex : token.hex;
+    },
+    [subjectFolders, isLight]
+  );
 
   const pomodoroTaskOptions = React.useMemo(
     () =>
@@ -859,11 +872,9 @@ export function KanbanBoard({
               </span>
             </button>
 
-            {availableSubjects.map((sub) => {
+            {taskFilterSubjects.map((sub) => {
               const active = subjectFilter === sub;
-              const subColor =
-                findMatchingSubjectColor(sub, subjectFolders)?.palette.b1 ??
-                accentHex;
+              const subColor = resolveTaskSubjectColor(sub);
               const count = cards.filter(
                 (c) => (c.tag ?? "Général") === sub
               ).length;
@@ -994,11 +1005,26 @@ export function KanbanBoard({
                               >
                                 {prio.label}
                               </span>
-                              {card.tag && (
-                                <span className="truncate text-[var(--foreground-muted)]">
-                                  {card.tag}
-                                </span>
-                              )}
+                              {card.tag && (() => {
+                                const tagHex = resolveTaskSubjectColor(card.tag);
+                                return (
+                                  <span
+                                    className="inline-flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                    style={{
+                                      borderColor: `${tagHex}44`,
+                                      backgroundColor: `${tagHex}16`,
+                                      color: tagHex,
+                                    }}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className="size-1.5 shrink-0 rounded-full"
+                                      style={{ backgroundColor: tagHex }}
+                                    />
+                                    <span className="truncate">{card.tag}</span>
+                                  </span>
+                                );
+                              })()}
                             </div>
 
                             <div className="pointer-events-auto flex items-center gap-1">
@@ -1268,7 +1294,7 @@ export function KanbanBoard({
             theme={themeMode}
             themePalette={themePalette}
             availableTasks={pomodoroTaskOptions}
-            availableSubjects={availableSubjects}
+            availableSubjects={taskFilterSubjects}
             activationRequest={effectiveActivation}
             onToggleTaskSubtask={(taskId, subtaskId) => {
               const target = cards.find((c) => c.id === taskId);
@@ -1305,11 +1331,26 @@ export function KanbanBoard({
                 >
                   {PRIORITY_STYLES[selectedCard.priority].label}
                 </span>
-                {selectedCard.tag && (
-                  <span className="text-xs text-[var(--foreground-muted)]">
-                    · {selectedCard.tag}
-                  </span>
-                )}
+                {selectedCard.tag && (() => {
+                  const tagHex = resolveTaskSubjectColor(selectedCard.tag);
+                  return (
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold"
+                      style={{
+                        borderColor: `${tagHex}4d`,
+                        backgroundColor: `${tagHex}18`,
+                        color: tagHex,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 rounded-full"
+                        style={{ backgroundColor: tagHex }}
+                      />
+                      <span>{selectedCard.tag}</span>
+                    </span>
+                  );
+                })()}
               </div>
               <button
                 type="button"

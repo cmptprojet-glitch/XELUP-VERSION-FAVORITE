@@ -62,19 +62,19 @@ let guardInstalled = false;
  * interactive latency crisp.
  */
 const PRE_LIMITS: Record<RateBucket, BucketConfig> = {
-  api: { max: 76, windowMs: 60_000, minGapMs: 35, maxQueueWaitMs: 22_000 },
-  read: { max: 52, windowMs: 60_000, minGapMs: 30, maxQueueWaitMs: 16_000 },
+  api: { max: 80, windowMs: 60_000, minGapMs: 20, maxQueueWaitMs: 22_000 },
+  read: { max: 54, windowMs: 60_000, minGapMs: 20, maxQueueWaitMs: 16_000 },
   ai: {
     max: 26,
     windowMs: 60_000,
-    minGapMs: 280,
+    minGapMs: 180,
     maxConcurrent: 2,
     maxQueueWaitMs: 28_000,
   },
   transcribe: {
     max: 24,
     windowMs: 60_000,
-    minGapMs: 220,
+    minGapMs: 180,
     maxConcurrent: 2,
     maxQueueWaitMs: 25_000,
   },
@@ -446,6 +446,13 @@ async function acquireBucketSlot(
   | { ok: true }
   | { ok: false; retryAfterSeconds: number; reason?: "quota" | "gap" | "concurrent" | "cooldown" }
 > {
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+  // Zero-latency fast path when no queue backlog and bucket is immediately clear
+  if (!bucketWaitQueue.has(bucket) && computeWaitMsForBucket(bucket).waitMs <= 0) {
+    return { ok: true };
+  }
   const cfg = PRE_LIMITS[bucket];
   const startedAt = Date.now();
   const prevTail = bucketWaitQueue.get(bucket) ?? Promise.resolve();

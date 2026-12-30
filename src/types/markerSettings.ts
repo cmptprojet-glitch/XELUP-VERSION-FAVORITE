@@ -73,6 +73,14 @@ export const MARK_TYPE_META: Record<
   },
 };
 
+export const MARKER_ROLE_HIGHLIGHT_COLORS: Record<MarkerRoleKey, string> = {
+  definitions: "#38bdf8",
+  steps: "#facc15",
+  criticalTerms: "#c084fc",
+  conclusions: "#34d399",
+  mistakes: "#fb7185",
+};
+
 export const MARKER_ROLE_META: Record<
   MarkerRoleKey,
   {
@@ -81,20 +89,20 @@ export const MARKER_ROLE_META: Record<
   }
 > = {
   definitions: {
-    label: "Notions & définitions clés",
-    description: "Concepts centraux et vocabulaire du cours.",
+    label: "Formules & notions associées",
+    description: "Formules de cours, définitions et propriétés associées.",
   },
   steps: {
-    label: "Étapes & méthodes importantes",
-    description: "Passages décisifs d'une résolution pas à pas.",
+    label: "Démarche & étapes clés",
+    description: "Méthode, étapes de calcul et raisonnement pas à pas.",
   },
   criticalTerms: {
-    label: "Valeurs, signes & mots décisifs",
-    description: "Conditions d'application, unités et points d'attention.",
+    label: "Valeurs, signes & conditions clés",
+    description: "Données critiques, unités et hypothèses d'application.",
   },
   conclusions: {
-    label: "Résultats finaux & conclusions",
-    description: "Formule finale ou réponse exacte à retenir.",
+    label: "Résultats & réponses finales",
+    description: "Résultat numérique, formule finale ou réponse exacte.",
   },
   mistakes: {
     label: "Erreurs à éviter & termes annulés",
@@ -108,13 +116,13 @@ export const DEFAULT_MARKER_SETTINGS: MarkerSettingsConfig = {
   styles: {
     highlight: { enabled: true, color: "#facc15" },
     underline: { enabled: true, color: "#f97316" },
-    circle: { enabled: true, color: "#2563eb" },
+    circle: { enabled: true, color: "#a855f7" },
     box: { enabled: true, color: "#16a34a" },
     strike: { enabled: true, color: "#dc2626" },
   },
   roles: {
     definitions: "highlight",
-    steps: "underline",
+    steps: "highlight",
     criticalTerms: "circle",
     conclusions: "box",
     mistakes: "strike",
@@ -134,7 +142,7 @@ export const MARKER_PRESETS: Record<
   general: {
     label: "Explication générale",
     description:
-      "Équilibre complet : surligne les définitions, souligne les étapes, entoure les mots clés, encadre les conclusions et barre les pièges.",
+      "Couleurs pédagogiques distinctes : formules en bleu, démarche en jaune, données en violet et résultat encadré en vert.",
     config: {
       enabled: true,
       enabledStyles: {
@@ -146,7 +154,7 @@ export const MARKER_PRESETS: Record<
       },
       roles: {
         definitions: "highlight",
-        steps: "underline",
+        steps: "highlight",
         criticalTerms: "circle",
         conclusions: "box",
         mistakes: "strike",
@@ -156,7 +164,7 @@ export const MARKER_PRESETS: Record<
   step_by_step: {
     label: "Résolution pas à pas",
     description:
-      "Idéal pour les exercices : souligne chaque étape, entoure les signes critiques, encadre le résultat final et barre les simplifications.",
+      "Idéal pour les exercices : formule surlignée en bleu, chaque étape en jaune/doré, résultat encadré et surligné en vert.",
     config: {
       enabled: true,
       enabledStyles: {
@@ -167,8 +175,8 @@ export const MARKER_PRESETS: Record<
         strike: true,
       },
       roles: {
-        definitions: "underline",
-        steps: "underline",
+        definitions: "highlight",
+        steps: "highlight",
         criticalTerms: "circle",
         conclusions: "box",
         mistakes: "strike",

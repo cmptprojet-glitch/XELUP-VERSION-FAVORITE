@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { PanelLeft, X } from "lucide-react";
 import { SidebarAnalyticsCard } from "./SidebarAnalyticsCard";
@@ -981,6 +981,60 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
     );
   };
 
+  const desktopAsideRef = useRef<HTMLElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (sanctuaryHidden) return;
+    const desktopOpen = !collapsed;
+    if (!desktopOpen && !mobileOpen) return;
+
+    let timeoutId: number | null = null;
+    const resetTimer = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      timeoutId = window.setTimeout(() => {
+        if (mobileOpen) {
+          onCloseMobile();
+        } else if (!collapsed) {
+          onToggleCollapse();
+        }
+      }, 6000);
+    };
+
+    resetTimer();
+
+    const targets: HTMLElement[] = [];
+    if (desktopAsideRef.current) targets.push(desktopAsideRef.current);
+    if (mobileDrawerRef.current) targets.push(mobileDrawerRef.current);
+
+    const events: Array<keyof HTMLElementEventMap> = [
+      "pointermove",
+      "pointerdown",
+      "wheel",
+      "keydown",
+      "touchstart",
+      "focusin",
+    ];
+    for (const el of targets) {
+      for (const ev of events) {
+        el.addEventListener(ev, resetTimer, { passive: true });
+      }
+    }
+
+    return () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      for (const el of targets) {
+        for (const ev of events) {
+          el.removeEventListener(ev, resetTimer);
+        }
+      }
+    };
+  }, [collapsed, mobileOpen, sanctuaryHidden, onToggleCollapse, onCloseMobile]);
+
   if (sanctuaryHidden) {
     return null;
   }
@@ -1004,6 +1058,7 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
 
       {/* Desktop Left Collapsible Sidebar */}
       <aside
+        ref={desktopAsideRef}
         style={{
           width: panelWidth,
           transition: reduced
@@ -1067,6 +1122,7 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
             onClick={onCloseMobile}
           >
             <motion.div
+              ref={mobileDrawerRef}
               initial={{ x: -24, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -24, opacity: 0 }}

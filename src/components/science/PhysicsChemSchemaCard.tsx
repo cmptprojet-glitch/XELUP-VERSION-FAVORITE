@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import {
+  ScienceFullscreenButton,
+  ScienceFullscreenPortal,
+  useScienceFullscreen,
+} from "./ScienceFullscreenButton";
 
 type SchemaKind =
   | "forces"
@@ -118,6 +123,7 @@ export const PhysicsChemSchemaCard = React.memo(function PhysicsChemSchemaCard({
   const [launchDeg, setLaunchDeg] = useState(45);
   const [dopplerRatio, setDopplerRatio] = useState(0.42);
   const [newmanAngle, setNewmanAngle] = useState(60);
+  const { isFullscreen, toggleFullscreen, closeFullscreen } = useScienceFullscreen();
 
   const metaTitle: Record<SchemaKind, { tag: string; name: string }> = {
     forces: { tag: "Physique · Dynamique", name: "Bilan des forces (plan incliné)" },
@@ -145,20 +151,25 @@ export const PhysicsChemSchemaCard = React.memo(function PhysicsChemSchemaCard({
 
   const info = metaTitle[spec.kind];
 
-  return (
+  const renderSchema = (fullscreenView: boolean) => (
     <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-[11px] font-medium text-amber-300">{info.tag}</span>
           <span aria-hidden="true" className="text-white/30">·</span>
           <span className="font-semibold text-white">{spec.title || info.name}</span>
         </div>
-        {spec.kind === "reaction-energy" && (
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setIsExo(true)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${isExo ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-white/60"}`}>Exothermique</button>
-            <button type="button" onClick={() => setIsExo(false)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${!isExo ? "border-rose-400/50 bg-rose-400/15 text-rose-200" : "border-white/10 text-white/60"}`}>Endothermique</button>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5">
+          {spec.kind === "reaction-energy" && (
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setIsExo(true)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${isExo ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-white/60"}`}>Exothermique</button>
+              <button type="button" onClick={() => setIsExo(false)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${!isExo ? "border-rose-400/50 bg-rose-400/15 text-rose-200" : "border-white/10 text-white/60"}`}>Endothermique</button>
+            </div>
+          )}
+          {!fullscreenView && (
+            <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+          )}
+        </div>
       </div>
 
       {/* FORCES */}
@@ -690,5 +701,18 @@ export const PhysicsChemSchemaCard = React.memo(function PhysicsChemSchemaCard({
         <p className="mt-2 text-[11.5px] leading-relaxed text-white/65">{spec.caption}</p>
       )}
     </div>
+  );
+
+  return (
+    <>
+      {renderSchema(false)}
+      <ScienceFullscreenPortal
+        open={isFullscreen}
+        onClose={closeFullscreen}
+        title={spec.title || info.name}
+      >
+        {renderSchema(true)}
+      </ScienceFullscreenPortal>
+    </>
   );
 });

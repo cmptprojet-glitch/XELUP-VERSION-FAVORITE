@@ -165,13 +165,20 @@ function resolveContrastStroke(
   return stroke!;
 }
 
+const FRACTION_UNIT_SKIP_RE =
+  /^(?:mol\/L|mg\/mL|g\/mol|kJ\/mol|kg\/m|m\/s|km\/h|rad\/s|tr\/min|L\/min|N\/kg|V\/m|J\/kg|g\/L|et\/ou|oui\/non)$/i;
+
 const FRACTION_TOKEN_RE =
-  /\\frac\{([^{}]+)\}\{([^{}]+)\}|(?<![\d/])(\d+(?:[.,]\d+)?|[a-zA-Zπ])\/(\d+(?:[.,]\d+)?|[a-zA-Zπ])(?![\d/])/g;
+  /\\(?:d|t|c)?frac\{([^{}]+)\}\{([^{}]+)\}|(?<![\dA-Za-zÀ-ÿ/])([+-−]?(?:\d+(?:[.,]\d+)?π?|\d*√\d+|\d*π|[a-zA-Zθ]))\/(\d+(?:[.,]\d+)?|√\d+|[a-zA-Zπ])(?![\dA-Za-zÀ-ÿ/])/g;
 
 function hasStackedFractionToken(text: string | undefined): boolean {
   if (!text) return false;
   FRACTION_TOKEN_RE.lastIndex = 0;
-  return FRACTION_TOKEN_RE.test(text);
+  let m: RegExpExecArray | null;
+  while ((m = FRACTION_TOKEN_RE.exec(text)) !== null) {
+    if (!FRACTION_UNIT_SKIP_RE.test(m[0])) return true;
+  }
+  return false;
 }
 
 export function hasWhiteboardText(element: WhiteboardElement): boolean {
@@ -1305,6 +1312,7 @@ export class WhiteboardEngine {
       element.type === "rectangle" ||
       element.type === "diamond" ||
       element.type === "triangle";
+    const hasExplicitWidth = Boolean(element.width && element.width > 0);
     return new Konva.Text({
       width: element.width || undefined,
       text: element.text ?? "",
@@ -1314,7 +1322,7 @@ export class WhiteboardEngine {
       align: element.textAlign ?? (blockShape ? "center" : "left"),
       fill: resolveContrastStroke(element.stroke, isLight, false),
       lineHeight: blockShape ? 1.15 : textLineHeight,
-      wrap: blockShape ? "word" : "none",
+      wrap: blockShape || hasExplicitWidth ? "word" : "none",
     });
   }
 
@@ -1325,7 +1333,8 @@ export class WhiteboardEngine {
     const fontStyle = element.fontWeight?.toString() ?? "600";
     const baseSize = element.fontSize || 18;
     const fracSize = Math.max(10, Math.round(baseSize * 0.78));
-    const lineGap = Math.max(baseSize * 2.25, fracSize * 2.7);
+    const lineGap = Math.max(baseSize * 2.25, fracSize * 2.75);
+    const maxW = element.width && element.width > 40 ? element.width : Infinity;
     const container = new Konva.Group({ listening: true });
     const lines = (element.text ?? "").split("\n");
 
@@ -1338,6 +1347,7 @@ export class WhiteboardEngine {
       let last = 0;
       let m: RegExpExecArray | null;
       while ((m = FRACTION_TOKEN_RE.exec(line)) !== null) {
+        if (FRACTION_UNIT_SKIP_RE.test(m[0])) continue;
         if (m.index > last) {
           parts.push({ kind: "text", value: line.slice(last, m.index) });
         }
@@ -1356,17 +1366,34 @@ export class WhiteboardEngine {
       let curX = 0;
       for (const part of parts) {
         if (part.kind === "text") {
-          const t = new Konva.Text({
-            x: curX,
-            y: curY + (rowHeight - baseSize) / 2,
-            text: part.value,
-            fontSize: baseSize,
-            fontStyle,
-            fontFamily,
-            fill: color,
-          });
-          container.add(t);
-          curX += t.width();
+          const words = Number.isFinite(maxW) ? part.value.split(/(\s+)/) : [part.value];
+          for (const chunk of words) {
+            if (!chunk) continue;
+            const probe = new Konva.Text({
+              text: chunk,
+              fontSize: baseSize,
+              fontStyle,
+              fontFamily,
+            });
+            const cw = probe.width();
+            probe.destroy();
+            if (curX > 0 && curX + cw > maxW && !/^\s+$/.test(chunk)) {
+              curX = 0;
+              curY += rowHeight + 4;
+            }
+            if (curX === 0 && /^\s+$/.test(chunk)) continue;
+            const t = new Konva.Text({
+              x: curX,
+              y: curY + (rowHeight - baseSize) / 2,
+              text: chunk,
+              fontSize: baseSize,
+              fontStyle,
+              fontFamily,
+              fill: color,
+            });
+            container.add(t);
+            curX += t.width();
+          }
         } else {
           const numNode = new Konva.Text({
             text: part.num,
@@ -1385,6 +1412,10 @@ export class WhiteboardEngine {
             align: "center",
           });
           const colW = Math.max(18, numNode.width(), denNode.width()) + 8;
+          if (curX > 0 && curX + colW > maxW) {
+            curX = 0;
+            curY += rowHeight + 4;
+          }
           const midY = curY + rowHeight / 2;
           numNode.setAttrs({
             x: curX,

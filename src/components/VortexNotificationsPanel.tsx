@@ -249,7 +249,7 @@ function renderCardCanvas(
   c.fillText(n.time, CW - 14, 23);
   c.textAlign = "left";
 
-  // Unread dot
+  // Unread dot vs explicit read badge ("Lue")
   if (n.unread) {
     c.fillStyle = theme.isMono
       ? theme.isLight
@@ -259,12 +259,35 @@ function renderCardCanvas(
     c.beginPath();
     c.arc(CW - 15, 42, 3, 0, Math.PI * 2);
     c.fill();
+  } else {
+    const badgeW = 38;
+    const badgeH = 16;
+    const badgeX = CW - 14 - badgeW;
+    const badgeY = 31;
+    drawRoundedRect(c, badgeX, badgeY, badgeW, badgeH, 8);
+    c.fillStyle = theme.isLight
+      ? "rgba(18, 20, 26, 0.08)"
+      : "rgba(255, 255, 255, 0.09)";
+    c.fill();
+    c.strokeStyle = theme.isLight
+      ? "rgba(18, 20, 26, 0.14)"
+      : "rgba(255, 255, 255, 0.16)";
+    c.lineWidth = 0.8;
+    c.stroke();
+
+    c.font = '600 9px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+    c.fillStyle = theme.cardMeta;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("✓ Lue", badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.3);
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
   }
 
   // Title & subtitle
   c.font = '600 13.5px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   c.fillStyle = theme.cardTitle;
-  c.fillText(truncateText(c, n.title, CW - 84), 56, 43);
+  c.fillText(truncateText(c, n.title, n.unread ? CW - 84 : CW - 108), 56, 43);
 
   c.font = '400 11.5px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   c.fillStyle = theme.cardBody;

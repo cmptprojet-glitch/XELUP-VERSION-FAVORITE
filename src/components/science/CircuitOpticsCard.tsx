@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import {
+  ScienceFullscreenButton,
+  ScienceFullscreenPortal,
+  useScienceFullscreen,
+} from "./ScienceFullscreenButton";
 
 type CircuitOpticsPreset =
   | "rc"
@@ -99,41 +104,157 @@ function parseCircuitOpticsSpec(raw: string, defaultMode: "circuit" | "optics"):
   };
 }
 
-function ResistorSvg({ x, y, label }: { x: number; y: number; label: string }) {
-  return (
-    <g>
-      <rect x={x - 24} y={y - 10} width={48} height={20} rx={2} fill="#0c0d10" stroke="#fb923c" strokeWidth="2" />
-      <text x={x} y={y - 16} textAnchor="middle" fill="#fdba74" fontSize="11" fontWeight="600" fontFamily="ui-monospace, monospace">
-        {label}
-      </text>
-    </g>
-  );
-}
+type ComponentLabelSide = "top" | "bottom" | "left" | "right";
 
-function CapacitorSvg({ x, y, label }: { x: number; y: number; label: string }) {
-  return (
-    <g>
-      <rect x={x - 8} y={y - 18} width={16} height={36} fill="#0c0d10" />
-      <line x1={x - 6} y1={y - 16} x2={x - 6} y2={y + 16} stroke="#38bdf8" strokeWidth="2.4" />
-      <line x1={x + 6} y1={y - 16} x2={x + 6} y2={y + 16} stroke="#38bdf8" strokeWidth="2.4" />
-      <text x={x} y={y - 23} textAnchor="middle" fill="#7dd3fc" fontSize="11" fontWeight="600" fontFamily="ui-monospace, monospace">
-        {label}
-      </text>
-    </g>
-  );
-}
+function ResistorSvg({
+  x,
+  y,
+  label,
+  vertical = false,
+  angleDeg = 0,
+  labelSide,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  vertical?: boolean;
+  angleDeg?: number;
+  labelSide?: ComponentLabelSide;
+}) {
+  const effectiveAngle = vertical ? 90 : angleDeg;
+  const side: ComponentLabelSide = labelSide ?? (vertical ? "right" : "top");
+  const lx = side === "right" ? x + 18 : side === "left" ? x - 18 : side === "top" && angleDeg < 0 ? x - 16 : side === "top" && angleDeg > 0 ? x + 16 : side === "bottom" && angleDeg > 0 ? x - 16 : side === "bottom" && angleDeg < 0 ? x + 16 : x;
+  const ly = side === "top" ? y - 20 : side === "bottom" ? y + 26 : y + 4;
+  const anchor =
+    side === "right"
+      ? "start"
+      : side === "left"
+        ? "end"
+        : angleDeg < 0 && side === "top"
+          ? "end"
+          : angleDeg > 0 && side === "top"
+            ? "start"
+            : angleDeg > 0 && side === "bottom"
+              ? "end"
+              : angleDeg < 0 && side === "bottom"
+                ? "start"
+                : "middle";
 
-function InductorSvg({ x, y, label }: { x: number; y: number; label: string }) {
   return (
     <g>
-      <rect x={x - 26} y={y - 12} width={52} height={24} fill="#0c0d10" />
-      <path
-        d={`M ${x - 26} ${y} C ${x - 22} ${y - 16}, ${x - 12} ${y - 16}, ${x - 9} ${y} C ${x - 6} ${y - 16}, ${x + 4} ${y - 16}, ${x + 7} ${y} C ${x + 10} ${y - 16}, ${x + 20} ${y - 16}, ${x + 26} ${y}`}
-        fill="none"
-        stroke="#c084fc"
-        strokeWidth="2.2"
+      <rect
+        x={x - 24}
+        y={y - 10}
+        width={48}
+        height={20}
+        rx={2}
+        fill="#0c0d10"
+        stroke="#fb923c"
+        strokeWidth="2"
+        transform={effectiveAngle !== 0 ? `rotate(${effectiveAngle} ${x} ${y})` : undefined}
       />
-      <text x={x} y={y - 18} textAnchor="middle" fill="#d8b4fe" fontSize="11" fontWeight="600" fontFamily="ui-monospace, monospace">
+      <text
+        x={lx}
+        y={ly}
+        textAnchor={anchor}
+        fill="#fdba74"
+        fontSize="11.5"
+        fontWeight="600"
+        fontFamily="ui-monospace, monospace"
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+function CapacitorSvg({
+  x,
+  y,
+  label,
+  vertical = false,
+  labelSide,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  vertical?: boolean;
+  labelSide?: ComponentLabelSide;
+}) {
+  const side: ComponentLabelSide = labelSide ?? (vertical ? "right" : "top");
+  const lx = side === "right" ? x + 22 : side === "left" ? x - 22 : x;
+  const ly = side === "top" ? y - 23 : side === "bottom" ? y + 28 : y + 4;
+  const anchor = side === "right" ? "start" : side === "left" ? "end" : "middle";
+
+  return (
+    <g>
+      {vertical ? (
+        <>
+          <rect x={x - 18} y={y - 8} width={36} height={16} fill="#0c0d10" />
+          <line x1={x - 16} y1={y - 6} x2={x + 16} y2={y - 6} stroke="#38bdf8" strokeWidth="2.4" />
+          <line x1={x - 16} y1={y + 6} x2={x + 16} y2={y + 6} stroke="#38bdf8" strokeWidth="2.4" />
+        </>
+      ) : (
+        <>
+          <rect x={x - 8} y={y - 18} width={16} height={36} fill="#0c0d10" />
+          <line x1={x - 6} y1={y - 16} x2={x - 6} y2={y + 16} stroke="#38bdf8" strokeWidth="2.4" />
+          <line x1={x + 6} y1={y - 16} x2={x + 6} y2={y + 16} stroke="#38bdf8" strokeWidth="2.4" />
+        </>
+      )}
+      <text
+        x={lx}
+        y={ly}
+        textAnchor={anchor}
+        fill="#7dd3fc"
+        fontSize="11.5"
+        fontWeight="600"
+        fontFamily="ui-monospace, monospace"
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+function InductorSvg({
+  x,
+  y,
+  label,
+  vertical = false,
+  labelSide,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  vertical?: boolean;
+  labelSide?: ComponentLabelSide;
+}) {
+  const side: ComponentLabelSide = labelSide ?? (vertical ? "right" : "top");
+  const lx = side === "right" ? x + 21 : side === "left" ? x - 21 : x;
+  const ly = side === "top" ? y - 19 : side === "bottom" ? y + 25 : y + 4;
+  const anchor = side === "right" ? "start" : side === "left" ? "end" : "middle";
+  const rot = vertical ? (side === "left" ? -90 : 90) : 0;
+
+  return (
+    <g>
+      <g transform={rot !== 0 ? `rotate(${rot} ${x} ${y})` : undefined}>
+        <rect x={x - 26} y={y - 12} width={52} height={24} fill="#0c0d10" />
+        <path
+          d={`M ${x - 26} ${y} C ${x - 22} ${y - 16}, ${x - 12} ${y - 16}, ${x - 9} ${y} C ${x - 6} ${y - 16}, ${x + 4} ${y - 16}, ${x + 7} ${y} C ${x + 10} ${y - 16}, ${x + 20} ${y - 16}, ${x + 26} ${y}`}
+          fill="none"
+          stroke="#c084fc"
+          strokeWidth="2.2"
+        />
+      </g>
+      <text
+        x={lx}
+        y={ly}
+        textAnchor={anchor}
+        fill="#d8b4fe"
+        fontSize="11.5"
+        fontWeight="600"
+        fontFamily="ui-monospace, monospace"
+      >
         {label}
       </text>
     </g>
@@ -175,8 +296,22 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
   const [n1, setN1] = useState(spec.n1 ?? 1.0);
   const [n2, setN2] = useState(spec.n2 ?? 1.5);
   const [i1Deg, setI1Deg] = useState(spec.angleDeg ?? 40);
+  const { isFullscreen, toggleFullscreen, closeFullscreen } = useScienceFullscreen();
 
   const preset = spec.preset || (defaultMode === "optics" ? "lens" : "rc");
+
+  const wrapWithFullscreen = (content: React.ReactNode) => (
+    <>
+      {content}
+      <ScienceFullscreenPortal
+        open={isFullscreen}
+        onClose={closeFullscreen}
+        title={spec.title || "Schéma scientifique"}
+      >
+        {content}
+      </ScienceFullscreenPortal>
+    </>
+  );
 
   if (preset === "refraction") {
     const cx = 260, cy = 135;
@@ -187,9 +322,9 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
     const i2Deg = ((i2Rad * 180) / Math.PI).toFixed(1);
     const rayLen = 115;
 
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-[11px] font-medium text-sky-300">Optique · Loi de Snell-Descartes</span>
             {spec.title && (
@@ -199,9 +334,14 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
               </>
             )}
           </div>
-          <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-            {totalReflection ? "Réflexion totale !" : `i₂ = ${i2Deg}°`}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-amber-300 tabular-nums">
+              {totalReflection ? "Réflexion totale !" : `i₂ = ${i2Deg}°`}
+            </span>
+            {!isFullscreen && (
+              <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+            )}
+          </div>
         </div>
 
         <svg width="520" height="270" viewBox="0 0 520 270" className="h-auto w-full rounded-xl bg-[#08090c]">
@@ -246,9 +386,9 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
     const gamma = Number.isFinite(saPrime) ? -saPrime / sa : Infinity;
     const aPrimeBPrime = Number.isFinite(gamma) ? gamma * ab : 0;
 
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-[11px] font-medium text-sky-300">Optique · Miroir sphérique</span>
             {spec.title && (
@@ -258,7 +398,7 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {(["concave", "convex"] as const).map((t) => (
               <button
                 key={t}
@@ -273,6 +413,9 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
                 {t === "concave" ? "Concave" : "Convexe"}
               </button>
             ))}
+            {!isFullscreen && (
+              <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+            )}
           </div>
         </div>
         <svg width="520" height="255" viewBox="0 0 520 255" className="h-auto w-full rounded-xl bg-[#08090c]">
@@ -312,11 +455,14 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
   }
 
   if (preset === "prism") {
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2 pr-8">
           <span className="text-[11px] font-medium text-sky-300">Optique · Dispersion par un prisme (n(λ))</span>
-          <span className="font-mono text-[11px] text-white/70">D = i + i&apos; − A</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-white/70">D = i + i&apos; − A</span>
+            {!isFullscreen && <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />}
+          </div>
         </div>
         <svg width="520" height="235" viewBox="0 0 520 235" className="h-auto w-full rounded-xl bg-[#08090c]">
           <polygon points="260,36 165,198 355,198" fill="rgba(56,189,248,0.12)" stroke="#7dd3fc" strokeWidth="2.2" />
@@ -339,11 +485,14 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
   }
 
   if (preset === "telescope") {
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2 pr-8">
           <span className="text-[11px] font-medium text-sky-300">Optique · Lunette astronomique afocale</span>
-          <span className="font-mono text-[11px] text-amber-300">G = f&apos;₁ / f&apos;₂</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-amber-300">G = f&apos;₁ / f&apos;₂</span>
+            {!isFullscreen && <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />}
+          </div>
         </div>
         <svg width="520" height="235" viewBox="0 0 520 235" className="h-auto w-full rounded-xl bg-[#08090c]">
           <line x1="20" y1="120" x2="500" y2="120" stroke="rgba(255,255,255,0.3)" strokeWidth="1.2" />
@@ -375,11 +524,14 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
       const intensity = sinc * sinc;
       pts.push(`${330 + intensity * 125},${120 - x * 0.52}`);
     }
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.07] pb-2 pr-8">
           <span className="text-[11px] font-medium text-sky-300">Optique ondulatoire · Diffraction par une fente</span>
-          <span className="font-mono text-[11px] text-amber-300">θ = λ / a</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-amber-300">θ = λ / a</span>
+            {!isFullscreen && <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />}
+          </div>
         </div>
         <svg width="520" height="230" viewBox="0 0 520 230" className="h-auto w-full rounded-xl bg-[#08090c]">
           <line x1="30" y1="120" x2="330" y2="120" stroke="rgba(255,255,255,0.22)" strokeDasharray="4 4" />
@@ -417,9 +569,9 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
     const gamma = Number.isFinite(oaPrime) ? oaPrime / oa : Infinity;
     const aPrimeBPrime = Number.isFinite(gamma) ? gamma * ab : 0;
 
-    return (
+    return wrapWithFullscreen(
       <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-[11px] font-medium text-sky-300">Optique géométrique · Lentille mince</span>
             {spec.title && (
@@ -429,7 +581,7 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {(["converging", "diverging"] as const).map((t) => (
               <button
                 key={t}
@@ -444,6 +596,9 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
                 {t === "converging" ? "Convergente" : "Divergente"}
               </button>
             ))}
+            {!isFullscreen && (
+              <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+            )}
           </div>
         </div>
 
@@ -514,43 +669,48 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
   // Additional Electrical Schemas
   const lbl = spec.labels ?? {};
 
-  return (
+  return wrapWithFullscreen(
     <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
         <div className="flex items-center gap-2 text-sm">
           <span className="text-[11px] font-medium text-amber-300">Électricité · Schéma normalisé (CEI)</span>
           <span aria-hidden="true" className="text-white/30">·</span>
           <span className="font-medium text-white">{spec.title || `Circuit ${preset.toUpperCase()}`}</span>
         </div>
-        {preset === "opamp" && (
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setOpampInverting(true)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${opampInverting ? "border-sky-400/50 bg-sky-400/15 text-sky-200" : "border-white/10 text-white/60"}`}>Inverseur</button>
-            <button type="button" onClick={() => setOpampInverting(false)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${!opampInverting ? "border-sky-400/50 bg-sky-400/15 text-sky-200" : "border-white/10 text-white/60"}`}>Non-inverseur</button>
-          </div>
-        )}
-        {preset === "switch" && (
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setSwitchPos("charge")} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${switchPos === "charge" ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-white/60"}`}>Charge (K→1)</button>
-            <button type="button" onClick={() => setSwitchPos("discharge")} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${switchPos === "discharge" ? "border-amber-400/50 bg-amber-400/15 text-amber-200" : "border-white/10 text-white/60"}`}>Décharge (K→2)</button>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5">
+          {preset === "opamp" && (
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setOpampInverting(true)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${opampInverting ? "border-sky-400/50 bg-sky-400/15 text-sky-200" : "border-white/10 text-white/60"}`}>Inverseur</button>
+              <button type="button" onClick={() => setOpampInverting(false)} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${!opampInverting ? "border-sky-400/50 bg-sky-400/15 text-sky-200" : "border-white/10 text-white/60"}`}>Non-inverseur</button>
+            </div>
+          )}
+          {preset === "switch" && (
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setSwitchPos("charge")} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${switchPos === "charge" ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-white/60"}`}>Charge (K→1)</button>
+              <button type="button" onClick={() => setSwitchPos("discharge")} className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] ${switchPos === "discharge" ? "border-amber-400/50 bg-amber-400/15 text-amber-200" : "border-white/10 text-white/60"}`}>Décharge (K→2)</button>
+            </div>
+          )}
+          {!isFullscreen && (
+            <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+          )}
+        </div>
       </div>
 
       {preset === "wheatstone" ? (
-        <svg width="520" height="240" viewBox="0 0 520 240" className="h-auto w-full rounded-xl bg-[#08090c]">
+        <svg width="520" height="245" viewBox="0 0 520 245" className="h-auto w-full rounded-xl bg-[#08090c]">
           <line x1="260" y1="30" x2="120" y2="120" stroke="#e4e4e7" strokeWidth="2" />
           <line x1="260" y1="30" x2="400" y2="120" stroke="#e4e4e7" strokeWidth="2" />
           <line x1="120" y1="120" x2="260" y2="210" stroke="#e4e4e7" strokeWidth="2" />
           <line x1="400" y1="120" x2="260" y2="210" stroke="#e4e4e7" strokeWidth="2" />
           <line x1="120" y1="120" x2="400" y2="120" stroke="#38bdf8" strokeWidth="2" />
-          <ResistorSvg x={190} y={75} label="R₁" />
-          <ResistorSvg x={330} y={75} label="R₂" />
-          <ResistorSvg x={190} y={165} label="R₃" />
-          <ResistorSvg x={330} y={165} label="Rₓ" />
+          <ResistorSvg x={190} y={75} label="R₁" angleDeg={-32.7} labelSide="top" />
+          <ResistorSvg x={330} y={75} label="R₂" angleDeg={32.7} labelSide="top" />
+          <ResistorSvg x={190} y={165} label="R₃" angleDeg={32.7} labelSide="bottom" />
+          <ResistorSvg x={330} y={165} label="Rₓ" angleDeg={-32.7} labelSide="bottom" />
           <circle cx="260" cy="120" r="16" fill="#0c0d10" stroke="#fbbf24" strokeWidth="2" />
           <text x="260" y="124" textAnchor="middle" fill="#fbbf24" fontSize="11.5" fontWeight="700">G</text>
           <text x="260" y="19" textAnchor="middle" fill="#34d399" fontSize="11">A (+E)</text>
-          <text x="260" y="230" textAnchor="middle" fill="#94a3b8" fontSize="11">B (0 V) · Équilibre : R₁·Rₓ = R₂·R₃</text>
+          <text x="260" y="232" textAnchor="middle" fill="#94a3b8" fontSize="11">B (0 V) · Équilibre : R₁·Rₓ = R₂·R₃</text>
         </svg>
       ) : preset === "opamp" ? (
         <svg width="520" height="235" viewBox="0 0 520 235" className="h-auto w-full rounded-xl bg-[#08090c]">
@@ -608,7 +768,7 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
           <line x1="220" y1="45" x2={switchPos === "charge" ? 170 : 205} y2={switchPos === "charge" ? 45 : 75} stroke="#38bdf8" strokeWidth="3" />
           <text x="195" y="27" textAnchor="middle" fill="#38bdf8" fontSize="11" fontWeight="700">K</text>
           <ResistorSvg x={320} y={45} label="R" />
-          <CapacitorSvg x={425} y={110} label="C" />
+          <CapacitorSvg x={425} y={110} label="C" vertical />
           <text x="260" y="204" textAnchor="middle" fill="#e4e4e7" fontSize="11">
             {switchPos === "charge" ? "Position 1 : Charge u_C(t) = E(1 − e^(−t/τ))" : "Position 2 : Décharge u_C(t) = E·e^(−t/τ), τ = R·C"}
           </text>
@@ -642,50 +802,55 @@ export const CircuitOpticsCard = React.memo(function CircuitOpticsCard({
         <svg width="520" height="220" viewBox="0 0 520 220" className="h-auto w-full rounded-xl bg-[#08090c]">
           <rect x="246" y="45" width="8" height="130" fill="#71717a" />
           <rect x="262" y="45" width="8" height="130" fill="#71717a" />
-          <polyline points="90,60 190,60 190,160 90,160" fill="none" stroke="#38bdf8" strokeWidth="2" />
-          <polyline points="430,60 326,60 326,160 430,160" fill="none" stroke="#fbbf24" strokeWidth="2" />
-          <InductorSvg x={190} y={110} label="N₁" />
-          <InductorSvg x={326} y={110} label="N₂" />
-          <text x="90" y="114" fill="#7dd3fc" fontSize="12" fontWeight="700">U₁</text>
-          <text x="432" y="114" fill="#fbbf24" fontSize="12" fontWeight="700">U₂</text>
+          <polyline points="95,60 190,60 190,160 95,160" fill="none" stroke="#38bdf8" strokeWidth="2" />
+          <polyline points="425,60 326,60 326,160 425,160" fill="none" stroke="#fbbf24" strokeWidth="2" />
+          <InductorSvg x={190} y={110} label="N₁" vertical labelSide="left" />
+          <InductorSvg x={326} y={110} label="N₂" vertical labelSide="right" />
+          <text x="74" y="114" fill="#7dd3fc" fontSize="12" fontWeight="700">U₁</text>
+          <text x="436" y="114" fill="#fbbf24" fontSize="12" fontWeight="700">U₂</text>
           <text x="260" y="202" textAnchor="middle" fill="#e4e4e7" fontSize="11.5" fontFamily="ui-monospace, monospace">Transformateur idéal : U₂ / U₁ = N₂ / N₁</text>
         </svg>
       ) : (
         <svg width="520" height="220" viewBox="0 0 520 220" className="h-auto w-full rounded-xl bg-[#08090c]">
           <rect x="95" y="45" width="330" height="130" rx="4" fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth="2" />
-          <polygon points="188,40 198,45 188,50" fill="#fbbf24" />
-          <text x="193" y="34" textAnchor="middle" fill="#fbbf24" fontSize="11" fontWeight="600" fontFamily="ui-monospace, monospace">
+          <polygon points="180,40 190,45 180,50" fill="#fbbf24" />
+          <text x="185" y="34" textAnchor="middle" fill="#fbbf24" fontSize="11" fontWeight="600" fontFamily="ui-monospace, monospace">
             {lbl.current || "i(t)"}
           </text>
           <SourceSvg x={95} y={110} label={lbl.source || "E"} />
           {preset === "rlc" ? (
             <>
-              <ResistorSvg x={215} y={45} label={lbl.r || "R"} />
-              <InductorSvg x={335} y={45} label={lbl.l || "L"} />
-              <CapacitorSvg x={425} y={110} label={lbl.c || "C"} />
+              <ResistorSvg x={232} y={45} label={lbl.r || "R"} />
+              <InductorSvg x={342} y={45} label={lbl.l || "L"} />
+              <CapacitorSvg x={425} y={110} label={lbl.c || "C"} vertical />
             </>
           ) : preset === "rl" ? (
             <>
               <ResistorSvg x={260} y={45} label={lbl.r || "R"} />
-              <InductorSvg x={425} y={110} label={lbl.l || "L"} />
+              <InductorSvg x={425} y={110} label={lbl.l || "L"} vertical />
             </>
-          ) : preset === "parallel" || preset === "divider" ? (
+          ) : preset === "parallel" ? (
             <>
-              <ResistorSvg x={260} y={45} label={lbl.r || "R₁"} />
               <line x1="260" y1="45" x2="260" y2="175" stroke="rgba(255,255,255,0.75)" strokeWidth="2" />
               <circle cx="260" cy="45" r="3.5" fill="#fff" />
               <circle cx="260" cy="175" r="3.5" fill="#fff" />
-              <ResistorSvg x={425} y={110} label={lbl.c || "R₂"} />
+              <ResistorSvg x={260} y={110} label={lbl.r || "R₁"} vertical />
+              <ResistorSvg x={425} y={110} label={lbl.c || "R₂"} vertical />
+            </>
+          ) : preset === "divider" ? (
+            <>
+              <ResistorSvg x={285} y={45} label={lbl.r || "R₁"} />
+              <ResistorSvg x={425} y={110} label={lbl.c || "R₂"} vertical />
             </>
           ) : preset === "series" ? (
             <>
               <ResistorSvg x={260} y={45} label={lbl.r || "R₁"} />
-              <ResistorSvg x={425} y={110} label={lbl.c || "R₂"} />
+              <ResistorSvg x={425} y={110} label={lbl.c || "R₂"} vertical />
             </>
           ) : (
             <>
               <ResistorSvg x={260} y={45} label={lbl.r || "R"} />
-              <CapacitorSvg x={425} y={110} label={lbl.c || "C"} />
+              <CapacitorSvg x={425} y={110} label={lbl.c || "C"} vertical />
             </>
           )}
           <line x1="150" y1="196" x2="370" y2="196" stroke="#38bdf8" strokeWidth="1.5" />

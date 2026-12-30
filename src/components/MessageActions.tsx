@@ -29,6 +29,7 @@ interface MessageActionsProps {
   text: string;
   isLatest: boolean;
   isStreaming: boolean;
+  isZoneActive?: boolean;
   disabled?: boolean;
   feedback?: MessageFeedback;
   reportedReason?: string;
@@ -128,6 +129,7 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
   text,
   isLatest,
   isStreaming,
+  isZoneActive = false,
   disabled = false,
   feedback = null,
   reportedReason,
@@ -217,15 +219,17 @@ export const MessageActions: React.FC<MessageActionsProps> = ({
     void orchestrateVoiceSpeak;
   };
 
-  // Always keep toolbar visible on all completed assistant messages (pinned or not)
-  const visibilityClass = "opacity-100";
+  const keepVisible = isZoneActive || reportOpen || playerOpen || copied;
+  const visibilityClass = keepVisible
+    ? "opacity-100 pointer-events-auto"
+    : "opacity-0 pointer-events-none group-hover/message:opacity-100 group-hover/message:pointer-events-auto group-focus-within/message:opacity-100 group-focus-within/message:pointer-events-auto";
 
   return (
     <div
       role="toolbar"
       aria-label="Message actions"
       data-message-id={messageId}
-      className={`relative mt-1.5 flex flex-wrap items-center gap-1.5 pt-0.5 ${visibilityClass}`}
+      className={`relative mt-1.5 flex flex-wrap items-center gap-1.5 pt-0.5 transition-opacity duration-200 ${visibilityClass}`}
     >
       {/* Copy */}
       <ActionButton

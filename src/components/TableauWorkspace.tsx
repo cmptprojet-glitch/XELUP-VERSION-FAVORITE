@@ -63,6 +63,7 @@ import {
 } from "./HandwritingResultModal";
 import { AudioTrackPanel } from "./AudioTrackPanel";
 import { VoiceToTextDots, tokenizeSpeechText } from "./VoiceToTextDots";
+import { formatStackedFractionsOffline } from "../lib/offlineDocFormatter";
 import { TableauCalculator } from "./TableauCalculator";
 import { JSXGraphStudio } from "./science/JSXGraphStudio";
 import type {
@@ -72,6 +73,7 @@ import type {
 import { ScientificMarkdown } from "./ScientificMarkdown";
 import {
   buildUnifiedZonesDocument,
+  compileCommand,
   compileWhiteboardFromStream,
 } from "../lib/whiteboard/whiteboard-compiler";
 import { consumeChatStream } from "../lib/chatStream";
@@ -187,13 +189,55 @@ $$\\ce{CH3COOH(l) + CH3CH2OH(l) <=> CH3COOCH2CH3(l) + H2O(l)}$$
 - Ne confondez pas la **vitesse** (augmentée par $\\ce{H2SO4}$ et la température) et le **rendement final** (inchangé par un catalyseur).
 - En formule topologique, **n'écrivez jamais les C ni les H portés par les carbones**, mais indiquez toujours explicitement les hétéroatomes ($\\ce{O}$, $\\ce{OH}$).`;
 
-const QUICK_TOPICS = [
-  "Explique la formule topologique de l'acide éthanoïque et l'estérification",
-  "Explique le titrage acido-basique avec le schéma du montage",
-  "Explique le théorème de Pythagore",
-  "Explique le bilan des forces sur un solide",
-  "Explique le fonctionnement d'une lentille convergente",
-];
+function buildContextQuickTopics(title: string, text: string): string[] {
+  const combined = `${title} ${text}`.toLowerCase();
+  if (/trig|trigo|sin\b|cos\b|tan\b|radian|cercle trig|cercle unit/.test(combined)) {
+    return [
+      "Explique cos, sin et tan pour 2π/3 et π/6 sur le cercle",
+      "Montre l'identité cos²θ + sin²θ = 1 géométriquement",
+      "Résous cos(x) = 1/2 sur [0 ; 2π] étape par étape",
+      "Trace sin(x) et sa tangente au point d'abscisse 0",
+    ];
+  }
+  if (/vecteur|produit scalaire|droite|repère|espace|pythagore|thal[eè]s|d[ée]riv[ée]e|int[ée]grale|proba|suite/.test(combined)) {
+    return [
+      "Explique le cercle trigonométrique et les valeurs remarquables",
+      "Visualise la dérivée comme pente de la tangente en un point",
+      "Explique le théorème de Thalès avec un exemple chiffré",
+      "Montre le produit scalaire et le projeté orthogonal",
+    ];
+  }
+  if (/mol[ée]cul|smiles|titrage|chimie|acide|base|est[ée]r|alcane|alcool|oxydor|redox|ph\b/.test(combined)) {
+    return [
+      "Explique la formule topologique de l'acide éthanoïque et l'estérification",
+      "Explique le titrage acido-basique avec le schéma du montage",
+      "Schématise une réaction d'oxydoréduction et les demi-équations",
+      "Explique le diagramme de prédominance acide-base (pKa)",
+    ];
+  }
+  if (/circuit|condensateur|résistance|lentille|optique|force|poids|mécanique|onde|électri/.test(combined)) {
+    return [
+      "Explique le bilan des forces sur un solide avec schéma",
+      "Explique une lentille convergente et le tracé des 3 rayons",
+      "Schématise la charge d'un condensateur dans un circuit RC",
+      "Explique les lois de Snell-Descartes sur un dioptre",
+    ];
+  }
+  if (/adn|arn|g[ée]n[ée]tique|mitose|cellule|enzyme|svt|biologi|synapse/.test(combined)) {
+    return [
+      "Schématise la transcription de l'ADN en ARNm et la traduction",
+      "Explique le fonctionnement d'une enzyme et son site actif",
+      "Compare la mitose et la méiose étape par étape",
+      "Explique la régulation de la glycémie avec un schéma bilan",
+    ];
+  }
+  return [
+    "Explique le théorème de Pythagore avec un exemple chiffré",
+    "Explique le cercle trigonométrique (cos θ, sin θ, tan θ)",
+    "Explique le bilan des forces sur un solide",
+    "Explique le titrage acido-basique avec le schéma du montage",
+  ];
+}
 
 
 function inferTableauSubGroup(
@@ -391,6 +435,8 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   const narrationAbortRef = useRef<AbortController | null>(null);
   const narrationHandleRef = useRef<OrchestratedVoiceHandle | null>(null);
   const narrationRunIdRef = useRef<number>(0);
+  const narrationCompletionTimerRef = useRef<number | null>(null);
+  const pendingBoardRenderTimerRef = useRef<number | null>(null);
   const pendingTourRef = useRef<{
     title: string;
     prose: string;
@@ -450,24 +496,32 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           ? "paused"
           : "idle";
   const narrationTokens = useMemo(
-    () => tokenizeSpeechText(activeFullSubtitle),
+    () => tokenizeSpeechText(formatStackedFractionsOffline(activeFullSubtitle)),
     [activeFullSubtitle]
   );
   const [narrationWordIdx, setNarrationWordIdx] = useState(0);
+  const [narrationAudioStarted, setNarrationAudioStarted] = useState(false);
+  const [narrationCurrentSec, setNarrationCurrentSec] = useState<number | undefined>(undefined);
+  const [narrationTotalSec, setNarrationTotalSec] = useState<number | undefined>(undefined);
   const narrationBoundarySeenRef = useRef(false);
 
   useEffect(() => {
     setNarrationWordIdx(0);
+    setNarrationAudioStarted(false);
+    setNarrationCurrentSec(undefined);
+    setNarrationTotalSec(undefined);
     narrationBoundarySeenRef.current = false;
   }, [activeFullSubtitle, narrationIdx]);
 
-  // Fallback progressive ticker ONLY when the voice engine doesn't emit per-word onBoundary events
+  // Fallback progressive ticker ONLY AFTER audio has actually started playing AND only if engine emits neither onProgress nor onBoundary
   useEffect(() => {
-    if (narrationStatus !== "playing" || narrationTokens.length <= 1) return;
+    if (!narrationAudioStarted || narrationStatus !== "playing" || narrationTokens.length <= 1) {
+      return;
+    }
     let raf = 0;
     let lastMs = performance.now();
-    let floatIdx = 0;
-    const wordsPerSec = 3.6;
+    let floatIdx = narrationWordIdx;
+    const wordsPerSec = 3.1;
 
     const tick = (nowMs: number) => {
       const dt = Math.min(0.1, (nowMs - lastMs) / 1000);
@@ -481,7 +535,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [narrationStatus, narrationTokens.length, activeFullSubtitle]);
+  }, [narrationAudioStarted, narrationStatus, narrationTokens.length, activeFullSubtitle]);
 
   const narrationError = graphSnap.error;
 
@@ -632,12 +686,98 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   }, [history]);
 
   // Compile raw response into 1..N logical boards, then ALWAYS merge into ONE unified boxed canvas
-  const compiled = useMemo(
-    () =>
-      compileWhiteboardFromStream(responseText, isLight, {
-        embedStandaloneSmiles: true,
-      }),
-    [responseText, isLight]
+  const compiled = useMemo(() => {
+    const base = compileWhiteboardFromStream(responseText, isLight, {
+      embedStandaloneSmiles: true,
+    });
+    const hasAnyElement = base.boards.some((b) => b.document.elements.length > 0);
+    if (hasAnyElement || isStreaming || !responseText.trim()) {
+      return base;
+    }
+
+    // Fallback synthesis when chat answer contains prose without compiled diagrams
+    const combined = `${promptTitle} ${responseText}`.toLowerCase();
+    const synthTitle = sanitizeBoardTitle(promptTitle || base.title || "Synthèse visuelle", 64);
+    const elements = [];
+    if (/trig|trigo|sin\b|cos\b|tan\b|radian|cercle/.test(combined)) {
+      elements.push(
+        ...compileCommand(
+          { op: "trig", x: 50, y: 45, angleDeg: 30, title: synthTitle },
+          1,
+          isLight
+        ),
+        ...compileCommand(
+          {
+            op: "legend",
+            x: 420,
+            y: 45,
+            w: 360,
+            title: "1. Les bases : Cercle unité & projections",
+            items: [
+              { symbol: "Cercle (R=1)", label: "Point M(cos θ ; sin θ) sur le cercle de rayon 1", color: isLight ? "#7c3aed" : "#c084fc" },
+              { symbol: "θ = π/6", label: "Angle orienté depuis (Ox) : π rad = 180°, donc π/6 = 30°", color: isLight ? "#e11d48" : "#fb7185" },
+              { symbol: "cos θ", label: "Abscisse horizontale sur (Ox) : √3/2 pour θ = 30°", color: isLight ? "#0284c7" : "#38bdf8" },
+              { symbol: "sin θ", label: "Ordonnée verticale sur (Oy) : 1/2 pour θ = 30°", color: isLight ? "#059669" : "#34d399" },
+              { symbol: "tan θ", label: "Ordonnée sur la droite tangente x = 1 : sin θ / cos θ", color: isLight ? "#d97706" : "#fbbf24" },
+            ],
+          },
+          2,
+          isLight
+        )
+      );
+    } else if (/circuit|condensateur|résistance|intensité|tension/.test(combined)) {
+      elements.push(
+        ...compileCommand({ op: "experiment", kind: "circuit", x: 60, y: 45, title: synthTitle }, 1, isLight)
+      );
+    } else if (/optique|lentille|réfraction|rayon|focale/.test(combined)) {
+      elements.push(
+        ...compileCommand({ op: "experiment", kind: "optics", x: 60, y: 45, title: synthTitle }, 1, isLight)
+      );
+    } else if (/force|poids|réaction|vitesse|accélération|mécanique/.test(combined)) {
+      elements.push(
+        ...compileCommand({ op: "experiment", kind: "forces", x: 60, y: 45, title: synthTitle }, 1, isLight)
+      );
+    } else {
+      const cleanLines = base.prose
+        .replace(/[#*`>$]/g, " ")
+        .split(/\n+/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 8)
+        .slice(0, 5);
+      elements.push(
+        ...compileCommand(
+          {
+            op: "equation",
+            x: 60,
+            y: 45,
+            title: synthTitle,
+            steps: cleanLines.length > 0 ? cleanLines : [synthTitle],
+            color: accentHex,
+          },
+          1,
+          isLight
+        )
+      );
+    }
+
+    const fallbackBoard = {
+      id: "board-1",
+      title: `1. ${synthTitle}`,
+      commandCount: elements.length,
+      document: { version: 1 as const, elements },
+    };
+    return {
+      ...base,
+      hasWhiteboard: true,
+      title: fallbackBoard.title,
+      document: fallbackBoard.document,
+      boards: [fallbackBoard],
+    };
+  }, [responseText, isLight, isStreaming, promptTitle, accentHex]);
+
+  const smartSuggestions = useMemo(
+    () => buildContextQuickTopics(promptTitle, responseText),
+    [promptTitle, responseText]
   );
 
   const unified = useMemo(
@@ -962,6 +1102,14 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   const stopNarration = useCallback((resetView = false) => {
     narrationRunIdRef.current += 1;
     pendingTourRef.current = null;
+    if (narrationCompletionTimerRef.current !== null) {
+      window.clearTimeout(narrationCompletionTimerRef.current);
+      narrationCompletionTimerRef.current = null;
+    }
+    if (pendingBoardRenderTimerRef.current !== null) {
+      window.clearTimeout(pendingBoardRenderTimerRef.current);
+      pendingBoardRenderTimerRef.current = null;
+    }
     narrationAbortRef.current?.abort();
     narrationAbortRef.current = null;
     if (narrationHandleRef.current) {
@@ -1013,6 +1161,12 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   useEffect(() => {
     return () => {
       narrationRunIdRef.current += 1;
+      if (narrationCompletionTimerRef.current !== null) {
+        window.clearTimeout(narrationCompletionTimerRef.current);
+      }
+      if (pendingBoardRenderTimerRef.current !== null) {
+        window.clearTimeout(pendingBoardRenderTimerRef.current);
+      }
       narrationAbortRef.current?.abort();
       narrationHandleRef.current?.stop();
     };
@@ -1043,7 +1197,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     >();
 
     for (const el of doc.elements) {
-      if (el.locked && el.type === "rectangle") continue;
+      if (el.locked) continue;
       const gKey = el.groupId || el.zoneId || "board-main";
       let bucket = groups.get(gKey);
       if (!bucket) {
@@ -1064,7 +1218,11 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       }
       if (el.text && el.text.trim()) {
         const cleaned = el.text.trim();
-        if (!bucket.texts.includes(cleaned)) {
+        const isZoneHeaderText =
+          /^(?:\d+\.\s*)?(?:Schémas?\s*&\s*Structure|Mécanisme\s*&\s*Exemple|Explication\s*&\s*Principe|Exemple\s*pas\s*[àa]\s*pas|Approfondissement)\b/i.test(
+            cleaned
+          );
+        if (!isZoneHeaderText && !bucket.texts.includes(cleaned)) {
           bucket.texts.push(cleaned);
         }
       } else if (el.moleculeSpec) {
@@ -1099,16 +1257,23 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       }
     }
 
+    const isGenericGroupLabel = (lbl: string) =>
+      /^(?:calcul\s*pas\s*[àa]\s*pas|l[ée]gende(?:\s*&\s*symboles)?|note|astuce|bloc\s*\d+)$/i.test(
+        lbl.trim()
+      );
+
     const fromGroups: TableauNarrationBlockInput[] = Array.from(groups.values())
       .filter((b) => Number.isFinite(b.minX) && b.maxX > b.minX)
       .slice(0, 10)
       .map((b, i) => {
         const zoneMeta = zones.find((z) => z.id === b.zoneId);
+        const meaningfulText = b.texts.find((t) => !isGenericGroupLabel(t));
         const label =
+          (!isGenericGroupLabel(b.groupLabel) && b.groupLabel?.slice(0, 72)) ||
+          meaningfulText?.slice(0, 72) ||
           b.groupLabel?.slice(0, 72) ||
-          b.texts[0]?.slice(0, 72) ||
           zoneMeta?.shortLabel ||
-          `Bloc ${i + 1}`;
+          `Notion ${i + 1}`;
         const fullSummary = b.texts.join(" · ").slice(0, 900);
         return {
           id: b.id,
@@ -1168,25 +1333,49 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           nonce: Date.now() + Math.random(),
         });
 
-        const stepTokens = tokenizeSpeechText(step.text);
+        const stepTokens = tokenizeSpeechText(formatStackedFractionsOffline(step.text));
+        const rawStepTokens = tokenizeSpeechText(step.text);
         narrationBoundarySeenRef.current = false;
+        setNarrationAudioStarted(false);
         setNarrationWordIdx(0);
+        setNarrationCurrentSec(0);
+        setNarrationTotalSec(undefined);
 
         const handle = orchestrateVoiceSpeak({
           text: step.text,
           spatialPan: spatialEnabled ? step.spatialPan : 0,
           playSpatialCue: spatialEnabled,
-          forceBaseVoice: graph.getSnapshot().usingStandardFallback,
+          forceBaseVoice: false,
           title: `tableau-step-${i + 1}`,
+          onStart: () => {
+            if (runId !== narrationRunIdRef.current) return;
+            setNarrationAudioStarted(true);
+          },
+          onProgress: ({ currentSec, totalSec, ratio }) => {
+            if (runId !== narrationRunIdRef.current) return;
+            narrationBoundarySeenRef.current = true;
+            setNarrationAudioStarted(true);
+            setNarrationCurrentSec(currentSec);
+            setNarrationTotalSec(totalSec);
+            if (stepTokens.length > 0) {
+              const targetIdx = Math.min(
+                stepTokens.length - 1,
+                Math.max(0, Math.round(ratio * (stepTokens.length - 1)))
+              );
+              setNarrationWordIdx(targetIdx);
+            }
+          },
           onBoundary: (charIndex) => {
             if (runId !== narrationRunIdRef.current) return;
             narrationBoundarySeenRef.current = true;
+            setNarrationAudioStarted(true);
             let found = 0;
-            for (let t = 0; t < stepTokens.length; t += 1) {
-              if (stepTokens[t].startChar <= charIndex) found = t;
+            for (let t = 0; t < rawStepTokens.length; t += 1) {
+              if (rawStepTokens[t].startChar <= charIndex) found = t;
               else break;
             }
-            setNarrationWordIdx(found);
+            const clamped = Math.min(Math.max(0, stepTokens.length - 1), found);
+            setNarrationWordIdx(clamped);
           },
         });
         narrationHandleRef.current = handle;
@@ -1196,7 +1385,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         }
         if (runId !== narrationRunIdRef.current) return;
         // Brief natural breath between blocks
-        await new Promise((r) => window.setTimeout(r, 260));
+        await new Promise((r) => window.setTimeout(r, 220));
       }
 
       if (runId === narrationRunIdRef.current) {
@@ -1208,12 +1397,22 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           semanticZoom: "overview",
           nonce: Date.now() + Math.random(),
         });
+        if (narrationCompletionTimerRef.current !== null) {
+          window.clearTimeout(narrationCompletionTimerRef.current);
+        }
+        // Automatically dismiss the live transcript HUD so chat & suggestions reappear smoothly
+        narrationCompletionTimerRef.current = window.setTimeout(() => {
+          narrationCompletionTimerRef.current = null;
+          if (runId === narrationRunIdRef.current) {
+            graphRef.current?.reset();
+          }
+        }, 420);
       }
     },
     [accentHex, promptTitle, unified.zones]
   );
 
-  const ORAL_CACHE_KEY = "edulia_tableau_oral_cache_v1";
+  const ORAL_CACHE_KEY = "edulia_tableau_oral_cache_v2";
 
   const readCachedOralSteps = (
     cacheId: string
@@ -1279,17 +1478,13 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         return;
       }
 
-      // Strict transition lock: NEVER trigger explanation marker before board memory render confirmation!
       const candidateDoc = overrideDoc ?? editedUnifiedDoc ?? unified.document;
+      // Never deadlock if the board is already rendered or stream has finished
       if (!graph.canStartNarration() && candidateDoc.elements.length > 0) {
-        pendingTourRef.current = {
-          title: overrideTitle ?? promptTitle,
-          prose: overrideProse ?? (compiled.prose || responseText),
-          doc: candidateDoc,
-          zones: overrideZones ?? unified.zones,
-        };
-        graph.requestAwaitBoardRender();
-        return;
+        graph.confirmBoardRendered(
+          `mounted-${candidateDoc.elements.length}`,
+          candidateDoc.elements.length
+        );
       }
 
       pendingTourRef.current = null;
@@ -1299,7 +1494,13 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       narrationAbortRef.current = controller;
       const titleToUse = overrideTitle ?? promptTitle;
       const proseToUse = overrideProse ?? (compiled.prose || responseText);
-      const oralCacheId = `${(titleToUse || "tableau").trim().toLowerCase()}::${blocks.length}`;
+      const oralSignatureSrc = `${titleToUse}::${blocks.map((b) => b.id).join(",")}::${proseToUse.slice(0, 320)}`;
+      let oralHash = 2166136261;
+      for (let hi = 0; hi < oralSignatureSrc.length; hi += 1) {
+        oralHash ^= oralSignatureSrc.charCodeAt(hi);
+        oralHash = Math.imul(oralHash, 16777619);
+      }
+      const oralCacheId = `${(titleToUse || "tableau").trim().toLowerCase().slice(0, 48)}::${blocks.length}::${(oralHash >>> 0).toString(36)}`;
 
       const unlocked = graph.startPlanning();
       if (!unlocked) {
@@ -1324,12 +1525,18 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       }
 
       try {
-        const result = await requestTableauNarration({
+        const narrationPromise = requestTableauNarration({
           title: titleToUse,
           prose: proseToUse,
           blocks,
           signal: controller.signal,
         });
+        const raceTimeout = new Promise<never>((_, reject) => {
+          window.setTimeout(() => {
+            reject(new Error("Délai dépassé pour la synthèse guidée : mode direct activé."));
+          }, 5800);
+        });
+        const result = await Promise.race([narrationPromise, raceTimeout]);
         if (runId !== narrationRunIdRef.current) return;
         if (result.steps.length === 0) {
           throw new Error("Aucune étape retournée par le pont audiovisuel.");
@@ -1357,11 +1564,11 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
         if (runId !== narrationRunIdRef.current) return;
+        controller.abort();
         const reason =
           err instanceof Error
             ? err.message
             : "Pont audiovisuel indisponible.";
-        // Crash-free recovery: log failure persistently and switch immediately to standard base voice!
         graph.recordBridgeFailure("BRIDGE_FAILED_RECOVERED", reason, true);
         const stdSteps = buildLocalStandardSteps(blocks, proseToUse, "fr");
         const loaded = graph.loadSteps(stdSteps, titleToUse, true, reason);
@@ -1387,6 +1594,10 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     (info: { signature: string; elementCount: number }) => {
       const graph = graphRef.current!;
       graph.confirmBoardRendered(info.signature, info.elementCount);
+      if (pendingBoardRenderTimerRef.current !== null) {
+        window.clearTimeout(pendingBoardRenderTimerRef.current);
+        pendingBoardRenderTimerRef.current = null;
+      }
       const pending = pendingTourRef.current;
       if (pending && info.elementCount > 0) {
         pendingTourRef.current = null;
@@ -1492,15 +1703,20 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
 
   const handleToggleNarrationPause = useCallback(() => {
     const graph = graphRef.current!;
-    if (graphSnap.phase === "narrating" || graphSnap.phase === "answering_question") {
-      narrationRunIdRef.current += 1;
+    if (
+      graphSnap.phase === "narrating" ||
+      graphSnap.phase === "fallback_standard" ||
+      graphSnap.phase === "answering_question"
+    ) {
       if (narrationHandleRef.current) {
-        narrationHandleRef.current.stop();
-        narrationHandleRef.current = null;
+        narrationHandleRef.current.pause();
       }
       graph.pause();
     } else if (graphSnap.phase === "paused_for_question") {
       handleResumeAfterQuestion();
+    } else if (graphSnap.phase === "paused" && narrationHandleRef.current) {
+      graph.resumeInPlace();
+      narrationHandleRef.current.resume();
     } else if (
       (graphSnap.phase === "paused" || graphSnap.phase === "completed") &&
       narrationSteps.length > 0
@@ -1616,6 +1832,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     if (
       !rawPrompt &&
       (activePhase === "narrating" ||
+        activePhase === "fallback_standard" ||
         activePhase === "paused" ||
         activePhase === "paused_for_question")
     ) {
@@ -1638,7 +1855,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     setStreamError(null);
     setIsStreaming(true);
 
-    const enrichedPrompt = `${query}\n\n[Tableau en direct — Explique avec la méthodologie complète ET construis obligatoirement DEUX ZONES encadrées dans le même tableau : Zone 1 (1er bloc wb) pour l'explication/principe/formules/structures et Zone 2 (2e bloc wb) pour l'exemple complet résolu pas à pas ou le montage expérimental. Pour la physique-chimie, utilise directement les opérations molecule (SMILES), semi-developed, zigzag, network et experiment (titration, distillation, filtration, circuit, optics, forces, beaker).]`;
+    const enrichedPrompt = `${query}\n\n[Tableau en direct — PÉDAGOGIE PROGRESSIVE UNIVERSELLE : Sauf si l'élève demande explicitement de sauter les bases, démarre TOUJOURS des notions fondamentales simples (ce qu'est chaque objet, grandeur, angle ou espèce chimique isolément + intuition concrète), puis détaille EXPLICITEMENT chaque étape intermédiaire de conversion ou de démonstration (ex. cercle unité R=1, π rad = 180° ⇒ π/6 = 30°, calcul de cos et sin) avant d'aller vers l'approfondissement, l'exemple chiffré résolu pas à pas et le piège d'examen. Ne fais JAMAIS de présentation méta de l'interface. EN PARALLÈLE, trace obligatoirement DEUX ZONES bien délimitées et sans aucun chevauchement via deux blocs wb : Zone 1 (bases visuelles à gauche + légende des définitions réelles à droite x >= 400), et Zone 2 (démonstration / conversion / exemple pas à pas avec carte equation à droite x >= 400). Pour un cercle trigonométrique, utilise TOUJOURS {"op":"trig",...} (jamais de circle nu avec des lignes séparées) ; en physique-chimie, utilise molecule, semi-developed, zigzag, network et experiment.]`;
 
     try {
       const response = await apiFetch("/api/chat", {
@@ -1669,14 +1886,16 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           embedStandaloneSmiles: true,
         });
         upsertHistoryEntry(cleanTitle, accumulated, finalCompiled.boards.length);
-        if (finalCompiled.boards.length > 0 && !controller.signal.aborted) {
+        const hasCompiledEls = finalCompiled.boards.some(
+          (b) => b.document.elements.length > 0
+        );
+        if (hasCompiledEls && !controller.signal.aborted) {
           const finalUnified = buildUnifiedZonesDocument(
             finalCompiled.boards,
             {},
             isLight,
             cleanTitle
           );
-          // Lock narration transition until WhiteboardCanvas confirms the rendered document in memory
           pendingTourRef.current = {
             title: cleanTitle,
             prose: finalCompiled.prose || accumulated,
@@ -1684,6 +1903,27 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             zones: finalUnified.zones,
           };
           graphRef.current?.requestAwaitBoardRender();
+          // Safety release in case WhiteboardCanvas already rendered identical elements
+          if (pendingBoardRenderTimerRef.current !== null) {
+            window.clearTimeout(pendingBoardRenderTimerRef.current);
+          }
+          pendingBoardRenderTimerRef.current = window.setTimeout(() => {
+            pendingBoardRenderTimerRef.current = null;
+            const pending = pendingTourRef.current;
+            if (pending) {
+              pendingTourRef.current = null;
+              graphRef.current?.confirmBoardRendered(
+                `auto-${pending.doc.elements.length}`,
+                pending.doc.elements.length
+              );
+              void startBoardVoiceTour(
+                pending.title,
+                pending.prose,
+                pending.doc,
+                pending.zones
+              );
+            }
+          }, 420);
         }
       }
     } catch (err) {
@@ -2065,6 +2305,15 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     </div>
   );
 
+  const isOralExplanationActive =
+    graphSnap.phase === "awaiting_board_render" ||
+    graphSnap.phase === "planning" ||
+    graphSnap.phase === "narrating" ||
+    graphSnap.phase === "fallback_standard" ||
+    graphSnap.phase === "paused" ||
+    graphSnap.phase === "paused_for_question" ||
+    graphSnap.phase === "answering_question";
+
   const showNarrationHud =
     Boolean(narrationError) ||
     (graphSnap.phase !== "idle" && graphSnap.phase !== "board_ready");
@@ -2408,6 +2657,17 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             </div>
             <JSXGraphStudio
               className="border-none pt-1"
+              initialMode={
+                /trig|trigo|sin\b|cos\b|tan\b|radian|cercle/i.test(`${promptTitle} ${responseText}`)
+                  ? "trig"
+                  : /vecteur/i.test(`${promptTitle} ${responseText}`)
+                    ? "vectors"
+                    : /d[ée]riv[ée]e|tangente|fonction/i.test(`${promptTitle} ${responseText}`)
+                      ? "calculus"
+                      : /proba|normale|gauss|densit[ée]/i.test(`${promptTitle} ${responseText}`)
+                        ? "proba"
+                        : "trig"
+              }
               transparent={true}
               themeMode={themeMode}
               accentHex={accentHex}
@@ -2697,6 +2957,8 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                 }
                 error={narrationError}
                 currentWordIdx={narrationWordIdx}
+                currentSec={narrationCurrentSec}
+                totalSec={narrationTotalSec}
                 onTogglePlayPause={handleToggleNarrationPause}
                 onStepBack={() => handleJumpNarrationStep(narrationIdx - 1)}
                 onStepForward={() => handleJumpNarrationStep(narrationIdx + 1)}
@@ -2739,139 +3001,151 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           </div>
         )}
 
-        {!isStreaming && (
-          <div className="no-scrollbar pointer-events-auto flex max-w-[780px] items-center gap-1.5 overflow-x-auto pb-0.5">
-            {QUICK_TOPICS.map((topic) => (
-              <button
-                key={topic}
-                type="button"
-                onClick={() => handleSendTopic(topic)}
-                className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-transform hover:-translate-y-0.5 ${bubbleClass}`}
-              >
-                {topic}
-              </button>
-            ))}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {!isOralExplanationActive && !isStreaming && (
+            <motion.div
+              key="tableau-smart-suggestions"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="no-scrollbar pointer-events-auto flex max-w-[780px] items-center gap-1.5 overflow-x-auto pb-0.5"
+            >
+              {smartSuggestions.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => handleSendTopic(topic)}
+                  className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-transform hover:-translate-y-0.5 ${bubbleClass}`}
+                >
+                  {topic}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSendTopic();
-          }}
-          className={`pointer-events-auto flex w-full max-w-[660px] items-center gap-2 rounded-full py-1.5 pr-1.5 pl-4 transition-all ${bubbleClass}`}
-        >
-          <MessageSquare
-            className="size-4 shrink-0 opacity-70"
-            style={{ color: accentHex }}
-          />
-          <textarea
-            ref={composerInputRef}
-            rows={1}
-            value={chatInput}
-            onChange={(e) => setChatInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+        <AnimatePresence initial={false}>
+          {!isOralExplanationActive && (
+            <motion.form
+              key="tableau-bottom-composer"
+              initial={{ opacity: 0, y: 14, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 14, scale: 0.98 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              onSubmit={(e) => {
                 e.preventDefault();
                 handleSendTopic();
-              }
-            }}
-            placeholder={
-              graphSnap.phase === "narrating" ||
-              graphSnap.phase === "paused" ||
-              graphSnap.phase === "paused_for_question"
-                ? "Posez une question pour mettre en pause et approfondir cette étape…"
-                : "Demander une formule topologique, un montage ou une explication…"
-            }
-            className={`max-h-24 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[13.5px] outline-none ${
-              isLight
-                ? "text-slate-900 placeholder:text-slate-400"
-                : "text-white placeholder:text-white/45"
-            }`}
-          />
-          <button
-            type="button"
-            onClick={() => void handleToggleTableauMic()}
-            disabled={isTableauTranscribing}
-            title={
-              isTableauRecording
-                ? "Arrêter et envoyer votre question vocale"
-                : "Poser une question à l'oral"
-            }
-            aria-label={
-              isTableauRecording ? "Arrêter le micro" : "Parler au micro"
-            }
-            className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
-              isTableauRecording
-                ? "bg-rose-500 text-white"
-                : isLight
-                  ? "text-slate-600 hover:bg-black/6 hover:text-slate-900"
-                  : "text-white/70 hover:bg-white/10 hover:text-white"
-            }`}
-          >
-            {isTableauTranscribing ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : isTableauRecording ? (
-              <StopSquare className="size-3.5 fill-current" />
-            ) : (
-              <Mic className="size-4" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTtsOpen((prev) => !prev)}
-            title="Lire à voix haute (voix humaine fluide)"
-            aria-label="Lire à voix haute"
-            aria-pressed={ttsOpen}
-            style={
-              ttsOpen
-                ? { backgroundColor: `${accentHex}28`, color: accentHex }
-                : undefined
-            }
-            className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
-              ttsOpen
-                ? ""
-                : isLight
-                  ? "text-slate-600 hover:bg-black/6 hover:text-slate-900"
-                  : "text-white/70 hover:bg-white/10 hover:text-white"
-            }`}
-          >
-            <Volume2 className="size-4" />
-          </button>
-          {isStreaming ? (
-            <button
-              type="button"
-              onClick={() => {
-                abortRef.current?.abort();
-                setIsStreaming(false);
               }}
-              aria-label="Arrêter la génération"
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white transition-transform hover:scale-105"
+              className={`pointer-events-auto flex w-full max-w-[660px] items-center gap-2 rounded-full py-1.5 pr-1.5 pl-4 transition-all ${bubbleClass}`}
             >
-              <StopSquare className="size-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!chatInput.trim()}
-              aria-label="Tracer au tableau"
-              style={
-                chatInput.trim()
-                  ? { backgroundColor: accentHex, color: "#0b0d12" }
-                  : undefined
-              }
-              className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all disabled:cursor-not-allowed disabled:opacity-35 ${
-                !chatInput.trim()
-                  ? isLight
-                    ? "bg-slate-200 text-slate-500"
-                    : "bg-white/10 text-white/50"
-                  : "hover:scale-105"
-              }`}
-            >
-              <ArrowUp className="size-4" />
-            </button>
+              <MessageSquare
+                className="size-4 shrink-0 opacity-70"
+                style={{ color: accentHex }}
+              />
+              <textarea
+                ref={composerInputRef}
+                rows={1}
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendTopic();
+                  }
+                }}
+                placeholder="Demander une formule topologique, un cercle trigonométrique, un montage ou une explication…"
+                className={`max-h-24 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[13.5px] outline-none ${
+                  isLight
+                    ? "text-slate-900 placeholder:text-slate-400"
+                    : "text-white placeholder:text-white/45"
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => void handleToggleTableauMic()}
+                disabled={isTableauTranscribing}
+                title={
+                  isTableauRecording
+                    ? "Arrêter et envoyer votre question vocale"
+                    : "Poser une question à l'oral"
+                }
+                aria-label={
+                  isTableauRecording ? "Arrêter le micro" : "Parler au micro"
+                }
+                className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+                  isTableauRecording
+                    ? "bg-rose-500 text-white"
+                    : isLight
+                      ? "text-slate-600 hover:bg-black/6 hover:text-slate-900"
+                      : "text-white/70 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                {isTableauTranscribing ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : isTableauRecording ? (
+                  <StopSquare className="size-3.5 fill-current" />
+                ) : (
+                  <Mic className="size-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTtsOpen((prev) => !prev)}
+                title="Lire à voix haute (voix humaine fluide)"
+                aria-label="Lire à voix haute"
+                aria-pressed={ttsOpen}
+                style={
+                  ttsOpen
+                    ? { backgroundColor: `${accentHex}28`, color: accentHex }
+                    : undefined
+                }
+                className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+                  ttsOpen
+                    ? ""
+                    : isLight
+                      ? "text-slate-600 hover:bg-black/6 hover:text-slate-900"
+                      : "text-white/70 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <Volume2 className="size-4" />
+              </button>
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort();
+                    setIsStreaming(false);
+                  }}
+                  aria-label="Arrêter la génération"
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white transition-transform hover:scale-105"
+                >
+                  <StopSquare className="size-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!chatInput.trim()}
+                  aria-label="Tracer au tableau"
+                  style={
+                    chatInput.trim()
+                      ? { backgroundColor: accentHex, color: "#0b0d12" }
+                      : undefined
+                  }
+                  className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all disabled:cursor-not-allowed disabled:opacity-35 ${
+                    !chatInput.trim()
+                      ? isLight
+                        ? "bg-slate-200 text-slate-500"
+                        : "bg-white/10 text-white/50"
+                      : "hover:scale-105"
+                  }`}
+                >
+                  <ArrowUp className="size-4" />
+                </button>
+              )}
+            </motion.form>
           )}
-        </form>
+        </AnimatePresence>
       </div>
 
       <HandwritingResultModal

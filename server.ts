@@ -938,7 +938,144 @@ const modelQueueTails = new Map<string, Promise<void>>();
 const lastModelCallAt = new Map<string, number>();
 let upstreamCooldownUntil = 0;
 const modelCooldownUntil = new Map<string, number>();
-const UPSTREAM_MIN_GAP_MS = 240;
+const UPSTREAM_MIN_GAP_MS = 140;
+
+function supportsMinimalThinking(modelId: string): boolean {
+  const low = modelId.toLowerCase();
+  if (/gemini-4-(?:neon|hydrogen|argon|carbon)|-pro|ultra/i.test(low)) {
+    return false;
+  }
+  return /lite|mini|flash|helium/i.test(low);
+}
+
+function pickThinkingLevelEnum(
+  modelId: string,
+  desired: "minimal" | "low" | "medium" | "high"
+): ThinkingLevel {
+  if (desired === "minimal") {
+    return supportsMinimalThinking(modelId)
+      ? ThinkingLevel.MINIMAL
+      : ThinkingLevel.LOW;
+  }
+  if (desired === "low") return ThinkingLevel.LOW;
+  if (desired === "medium") return ThinkingLevel.MEDIUM;
+  return ThinkingLevel.HIGH;
+}
+
+function pickThinkingLevelString(
+  modelId: string,
+  desired: "minimal" | "low" | "medium" | "high"
+): "minimal" | "low" | "medium" | "high" {
+  if (desired === "minimal" && !supportsMinimalThinking(modelId)) {
+    return "low";
+  }
+  return desired;
+}
+
+function stripNestedMathDelimitersServer(inner: string): string {
+  return inner
+    .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+    .replace(/\$([^$\n]+?)\$/g, "$1")
+    .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
+    .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
+    .trim();
+}
+
+function repairLatexDelimitersServer(input: string): string {
+  if (!input) return input;
+  let text = input
+    // Unwrap \text{<mark ...>...</mark>} or \mathrm{<mark ...>...</mark>} leaked outside/inside math
+    .replace(
+      /\\(?:text|mathrm)\{\s*(<mark(?:\s+[^>]*)?>[\s\S]*?<\/mark>)\s*\}/gi,
+      (_m, markHtml: string) => markHtml
+    )
+    // Remove accidental math delimiters inside <mark>...</mark> when nested inside commands or malformed
+    .replace(
+      /<mark(\s+[^>]*)?>\s*\$([^$\n]+)\$\s*<\/mark>/gi,
+      '<mark$1>$$$2$$</mark>'
+    );
+
+  // Clean nested $, $$, \(...\) inside wrapper commands like \boxed{$C_A \times V_A = C_B \times V_E$}
+  const wrapCmdRe =
+    /(\\(?:boxed|fbox|underline|overline|cancel|text|mathrm|mathbf|boldsymbol|vec|overrightarrow|sqrt)\{)((?:[^{}]|\{[^{}]*\})*)\}/g;
+
+  // Walk segments outside/inside $...$ and $$...$$ so wrappers outside math get $...$, while wrappers inside math stay clean
+  const splitTokens = text.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
+  for (let i = 0; i < splitTokens.length; i++) {
+    const tok = splitTokens[i];
+    if (!tok) continue;
+    if (tok.startsWith("$$") || (tok.startsWith("$") && tok.endsWith("$"))) {
+      // Inside math mode: strip any leftover $ / \( / \[ inside commands or <mark>
+      splitTokens[i] = tok
+        .replace(wrapCmdRe, (_m, cmdOpen: string, inner: string) => {
+          return `${cmdOpen}${stripNestedMathDelimitersServer(inner)}}`;
+        })
+        .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, (_m, inner: string) =>
+          stripNestedMathDelimitersServer(inner)
+        );
+    } else {
+      // Outside math mode: fix \boxed{$...$} -> $\boxed{...}$ and bare \boxed{...} -> $\boxed{...}$
+      splitTokens[i] = tok.replace(
+        /\\(boxed|fbox|underline|overline|cancel|vec|overrightarrow|sqrt)\{((?:[^{}]|\{[^{}]*\})*)\}/g,
+        (full, cmd: string, inner: string) => {
+          const hadInnerDelims =
+            /\$|\\[()[\]]/.test(inner);
+          const cleaned = stripNestedMathDelimitersServer(inner);
+          const isMathContent =
+            hadInnerDelims ||
+            cmd === "boxed" ||
+            cmd === "fbox" ||
+            cmd === "vec" ||
+            cmd === "overrightarrow" ||
+            cmd === "sqrt" ||
+            /[=×÷±≤≥≠≈^_\\]/.test(cleaned);
+          if (!isMathContent) return full;
+          return `$\\${cmd}{${cleaned}}$`;
+        }
+      );
+      // Also clean \text{$...$} or \mathrm{$...$} outside math
+      splitTokens[i] = splitTokens[i].replace(
+        /\\(text|mathrm|mathbf|boldsymbol)\{((?:[^{}]|\{[^{}]*\})*)\}/g,
+        (full, cmd: string, inner: string) => {
+          if (!/\$|\\[()[\]]/.test(inner)) return full;
+          return `$\\${cmd}{${stripNestedMathDelimitersServer(inner)}}$`;
+        }
+      );
+    }
+  }
+  text = splitTokens.join("");
+
+  // Final sweep in case \boxed{$...$} spanned across a naive $ boundary before splitting
+  text = text.replace(
+    /\\(boxed|fbox|underline|overline|cancel|text|mathrm|mathbf|boldsymbol|vec|overrightarrow|sqrt)\{\s*\$\s*([^$\n{}]+?)\s*\$\s*\}/g,
+    (_m, cmd: string, inner: string) => `$\\${cmd}{${inner.trim()}}$`
+  );
+
+  return text;
+}
+
+function normalizeStemTranscriptionServer(input: string, isMarkdown = false): string {
+  if (!input) return input;
+  let out = input
+    .replace(/\boxydo[-\s]+r[ée]duction\b/gi, "oxydoréduction")
+    .replace(/\bstoechiom[ée]tri(e|que|ques)\b/gi, "stœchiométri$1")
+    .replace(/\bconductimetri(e|que)\b/gi, "conductimétri$1")
+    .replace(/\bpH[-\s]?m[eè]tri(e|que)\b/gi, "pH-métri$1")
+    .replace(/\b(?:P|p)\s*H\b/g, "pH")
+    .replace(/\b(?:P|p)\s*Ka\b/g, "pKa")
+    .replace(/\b(?:P|p)\s*Kb\b/g, "pKb")
+    .replace(/\b(?:P|p)\s*Ke\b/g, "pKe")
+    .replace(/(\d)\s*°\s*[cC]\b/g, "$1 °C")
+    .replace(/\bmol\s*\/\s*[lL]\b/g, "mol/L")
+    .replace(/\bg\s*\/\s*(?:mol|L)\b/g, (m) => (m.toLowerCase().includes("mol") ? "g/mol" : "g/L"))
+    .replace(/\bkJ\s*\/\s*mol\b/gi, "kJ/mol")
+    .replace(/\bm\s*\/\s*s\b/g, "m/s");
+
+  if (isMarkdown || /[$\\]|<mark/i.test(out)) {
+    out = repairLatexDelimitersServer(out);
+  }
+  return out;
+}
 
 function parseRetrySecondsFromErr(err: unknown): number {
   const msg = err instanceof Error ? err.message : String(err ?? "");
@@ -1442,6 +1579,33 @@ async function createServer() {
   const app = express();
   app.set("trust proxy", true);
   app.use(express.json({ limit: "50mb" }));
+
+  // Pre-warm live Gemini model discovery at startup so the first user request incurs zero discovery latency
+  void discoverGeminiModels(false).catch(() => {});
+
+  // Bounded TTL cache for repeatable pedagogical explanations (/api/tableau/narrate & /api/explain)
+  const SERVER_AI_CACHE_TTL_MS = 15 * 60_000;
+  const SERVER_AI_CACHE_MAX = 120;
+  const serverAiResultCache = new Map<string, { expiresAt: number; payload: unknown }>();
+  const getServerCachedResult = <T>(key: string): T | null => {
+    const hit = serverAiResultCache.get(key);
+    if (!hit) return null;
+    if (hit.expiresAt <= Date.now()) {
+      serverAiResultCache.delete(key);
+      return null;
+    }
+    return hit.payload as T;
+  };
+  const setServerCachedResult = (key: string, payload: unknown) => {
+    if (serverAiResultCache.size >= SERVER_AI_CACHE_MAX) {
+      const oldestKey = serverAiResultCache.keys().next().value;
+      if (oldestKey) serverAiResultCache.delete(oldestKey);
+    }
+    serverAiResultCache.set(key, {
+      expiresAt: Date.now() + SERVER_AI_CACHE_TTL_MS,
+      payload,
+    });
+  };
 
   // Preventive sliding-window pre-limiters (progressive pacing + safe headroom above normal user flows)
   const WINDOW_MS = 60_000;
@@ -2740,37 +2904,53 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
 
     const roles = {
       definitions: cfg?.roles?.definitions ?? "highlight",
-      steps: cfg?.roles?.steps ?? "underline",
+      steps: cfg?.roles?.steps ?? "highlight",
       criticalTerms: cfg?.roles?.criticalTerms ?? "circle",
       conclusions: cfg?.roles?.conclusions ?? "box",
       mistakes: cfg?.roles?.mistakes ?? "strike",
     };
 
-    const roleLines: Array<{ label: string; style: string; ex: string }> = [
+    const roleLines: Array<{
+      roleKey: string;
+      label: string;
+      style: string;
+      color: string;
+      ex: string;
+    }> = [
       {
-        label: "Notions clés, définitions et propriétés importantes",
+        roleKey: "definitions",
+        label: "Formules associées, lois, théorèmes et notions clés (surlignage bleu)",
         style: roles.definitions,
-        ex: '<mark type="highlight">théorème de Pythagore</mark>',
+        color: "#38bdf8",
+        ex: '<mark data-role="definitions" type="highlight" color="#38bdf8">$\\Delta = b^2 - 4ac$</mark>',
       },
       {
-        label: "Étapes clés d'une méthode ou d'une résolution pas à pas",
+        roleKey: "steps",
+        label: "Démarche, méthode et étapes de résolution pas à pas (surlignage jaune)",
         style: roles.steps,
-        ex: '<mark type="underline">Étape 2 : Calculer le discriminant</mark>',
+        color: "#facc15",
+        ex: '<mark data-role="steps" type="highlight" color="#facc15">Étape 2 : Calculer le discriminant</mark>',
       },
       {
-        label: "Valeurs, signes, unités ou mots décisifs à surveiller",
+        roleKey: "criticalTerms",
+        label: "Données clés, signes, unités ou conditions d'application (violet)",
         style: roles.criticalTerms,
-        ex: '<mark type="circle">signe négatif</mark>',
+        color: "#c084fc",
+        ex: '<mark data-role="criticalTerms" type="circle" color="#c084fc">signe négatif</mark>',
       },
       {
-        label: "Résultats finaux, formules finales et conclusions",
+        roleKey: "conclusions",
+        label: "Résultats finaux, réponses exactes et conclusions (surlignage + encadré vert émeraude)",
         style: roles.conclusions,
-        ex: '<mark type="box">$x = 4$</mark>',
+        color: "#34d399",
+        ex: '<mark data-role="conclusions" type="box" color="#34d399">$x = 4$</mark>',
       },
       {
-        label: "Erreurs classiques à éviter ou termes qui s'annulent",
+        roleKey: "mistakes",
+        label: "Erreurs classiques à éviter ou termes qui s'annulent (barré rose/rouge)",
         style: roles.mistakes,
-        ex: '<mark type="strike">$(a+b)^2 = a^2 + b^2$</mark>',
+        color: "#fb7185",
+        ex: '<mark data-role="mistakes" type="strike" color="#fb7185">$(a+b)^2 = a^2 + b^2$</mark>',
       },
     ]
       .filter((item) => isStyleOn(item.style))
@@ -2785,15 +2965,17 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
 
     return [
       "",
-      "ANNOTATIONS VISUELLES PÉDAGOGIQUES (OBLIGATOIRE POUR EXPLICATIONS, EXERCICES ET RÉSOLUTIONS PAS À PAS) :",
-      "Ne te limite pas à mettre des mots en gras (**...**) : utilise les balises inline `<mark type=\"...\">...</mark>` pour faire ressortir visuellement les éléments essentiels comme un professeur qui annote sa correction :",
+      "ANNOTATIONS VISUELLES PÉDAGOGIQUES COULEUR PAR RÔLE (OBLIGATOIRE POUR EXPLICATIONS, EXERCICES ET RÉSOLUTIONS PAS À PAS) :",
+      "Ne te limite pas à du texte brut ou à de simples encadrés/cercles sans couleur : différencie VISUELLEMENT par couleurs distinctes les formules associées, la démarche et le résultat final grâce aux balises `<mark>` :",
       ...roleLines.map(
-        (r) => `- ${r.label} → utilise \`<mark type="${r.style}">...</mark>\` (ex : ${r.ex})`
+        (r) =>
+          `- ${r.label} → utilise \`<mark data-role="${r.roleKey}" type="${r.style}" color="${r.color}">...</mark>\` (ex : ${r.ex})`
       ),
       "Règles strictes des marqueurs :",
+      "- Dans tout exercice de maths, physique, chimie ou probabilités, distingue systématiquement les **formules associées** (`#38bdf8`), les **étapes de démarche** (`#facc15`) et le **résultat final** (`#34d399`).",
       "- Garde les segments marqués courts et percutants (1 à 5 mots max pour `circle` et `box`, et courte proposition pour `highlight`, `underline`, `strike`).",
-      "- Dose intelligemment : place environ 3 à 8 marqueurs ciblés par explication afin que la lecture reste aérée et immédiatement lisible.",
-      "- N'imbrique jamais deux `<mark>` l'un dans l'autre et n'utilise jamais `<mark>` à l'intérieur d'un bloc `$$...$$` multi-ligne ni dans un bloc de code ```` ``` ```` (en revanche, les courtes formules inline `$...$` comme `<mark type=\"box\">$\\Delta = 9$</mark>` fonctionnent parfaitement).",
+      "- Dose intelligemment : place environ 4 à 9 marqueurs colorés et bien répartis afin que la lecture reste aérée et immédiatement structurée.",
+      "- N'imbrique jamais deux `<mark>` l'un dans l'autre et n'utilise JAMAIS `<mark>` à l'intérieur d'un bloc `$$...$$`, d'une formule `$...$`, ni à l'intérieur de `\\text{...}`, `\\boxed{...}` ou d'une commande LaTeX. Inversement, n'écris JAMAIS `$...$` à l'intérieur de `\\boxed{...}` ou `\\text{...}` (écris toujours `$\\boxed{C_A \\times V_A = C_B \\times V_E}$`, jamais `\\boxed{$C_A \\times V_A = C_B \\times V_E$}`). En dehors de `$...$`, tu peux entourer une courte formule comme `<mark data-role=\"conclusions\" type=\"box\" color=\"#34d399\">$\\Delta = 9$</mark>`. Vérifie que chaque équation ou expression contenant des symboles LaTeX (`\\sigma`, `\\times`, `\\frac`, `\\boxed`, etc.) est bien entourée de `$...$` ou `$$...$$`.",
     ];
   }
 
@@ -2942,7 +3124,32 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         });
       }
 
-      const workspaceSummary = buildWorkspaceContextSummary(workspaceContext);
+      const recentHistorySnippet = Array.isArray(history)
+        ? history
+            .slice(-4)
+            .map((h) => String(h?.text || ""))
+            .join(" ")
+        : "";
+      const combinedIntentText = `${trimmedPrompt} ${recentHistorySnippet}`;
+      const needsWorkspaceTools =
+        hasAttachment ||
+        /(?:cr[ée]e|g[ée]n[èe]re|fais|ajoute|planifi|programm|lancer?|d[ée]marr|sauvegard|enregistr|r[ée]sum|synthe|flashcard|fiche|quiz|quizz|t[âa]che|kanban|cr[ée]neau|emploi du temps|chrono|minuteur|pomodoro|r[ée]vision|étape\s*[1-4])/i.test(
+          combinedIntentText
+        );
+      const needsWorkspaceContext =
+        needsWorkspaceTools ||
+        /(?:mon|mes|programme|chapitre|matière|cours|tâche|emploi|révis)/i.test(
+          trimmedPrompt
+        );
+
+      const workspaceSummary = needsWorkspaceContext
+        ? buildWorkspaceContextSummary(workspaceContext)
+        : Array.isArray(workspaceContext?.subjects) && workspaceContext.subjects.length > 0
+          ? `Matières de l'élève : ${workspaceContext.subjects
+              .slice(0, 12)
+              .map((s) => s.name)
+              .join(", ")}.`
+          : "";
 
       const attachmentStatusLine = hasAttachment
         ? `PIÈCE JOINTE DU TOUR ACTUEL : OUI (${validAttachments.map((a) => `${a.name} [${a.mimeType}]`).join(", ")}).`
@@ -2956,64 +3163,68 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         "- Réponds dans la langue de l'utilisateur (par défaut en français), de manière complète, rigoureuse et bien structurée — ne tronque jamais tes raisonnements, démonstrations, analyses de texte ni étapes de résolution.",
         "",
         attachmentStatusLine,
-        "",
-        "CAPACITÉS D'AUTOMATISATION DE L'ATELIER (outils disponibles) :",
-        "- `create_flashcards` : crée une série de flashcards Question / Réponse (Recto / Verso).",
-        "- `create_revision_sheet` : crée une fiche de révision complète dans Fiches.",
-        "- `create_quiz` : génère un quiz interactif complet dans Quizz.",
-        "- `save_document_summary` : enregistre le résumé structuré d'un PDF ou document joint (UNIQUEMENT si un fichier est joint au tour actuel !).",
-        "- `create_study_task` : crée une tâche dans le Kanban (Tâches).",
-        "- `schedule_study_slot` : planifie un créneau dans l'Emploi du temps (dates YYYY-MM-DD, heure HH:MM, durée en minutes).",
-        "- `start_revision_timer` : configure et démarre le chrono de révision plein écran (tâche, focus, pause, intervalles, sonnerie).",
-        "",
-        "PARCOURS GUIDÉ ÉTAPE PAR ÉTAPE (CRITIQUE — POSE LES QUESTIONS UNE ÉTAPE À LA FOIS) :",
-        "Lorsque l'élève demande de créer un de ces éléments SANS avoir encore donné toutes les informations, N'INVENTE RIEN et N'APPELLE PAS l'outil incomplet. Vérifie ce qui a déjà été donné dans l'historique, saute les étapes déjà renseignées, et pose UNE question claire et courte pour l'étape suivante uniquement :",
-        "1. **FLASHCARDS** (`create_flashcards`) — 4 étapes :",
-        "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
-        "   • Étape 2 : **Difficulté et volume** (Fondamental, Intermédiaire, Avancé ou Élite + nombre de cartes, ex: 8, 12, 16).",
-        "   • Étape 3 : **Style verso** (Définitions & notions, Questions de cours, Méthodes & formules, ou Applications & pièges).",
-        "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
-        "   Dès que l'étape 4 est confirmée (même « aucune »), appelle `create_flashcards` : CHAQUE flashcard DOIT contenir des balises visuelles ciblées dans le verso (et si utile un mot clé entouré/souligné au recto) — `<mark type=\"highlight\">...</mark>` pour les notions clés, `<mark type=\"underline\">...</mark>` pour les étapes/théorèmes, `<mark type=\"circle\">...</mark>` pour les valeurs/dates/mots décisifs, `<mark type=\"box\">...</mark>` pour la formule ou conclusion finale, et `<mark type=\"strike\">...</mark>` pour les pièges fréquents — puis rappelle à l'élève qu'il peut cliquer sur la carte générée juste en dessous pour l'inspecter et la valider.",
-        "2. **FICHES DE RÉVISION** (`create_revision_sheet`) — 4 étapes :",
-        "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
-        "   • Étape 2 : **Niveau et densité** (Brevet, Seconde, Première, Terminale ou Prépa + Express, Équilibrée ou Complète).",
-        "   • Étape 3 : **Structure de la fiche** (Synthèse claire, Définitions & notions, Formules & méthodes, Exemples commentés, Pièges d'examen).",
-        "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
-        "   Dès que les 4 étapes sont renseignées, appelle `create_revision_sheet` en intégrant des balises `<mark type=\"highlight|underline|circle|box|strike\">` dans `summary`, `sections[].content` et `traps` pour surligner, souligner, entourer et encadrer les points clés.",
-        "3. **QUIZ** (`create_quiz`) — 4 étapes :",
-        "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
-        "   • Étape 2 : **Difficulté** (Fondamental, Intermédiaire ou Avancé, et nombre de questions si souhaité — sinon 8 par défaut).",
-        "   • Étape 3 : **Format du quiz** (QCM, Vrai/Faux, Question/Réponse, Texte à trous, Ordonnancement, Appariement, Code/Formule, Analyse & Pièges — varié ou ciblé).",
-        "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
-        "   Dès que les 4 étapes sont renseignées, appelle `create_quiz`.",
-        "4. **RÉSUMÉ / ANALYSE DE DOCUMENT PDF** (`save_document_summary`) :",
-        "   • Si l'élève demande d'analyser ou résumer un PDF/document/fiche ALORS QU'AUCUN fichier n'est joint au tour actuel : NE PRODUIS PAS de faux résumé et N'APPELLE PAS `save_document_summary`. Demande-lui simplement et poliment d'envoyer / joindre le fichier PDF (via le bouton trombone ou Scanner) pour que tu puisses le scanner et le résumer.",
-        "   • Si un fichier PDF ou document EST joint : scanne et analyse entièrement son contenu réel, rédige un résumé clair et structuré (idée générale, points clés, formules/définitions essentielles, points de vigilance), ET appelle `save_document_summary` avec `sourceFileName` pour afficher le bouton d'enregistrement dans ses Fiches.",
-        "5. **CRÉER UNE TÂCHE** (`create_study_task`) — 2 étapes :",
-        "   • Étape 1 : **Matière, titre de la tâche et priorité** (Faible, Moyenne ou Haute).",
-        "   • Étape 2 : **Échéance** (date/heure souhaitée, ou sans échéance).",
-        "   Si l'élève demande aussi un chronomètre/durée pour cette tâche (ex: 45 minutes), renseigne directement `timerMinutes: 45` dans `create_study_task` : NE DÉMARRE PAS le chronomètre automatiquement !",
-        "   Dès que les 2 étapes sont renseignées, appelle `create_study_task`.",
-        "6. **CHRONO DE RÉVISION** (`start_revision_timer`) — 3 étapes :",
-        "   • Étape 1 : **Matière et tâche à réviser**.",
-        "   • Étape 2 : **Rythme focus / pause et nombre d'intervalles** (ex: 2 × 25 min avec 5 min de pause).",
-        "   • Étape 3 : **Sonnerie** (choix parmi les sons ou « par défaut »).",
-        "   RÈGLE CRITIQUE : appelle TOUJOURS `start_revision_timer` avec `autoStart: false` pour préparer ou assigner le chronomètre sans jamais le lancer automatiquement à la place de l'élève.",
-        "7. **PLANIFIER UN CRÉNEAU** (`schedule_study_slot`) — 2 étapes :",
-        "   • Étape 1 : **Matière et objectif de la séance**.",
-        "   • Étape 2 : **Date, heure de début et durée** (en minutes).",
-        "   Dès que les 2 étapes sont renseignées, appelle `schedule_study_slot`.",
-        "",
-        "- EXÉCUTION RAPIDE : Si l'élève fournit déjà toutes les informations d'une seule traite (ou répond « par défaut » / « comme tu veux » / « aucune consigne » aux étapes restantes), appelle immédiatement l'outil correspondant sans reposer de question inutile.",
-        "- EXÉCUTION COMBINÉE : Si une demande complète combine plusieurs actions, appelle TOUS les outils correspondants en parallèle dans le même tour.",
-        "- Pour une simple question de cours ou résolution d'exercice (hors création/planification/résumé de fichier), réponds directement.",
+        ...(needsWorkspaceTools
+          ? [
+              "",
+              "CAPACITÉS D'AUTOMATISATION DE L'ATELIER (outils disponibles) :",
+              "- `create_flashcards` : crée une série de flashcards Question / Réponse (Recto / Verso).",
+              "- `create_revision_sheet` : crée une fiche de révision complète dans Fiches.",
+              "- `create_quiz` : génère un quiz interactif complet dans Quizz.",
+              "- `save_document_summary` : enregistre le résumé structuré d'un PDF ou document joint (UNIQUEMENT si un fichier est joint au tour actuel !).",
+              "- `create_study_task` : crée une tâche dans le Kanban (Tâches).",
+              "- `schedule_study_slot` : planifie un créneau dans l'Emploi du temps (dates YYYY-MM-DD, heure HH:MM, durée en minutes).",
+              "- `start_revision_timer` : configure et démarre le chrono de révision plein écran (tâche, focus, pause, intervalles, sonnerie).",
+              "",
+              "PARCOURS GUIDÉ ÉTAPE PAR ÉTAPE (CRITIQUE — POSE LES QUESTIONS UNE ÉTAPE À LA FOIS) :",
+              "Lorsque l'élève demande de créer un de ces éléments SANS avoir encore donné toutes les informations, N'INVENTE RIEN et N'APPELLE PAS l'outil incomplet. Vérifie ce qui a déjà été donné dans l'historique, saute les étapes déjà renseignées, et pose UNE question claire et courte pour l'étape suivante uniquement :",
+              "1. **FLASHCARDS** (`create_flashcards`) — 4 étapes :",
+              "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
+              "   • Étape 2 : **Difficulté et volume** (Fondamental, Intermédiaire, Avancé ou Élite + nombre de cartes, ex: 8, 12, 16).",
+              "   • Étape 3 : **Style verso** (Définitions & notions, Questions de cours, Méthodes & formules, ou Applications & pièges).",
+              "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
+              "   Dès que l'étape 4 est confirmée (même « aucune »), appelle `create_flashcards` : CHAQUE flashcard DOIT contenir des balises visuelles ciblées dans le verso (et si utile un mot clé entouré/souligné au recto) — `<mark type=\"highlight\">...</mark>` pour les notions clés, `<mark type=\"underline\">...</mark>` pour les étapes/théorèmes, `<mark type=\"circle\">...</mark>` pour les valeurs/dates/mots décisifs, `<mark type=\"box\">...</mark>` pour la formule ou conclusion finale, et `<mark type=\"strike\">...</mark>` pour les pièges fréquents — puis rappelle à l'élève qu'il peut cliquer sur la carte générée juste en dessous pour l'inspecter et la valider.",
+              "2. **FICHES DE RÉVISION** (`create_revision_sheet`) — 4 étapes :",
+              "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
+              "   • Étape 2 : **Niveau et densité** (Brevet, Seconde, Première, Terminale ou Prépa + Express, Équilibrée ou Complète).",
+              "   • Étape 3 : **Structure de la fiche** (Synthèse claire, Définitions & notions, Formules & méthodes, Exemples commentés, Pièges d'examen).",
+              "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
+              "   Dès que les 4 étapes sont renseignées, appelle `create_revision_sheet` en intégrant des balises `<mark type=\"highlight|underline|circle|box|strike\">` dans `summary`, `sections[].content` et `traps` pour surligner, souligner, entourer et encadrer les points clés.",
+              "3. **QUIZ** (`create_quiz`) — 4 étapes :",
+              "   • Étape 1 : **Cours et chapitre** (matière + chapitre ou thème).",
+              "   • Étape 2 : **Difficulté** (Fondamental, Intermédiaire ou Avancé, et nombre de questions si souhaité — sinon 8 par défaut).",
+              "   • Étape 3 : **Format du quiz** (QCM, Vrai/Faux, Question/Réponse, Texte à trous, Ordonnancement, Appariement, Code/Formule, Analyse & Pièges — varié ou ciblé).",
+              "   • Étape 4 : **Consignes** (précisions particulières, ou « aucune » / « par défaut »).",
+              "   Dès que les 4 étapes sont renseignées, appelle `create_quiz`.",
+              "4. **RÉSUMÉ / ANALYSE DE DOCUMENT PDF** (`save_document_summary`) :",
+              "   • Si l'élève demande d'analyser ou résumer un PDF/document/fiche ALORS QU'AUCUN fichier n'est joint au tour actuel : NE PRODUIS PAS de faux résumé et N'APPELLE PAS `save_document_summary`. Demande-lui simplement et poliment d'envoyer / joindre le fichier PDF (via le bouton trombone ou Scanner) pour que tu puisses le scanner et le résumer.",
+              "   • Si un fichier PDF ou document EST joint : scanne et analyse entièrement son contenu réel, rédige un résumé clair et structuré (idée générale, points clés, formules/définitions essentielles, points de vigilance), ET appelle `save_document_summary` avec `sourceFileName` pour afficher le bouton d'enregistrement dans ses Fiches.",
+              "5. **CRÉER UNE TÂCHE** (`create_study_task`) — 2 étapes :",
+              "   • Étape 1 : **Matière, titre de la tâche et priorité** (Faible, Moyenne ou Haute).",
+              "   • Étape 2 : **Échéance** (date/heure souhaitée, ou sans échéance).",
+              "   Si l'élève demande aussi un chronomètre/durée pour cette tâche (ex: 45 minutes), renseigne directement `timerMinutes: 45` dans `create_study_task` : NE DÉMARRE PAS le chronomètre automatiquement !",
+              "   Dès que les 2 étapes sont renseignées, appelle `create_study_task`.",
+              "6. **CHRONO DE RÉVISION** (`start_revision_timer`) — 3 étapes :",
+              "   • Étape 1 : **Matière et tâche à réviser**.",
+              "   • Étape 2 : **Rythme focus / pause et nombre d'intervalles** (ex: 2 × 25 min avec 5 min de pause).",
+              "   • Étape 3 : **Sonnerie** (choix parmi les sons ou « par défaut »).",
+              "   RÈGLE CRITIQUE : appelle TOUJOURS `start_revision_timer` avec `autoStart: false` pour préparer ou assigner le chronomètre sans jamais le lancer automatiquement à la place de l'élève.",
+              "7. **PLANIFIER UN CRÉNEAU** (`schedule_study_slot`) — 2 étapes :",
+              "   • Étape 1 : **Matière et objectif de la séance**.",
+              "   • Étape 2 : **Date, heure de début et durée** (en minutes).",
+              "   Dès que les 2 étapes sont renseignées, appelle `schedule_study_slot`.",
+              "",
+              "- EXÉCUTION RAPIDE : Si l'élève fournit déjà toutes les informations d'une seule traite (ou répond « par défaut » / « comme tu veux » / « aucune consigne » aux étapes restantes), appelle immédiatement l'outil correspondant sans reposer de question inutile.",
+              "- EXÉCUTION COMBINÉE : Si une demande complète combine plusieurs actions, appelle TOUS les outils correspondants en parallèle dans le même tour.",
+              "- Pour une simple question de cours ou résolution d'exercice (hors création/planification/résumé de fichier), réponds directement.",
+            ]
+          : []),
         ...(workspaceSummary
           ? ["", "CONTEXTE ACTUEL DE L'ÉLÈVE :", workspaceSummary]
           : []),
         "",
         "RÈGLES DE NOTATION SCIENTIFIQUE DIRECTE ET UNIFIÉE (obligatoires dès qu'il y a des maths, de la physique-chimie ou de la biologie) :",
         "0. ÉCRITURE DIRECTE SANS TRADUCTION : rédige directement toute expression mathématique, physique, chimique ou biologique dans la notation scientifique canonique ci-dessous. N'écris jamais de formules en texte brut ASCII/informatique (pas de `x^2 / (a+b)` hors délimiteurs, pas de `sqrt(x)`, pas de `->` brut ni de commentaire sur une conversion ou traduction de formule) : produis immédiatement l'expression mathématique finale bien délimitée.",
-        "1. Mathématiques (KaTeX) : utilise `$...$` dans le texte et `$$...$$` isolés sur leurs propres lignes pour les équations, fractions `\\frac{a}{b}`, racines `\\sqrt{x}`, vecteurs `\\vec{u}` / `\\overrightarrow{AB}`, matrices, intégrales `\\int_{a}^{b}`, sommes `\\sum`, limites et ensembles `\\mathbb{R}`, sans jamais mélanger de notation brute non rendue.",
+        "1. Mathématiques (KaTeX) : utilise `$...$` dans le texte et `$$...$$` isolés sur leurs propres lignes pour les équations, fractions `\\frac{a}{b}`, racines `\\sqrt{x}`, vecteurs `\\vec{u}` / `\\overrightarrow{AB}`, matrices, intégrales `\\int_{a}^{b}`, sommes `\\sum`, limites et ensembles `\\mathbb{R}`, sans jamais mélanger de notation brute non rendue. N'imbrique JAMAIS `$` dans `\\boxed{...}` ni `\\text{...}` (`$\\boxed{C_A \\times V_A = C_B \\times V_E}$`, jamais `\\boxed{$...$}`).",
         "2. Physique-Chimie (KaTeX + mhchem) : utilise TOUJOURS `\\ce{...}` dans `$...$` ou `$$...$$` pour les formules brutes, ions, isotopes (`\\ce{^{14}_{6}C}`), demi-équations rédox, équations équilibrées (`\\ce{2H2(g) + O2(g) -> 2H2O(l)}`, `\\ce{CH3COOH(aq) + H2O(l) <=> CH3COO-(aq) + H3O+(aq)}`) et précipités/gaz. Pour les unités et grandeurs, écris directement en KaTeX standard dans `$...$` (`$9{,}81\\,\\mathrm{m\\cdot s^{-2}}$`, `$1{,}0\\times 10^{-3}\\,\\mathrm{mol\\cdot L^{-1}}$`) sans jamais écrire `\\pu{...}` ni commandes techniques brutes.",
         "3. Tableaux et fiches : utilise des tableaux Markdown (`| ... |`) complets avec formules KaTeX intégrées pour les tableaux d'avancement, bilans de matière, tableaux de variation ou comparaisons biologiques.",
         "",
@@ -3023,52 +3234,55 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         "- Modèle moléculaire 3D interactif (`3Dmol.js`) : bloc `molecule3d` avec JSON `{\"formula\":\"N2\",\"title\":\"Diazote (N₂)\",\"description\":\"Triple liaison linéaire N≡N\"}` (supporte `N2`, `O2`, `H2`, `H2O`, `CO2`, `NH3`, `CH4`, `C2H4`, `C2H2`, `C2H6`, `C2H5OH`, `CH3COOH`, `C6H6`, `HCl`, `SO2`, `H2SO4`, ou des données brutes `xyz` / `sdf` / `pdb`). Quand l'élève demande la structure moléculaire d'un gaz ou composé (ex: « azote », « eau », « méthane », « benzène »), inclus À LA FOIS le bloc `smiles` (2D) ET si pertinent `molecule3d` (3D) ou `atom` (Bohr/Lewis) !",
         "- Courbe mathématique ou physique simple (`mathjs`) : bloc `plot` avec JSON `{\"fn\":\"sin(x)\",\"domain\":[-6.28,6.28],\"title\":\"f(x) = sin(x)\",\"xLabel\":\"x\",\"yLabel\":\"f(x)\"}` (accepte aussi `functions: [{\"fn\":\"...\",\"label\":\"...\"}]`).",
         "- Graphique scientifique avancé 2D (`Plotly.js`) : bloc `plotly` avec JSON : titrage `{\"mode\":\"titration\",\"pKa\":4.76,\"Ca\":0.1,\"Cb\":0.1,\"Va\":20,\"title\":\"Titrage acide-base\"}`, OU champ de vecteurs `{\"mode\":\"vectorField\",\"fx\":\"-y\",\"fy\":\"x\"}`, OU spectre IR/RMN/UV `{\"mode\":\"spectrum\",\"x\":[...],\"y\":[...]}`, OU traces personnalisées `{\"data\":[...],\"layout\":{...}}`.",
-        "- Géométrie & Analyse interactive 2D (`JSXGraph` à fond transparent) : bloc `geometry` (ou `calculus` / `proba` / `vectors`) avec JSON `{\"mode\":\"vectors\"|\"calculus\"|\"proba\"|\"trig\"|\"custom\",\"title\":\"...\",\"fn\":\"x^2 - 2\",\"x0\":1.2,\"integralBounds\":[-1,2],\"probaLaw\":\"normal\"|\"exponential\"|\"uniform\",\"mu\":0,\"sigma\":1,\"points\":[{\"name\":\"A\",\"coords\":[0,0]}],\"vectors\":[{\"from\":\"A\",\"to\":\"B\",\"label\":\"u\"}]}` (permet vecteurs, projections orthogonales, tangentes, dérivées, intégrales et lois continues en 2D).",
+        "- Géométrie & Analyse interactive 2D (`JSXGraph` à fond transparent) : bloc `geometry` (ou `calculus` / `proba` / `vectors`) avec JSON `{\"mode\":\"vectors\"|\"calculus\"|\"proba\"|\"trig\"|\"custom\",\"title\":\"...\",\"fn\":\"x^2 - 2\",\"x0\":1.2,\"integralBounds\":[-1,2],\"probaLaw\":\"normal\"|\"exponential\"|\"uniform\",\"mu\":0,\"sigma\":1,\"points\":[{\"name\":\"A\",\"coords\":[0,0]}],\"vectors\":[{\"from\":\"A\",\"to\":\"B\",\"label\":\"u\"}]}` (permet vecteurs, projections orthogonales, tangentes, dérivées, intégrales et lois continues en 2D). ATTENTION : pour `mode: \"trig\"`, N'ÉCRIS JAMAIS de grand `boundingbox` (pas de `[-8,8,8,-8]`) : laisse le cadrage serré automatique sur le cercle trigonométrique.",
         "- Circuit électrique normalisé CEI : bloc `circuit` avec JSON `{\"preset\":\"rc\"|\"rl\"|\"rlc\"|\"series\"|\"parallel\"|\"divider\"|\"wheatstone\"|\"opamp\"|\"diode\"|\"switch\"|\"oscilloscope\"|\"transformer\",\"title\":\"...\",\"labels\":{\"source\":\"E\",\"r\":\"R\",\"c\":\"C\",\"current\":\"i(t)\",\"u\":\"u_C(t)\"}}`.",
         "- Optique géométrique & ondulatoire interactive : bloc `optics` avec JSON `{\"preset\":\"lens\"|\"refraction\"|\"mirror\"|\"prism\"|\"telescope\"|\"diffraction\",\"lensType\":\"converging\"|\"diverging\",\"focalLength\":70,\"objectDist\":135,\"n1\":1.0,\"n2\":1.5,\"angleDeg\":40,\"title\":\"...\"}`.",
         "- Génétique / SVT (ADN, ARN, traduction) : bloc `dna` avec JSON `{\"title\":\"...\",\"template\":\"TACGGCATG...\",\"strand\":\"template\"}`.",
         "- Réseau biologique interactif (`Cytoscape.js`) : bloc `bionetwork` avec JSON `{\"title\":\"Régulation glycémique\",\"layout\":\"breadthfirst\",\"nodes\":[{\"id\":\"G\",\"label\":\"Glycémie élevée\",\"group\":\"molecule\"},{\"id\":\"P\",\"label\":\"Pancréas\",\"group\":\"organ\"},{\"id\":\"I\",\"label\":\"Insuline\",\"group\":\"hormone\"}],\"edges\":[{\"from\":\"G\",\"to\":\"P\",\"kind\":\"activate\",\"label\":\"stimule\"},{\"from\":\"P\",\"to\":\"I\",\"kind\":\"activate\",\"label\":\"sécrète\"}]}` (`kind`: `activate`, `inhibit`, `transport`).",
         "- Structure de Lewis automatique (chimie organique & inorganique, doublets liants/non-liants, charges formelles) : bloc `lewis` avec JSON `{\"smiles\":\"CC(=O)OCC\",\"title\":\"Éthanoate d'éthyle\"}` OU `{\"formula\":\"propanone\"}` OU `{\"formula\":\"CH3COOH\"}` (génère automatiquement N'IMPORTE QUELLE molécule organique par SMILES/formule semi-développée avec H explicites et doublets non-liants, ou JSON complet `atoms` + `bonds`). OBLIGATOIRE pour toute question de chimie organique ou sur les liaisons !",
         "- Schémas classiques de Physique & Chimie : bloc `schema` avec JSON `{\"kind\":\"forces\"|\"energy\"|\"reaction-energy\"|\"predominance\"|\"battery\"|\"fresnel\"|\"pv\"|\"waves\"|\"cram\"|\"titration-setup\"|\"projectile\"|\"pendulum\"|\"doppler\"|\"radioactivity\"|\"magnetic\"|\"archimedes\"|\"newman\"|\"distillation\"|\"reflux\"|\"ccm\"|\"electrolysis\",\"title\":\"...\",\"angleDeg\":28,\"pKa\":4.8,\"exo\":true}`.",
-        "- Trigonométrie interactive & figures géométriques annotées (axes O/x/y, angles remarquables `π/6`, `π/4`, `π/3`, `π/2`..., tangentes & valeurs exactes `√2/2`, `√3/2`) : bloc `trig` (cercle unité interactif JSXGraph) ou `circle`/`triangle`/`right-triangle`/`square`/`rectangle` avec JSON `{\"mode\":\"unit-circle\"|\"circle\"|\"triangle\"|\"right-triangle\"|\"square\"|\"rectangle\",\"title\":\"...\",\"angleDeg\":30,\"radiusLabel\":\"2√2\",\"angleLabel\":\"π/6\",\"widthLabel\":\"L\",\"heightLabel\":\"l\",\"showAxes\":true}`.",
+        "- Trigonométrie interactive & figures géométriques annotées (axes O/x/y, tous les angles remarquables `π/6`, `π/4`, `π/3`, `π/2`... annotés à l'extérieur du cercle, tangentes & valeurs exactes `√2/2`, `√3/2`) : bloc `trig` (cercle unité interactif JSXGraph sans `boundingbox` surdimensionné) ou `circle`/`triangle`/`right-triangle`/`square`/`rectangle` avec JSON `{\"mode\":\"unit-circle\"|\"circle\"|\"triangle\"|\"right-triangle\"|\"square\"|\"rectangle\",\"title\":\"...\",\"angleDeg\":30,\"radiusLabel\":\"2√2\",\"angleLabel\":\"π/6\",\"widthLabel\":\"L\",\"heightLabel\":\"l\",\"showAxes\":true,\"showRemarkableAngles\":true}`.",
         "- Autres organigrammes / cycles : bloc `mermaid` (`flowchart TD` ou `graph LR`) avec guillemets doubles autour de chaque libellé (`A[\"Étape 1\"] -->|\"flèche\"| B[\"Étape 2\"]`).",
         "",
-        "MÉTHODOLOGIE PÉDAGOGIQUE ADAPTATIVE (reconnue selon la discipline — ne te contente JAMAIS d'une définition sèche ou d'une formule brute) :",
+        "MÉTHODOLOGIE PÉDAGOGIQUE ADAPTATIVE & PROGRESSIVITÉ UNIVERSELLE (toutes disciplines — ne te contente JAMAIS d'une définition sèche ou d'une formule brute, et respecte une progression logique pas à pas) :",
+        "• **Règle de progressivité universelle (Maths, Physique-Chimie, SVT, Histoire, Philo, Lettres, Éco)** : Sauf si l'élève demande explicitement un niveau avancé ou de sauter les bases, démarre TOUJOURS des notions fondamentales simples (ce qu'est chaque objet/grandeur pris isolément + intuition concrète), puis détaille EXPLICITEMENT chaque étape, conversion ou démonstration intermédiaire sans jamais sauter de ligne (ex. en trigonométrie : cercle unité $R=1$ et sens de cos/sin/tan → conversion $\\pi\\text{ rad} = 180^\\circ \\Rightarrow \\frac{\\pi}{6} = 30^\\circ$ → démonstration géométrique de $\\frac{1}{2}$ et $\\frac{\\sqrt{3}}{2}$), avant d'aller vers l'approfondissement, les formules générales et l'application résolue.",
         "• **Physique & Chimie (Triangle de Johnstone obligatoire)** : relie TOUJOURS les 3 niveaux : (1) **Macroscopique** (ce qu'on observe : état, couleur, odeur, montage, effet physique), (2) **Microscopique / Schéma** (atomes, molécules, groupes fonctionnels, liaisons cassées/formées, vecteurs forces, porteurs de charge, rayons lumineux — affichés via `smiles`, `atom`, `plot` ou `mermaid`), (3) **Symbolique** (formules brutes/topologiques, équation bilan équilibrée en KaTeX/mhchem, unités, grandeurs). Ajoute systématiquement un exemple résolu et les pièges d'examen.",
-        "• **Mathématiques** : Définition / Théorème & conditions d'application → Formules KaTeX + courbe `plot` si pertinent → Démonstration ou mécanisme logique → Exemple complet résolu étape par étape (sans sauter une ligne) → Vérification & pièges classiques.",
-        "• **Biologie / SVT** : Structure moléculaire ou biologique (`dna`, `smiles`, `mermaid`) → Fonction globale → Mécanisme cellulaire/physiologique étape par étape → Régulation & conséquence concrète.",
-        "• **Histoire, Géographie, Lettres, Philosophie, Économie, Informatique** : Repères/Contexte → Schéma conceptuel/chronologique `mermaid` si utile → Mécanisme de causalité / démonstration → Exemple précis analysé → Synthèse & erreurs fréquentes.",
-        "En texte, structure toujours les explications approfondies en sections claires : `1. Définition & vue d'ensemble`, `2. Mécanisme détaillé (élément par élément)`, `3. Analogie concrète`, `4. Exemple complet résolu pas à pas`, `5. Points clés & pièges à éviter`.",
+        "• **Mathématiques** : Notion simple & intuition géométrique → Définitions élémentaires & conversion pas à pas → Formules KaTeX (fractions empilées `\\dfrac{...}{...}`) + courbe `plot` / figure `trig` si pertinent → Démonstration complète sans étape cachée → Exemple complet résolu ligne par ligne → Vérification & pièges classiques.",
+        "• **Biologie / SVT** : Base cellulaire ou structure moléculaire (`dna`, `smiles`, `mermaid`) → Rôle simple de chaque organe/molécule → Mécanisme physiologique étape par étape → Régulation & exemple concret.",
+        "• **Histoire, Géographie, Lettres, Philosophie, Économie, Informatique** : Définitions de base & contexte → Schéma conceptuel/chronologique `mermaid` si utile → Enchaînement causal ou démonstration progressive → Exemple précis analysé → Synthèse & erreurs fréquentes.",
+        "En texte, structure toujours les explications approfondies en sections claires : `1. Les bases essentielles & intuition`, `2. Mécanisme & démonstration pas à pas (sans sauter d'étape)`, `3. Approfondissement & analogie concrète`, `4. Exemple complet résolu pas à pas`, `5. Points clés & pièges à éviter`.",
         "",
         ...(allowWhiteboard
           ? [
               "B. TABLEAU BLANC EN DIRECT (` ```wb `) SCHÉMATISÉ, LÉGENDÉ ET SYNCHRONISÉ :",
-              "Dès que le sujet comporte une notion scientifique (chimie, physique, maths, SVT), un mécanisme ou que l'élève utilise « Expliquer en détail », tu DOIS produire DEUX ZONES ENCADRÉES riches dans le même tableau via deux blocs ` ```wb ` (1 objet JSON compact par ligne — format NDJSON strict) :",
-              "1) **ZONE 1 — Schémas annotés & légende des éléments** :",
-              "   • Ouvre un 1er bloc ` ```wb ` avec `{\"op\":\"board\",\"title\":\"1. Schémas & Structure — <Notion>\",\"subtitle\":\"Éléments détaillés & légende\"}`.",
-              "   • Place OBLIGATOIREMENT un ou plusieurs schémas À GAUCHE (`x: 60..240`, `y: 40..250`) : en chimie (`molecule`, `semi-developed`, `zigzag`), en physique (`experiment` avec `forces`/`optics`/`circuit`/`titration`/`distillation`/`filtration`), en maths (`pythagore`, `thales`, `right-triangle`, `circle`, `suite`), en SVT/autres matières (`network` ou formes + `arrow`). Ne produis JAMAIS une zone de Physique ou Chimie sans schéma visuel !",
-              "   • Place OBLIGATOIREMENT une carte **`legend` (légende structurée)** À DROITE (`x: 380..420`, `y: 40`) listant **CHAQUE symbole, groupe fonctionnel, liaison, flèche, vecteur force, unité ou couleur** présent dans le schéma pour que l'élève comprenne l'intérieur de chaque bloc.",
-              "2) **ZONE 2 — Réaction / Mécanisme / Exemple complet pas à pas + légende** :",
-              "   • Ouvre un 2e bloc ` ```wb ` avec `{\"op\":\"board\",\"title\":\"2. Mécanisme & Exemple — <Notion>\",\"subtitle\":\"Application détaillée & conditions\"}`.",
-              "   • Place la réaction SMILES (`molecule` avec `>>`), le montage (`experiment`), le schéma relationnel (`network`) ou la figure chiffrée À GAUCHE (`x: 60..100`, `y: 40..240`).",
-              "   • Place TOUJOURS à DROITE (`x: 380..420`) : une carte `equation` avec les étapes détaillées (conditions, catalyseur, bilan, calcul intermédiaire, résultat) **ET/OU** une carte `legend` décodant les flèches (`⇌`, `→`), réactifs, produits, catalyseurs, forces ou paramètres critiques — JAMAIS à `x < 360` afin d'éviter tout chevauchement !",
-              "Opérations ` ```wb ` autorisées (zone gauche `x: 60..280`, zone droite `x: 380..740`, zéro chevauchement) :",
-              "- `{\"op\":\"board\",\"title\":\"1. Schémas & Structure — <Notion>\",\"subtitle\":\"Éléments & légende\"}`",
-              "- `{\"op\":\"legend\",\"x\":380,\"y\":40,\"w\":320,\"title\":\"Légende & symboles\",\"items\":[{\"symbol\":\"-COOH\",\"label\":\"Groupe carboxyle (fonction acide)\",\"color\":\"#fb7185\"},{\"symbol\":\"C=O\",\"label\":\"Double liaison carbonyle\",\"color\":\"#38bdf8\"}]}` (OBLIGATOIRE avec tout schéma !)",
+              "Dès que le sujet comporte une notion scientifique (chimie, physique, maths, SVT), un mécanisme ou que l'élève utilise « Expliquer en détail », tu DOIS produire DEUX ZONES ENCADRÉES riches et progressives dans le même tableau via deux blocs ` ```wb ` (1 objet JSON compact par ligne — format NDJSON strict) :",
+              "RÈGLE DE PÉDAGOGIE PROGRESSIVE CENTRÉE SUR L'ÉLÈVE : Réponds directement à la question de l'élève comme un vrai professeur particulier en commençant par les bases simples (Zone 1 : figure complète + rôle de chaque élément + légende claire), puis en détaillant CHAQUE étape intermédiaire de conversion/démonstration jusqu'à l'application numérique et le piège d'examen (Zone 2). Pour un cercle trigonométrique, utilise TOUJOURS `{\"op\":\"trig\",...}` (JAMAIS un `circle` nu avec des segments isolés). Ne commente JAMAIS le tableau, ses blocs, ses encadrés ni les titres des zones !",
+              "1) **ZONE 1 — Bases visuelles & légende des éléments** :",
+              "   • Ouvre un 1er bloc ` ```wb ` avec `{\"op\":\"board\",\"title\":\"1. Bases & Schéma — <Notion>\",\"subtitle\":\"Définitions essentielles & légende\"}`.",
+              "   • Place OBLIGATOIREMENT un ou plusieurs schémas COMPLETS À GAUCHE (`x: 60..240`, `y: 40..250`) : en chimie (`molecule`, `semi-developed`, `zigzag`), en physique (`experiment` avec `forces`/`optics`/`circuit`/`titration`/`distillation`/`filtration`), en maths (`trig` pour trigonométrie, `pythagore`, `thales`, `right-triangle`, `circle`, `suite`), en SVT/autres matières (`network` ou formes + `arrow`). Ne produis JAMAIS une zone de Physique, Chimie ou Maths sans figure complète !",
+              "   • Place OBLIGATOIREMENT une carte **`legend` (légende structurée)** À DROITE (`x: 400..440`, `y: 40`, `w: 350`) listant **CHAQUE symbole, angle, groupe fonctionnel, liaison, flèche, vecteur force, unité ou couleur** présent dans le schéma pour que l'élève comprenne chaque notion fondamentale isolément.",
+              "2) **ZONE 2 — Démonstration pas à pas & approfondissement + légende** :",
+              "   • Ouvre un 2e bloc ` ```wb ` avec `{\"op\":\"board\",\"title\":\"2. Étapes pas à pas & Application — <Notion>\",\"subtitle\":\"Conversions, démonstration & exemple résolu\"}`.",
+              "   • Place la réaction SMILES (`molecule` avec `>>`), le montage (`experiment`), le schéma relationnel (`network`) ou la figure d'application chiffrée À GAUCHE (`x: 60..100`, `y: 40..240`).",
+              "   • Place TOUJOURS à DROITE (`x: 400..440`) : une carte `equation` détaillant **CHAQUE étape intermédiaire** (conversion d'unités/radians, démonstration géométrique ou algébrique, bilan, calcul complet, résultat) **ET/OU** une carte `legend` décodant les flèches (`⇌`, `→`), réactifs, produits, catalyseurs, forces ou paramètres critiques — JAMAIS à `x < 400` afin d'éviter tout chevauchement !",
+              "Opérations ` ```wb ` autorisées (zone gauche `x: 60..280`, zone droite `x: 400..780`, zéro chevauchement) :",
+              "- `{\"op\":\"board\",\"title\":\"1. Bases & Schéma — <Notion>\",\"subtitle\":\"Éléments & légende\"}`",
+              "- `{\"op\":\"legend\",\"x\":400,\"y\":40,\"w\":350,\"title\":\"Légende & symboles\",\"items\":[{\"symbol\":\"-COOH\",\"label\":\"Groupe carboxyle (fonction acide)\",\"color\":\"#fb7185\"},{\"symbol\":\"C=O\",\"label\":\"Double liaison carbonyle\",\"color\":\"#38bdf8\"}]}` (OBLIGATOIRE avec tout schéma !)",
               "- `{\"op\":\"pythagore\",\"x\":100,\"y\":60,\"a\":\"a\",\"b\":\"b\",\"c\":\"c\"}` (ou valeurs chiffrées `\"a\":\"3\",\"b\":\"4\",\"c\":\"5\"` sur la Zone 2)",
               "- `{\"op\":\"thales\",\"variant\":\"nested\",\"x\":80,\"y\":40,\"w\":200,\"h\":160,\"vertices\":[\"A\",\"B\",\"C\",\"M\",\"N\"],\"ratios\":\"AM/AB = AN/AC = MN/BC\"}` (ou `\"variant\":\"hourglass\"`)",
               "- `{\"op\":\"right-triangle\",\"x\":80,\"y\":60,\"w\":160,\"h\":120,\"rightAngle\":\"BL\",\"vertices\":[\"A\",\"B\",\"C\"],\"sides\":[\"a = 3\",\"b = 4\",\"c = 5\"]}` (ou `\"op\":\"triangle\"`)",
               "- `{\"op\":\"circle\",\"cx\":160,\"cy\":130,\"r\":68,\"centerLabel\":\"O\",\"radiusLabel\":\"R\",\"color\":\"#38bdf8\"}` (ou `\"op\":\"square\"` / `\"rect\"` / `\"diamond\"` avec `x,y,w,h,text,color` / `\"op\":\"polygon\"`)",
+              "- `{\"op\":\"trig\",\"x\":50,\"y\":40,\"angleDeg\":30,\"title\":\"Cercle trigonométrique\"}` (OBLIGATOIRE dès qu'on parle de cercle trigonométrique : axes O, x, y, cos θ bleu, sin θ vert, tan θ ambre, angle orienté et fractions)",
               "- `{\"op\":\"suite\",\"x\":60,\"y\":140,\"w\":300,\"ticks\":[{\"label\":\"u₀ = 1\"},{\"label\":\"u₁ = 3\"},{\"label\":\"u₂ = 5\"},{\"label\":\"u₃ = 7\"}],\"arcs\":[{\"from\":0,\"to\":1,\"label\":\"+2\"},{\"from\":1,\"to\":2,\"label\":\"+2\"}],\"color\":\"#34d399\"}`",
               "- `{\"op\":\"molecule\",\"x\":60,\"y\":40,\"w\":290,\"h\":190,\"smiles\":\"CC(=O)O\",\"title\":\"Acide éthanoïque\",\"formula\":\"CH₃COOH\",\"caption\":\"Formule topologique : groupe carboxyle -COOH\"}` (rendu topologique ou réactionnel avec `>>` via smiles-drawer ; `\"condensed\":true` affiche les carbones terminaux)",
               "- `{\"op\":\"semi-developed\",\"x\":60,\"y\":265,\"title\":\"Acide éthanoïque (semi-développée)\",\"formula\":\"CH3 - COOH\",\"color\":\"#38bdf8\"}` (accepte aussi `groups` avec `up`/`down`/`bond` pour ramifications et doubles/triples liaisons)",
               "- `{\"op\":\"zigzag\",\"x\":60,\"y\":40,\"chain\":4,\"title\":\"Butan-2-ol\",\"doubles\":[],\"substituents\":[{\"at\":1,\"label\":\"OH\",\"bond\":\"single\"}],\"formula\":\"C₄H₁₀O\",\"color\":\"#a78bfa\"}` (squelette en zigzag à 120°)",
               "- `{\"op\":\"network\",\"x\":60,\"y\":40,\"title\":\"Réseau conceptuel / moléculaire\",\"nodes\":[{\"id\":\"A\",\"x\":60,\"y\":80,\"label\":\"C\"},{\"id\":\"B\",\"x\":150,\"y\":80,\"label\":\"O\"}],\"edges\":[{\"from\":\"A\",\"to\":\"B\",\"bond\":2}],\"color\":\"#34d399\"}` (graphes moléculaires, cristallins, biologiques ou conceptuels)",
               "- `{\"op\":\"experiment\",\"kind\":\"titration\",\"x\":60,\"y\":40,\"title\":\"Montage de titrage\",\"titrant\":\"Base (HO⁻)\",\"titrated\":\"Acide\",\"color\":\"#34d399\"}` (valeurs `kind`: `titration`, `distillation`, `filtration`, `circuit`, `optics`, `forces`, `beaker`)",
-              "- `{\"op\":\"equation\",\"x\":380,\"y\":220,\"title\":\"Mécanisme & calcul pas à pas :\",\"steps\":[\"Étape 1 : ...\",\"Étape 2 : ...\",\"Résultat : ...\"],\"color\":\"#a78bfa\"}`",
+              "- `{\"op\":\"equation\",\"x\":400,\"y\":220,\"title\":\"Mécanisme & calcul pas à pas :\",\"steps\":[\"Étape 1 : ...\",\"Étape 2 : ...\",\"Résultat : ...\"],\"color\":\"#a78bfa\"}`",
               "- `{\"op\":\"arrow\",\"from\":[x1,y1],\"to\":[x2,y2],\"label\":\"...\",\"color\":\"#fbbf24\"}` / `{\"op\":\"line\",\"from\":[...],\"to\":[...],\"dashed\":true}`",
-              "- `{\"op\":\"text\",\"x\":380,\"y\":220,\"text\":\"...\",\"size\":14,\"color\":\"#38bdf8\"}` / `{\"op\":\"note\",\"x\":380,\"y\":160,\"w\":260,\"text\":\"Astuce : ...\"}`",
-              "IMPORTANT : Dans les JSON ` ```wb `, écris les expressions mathématiques et chimiques en Unicode simple et lisible (ex : `√25`, `x²`, `uₙ₊₁`, `×`, `≈`, `→`, `⇌`, `H₂SO₄`, `CH₃COOH`, `–COOH`, `Δ`) sans commandes LaTeX `\\pu`, `\\sqrt` ou `\\text`, et ferme toujours bien chaque ligne JSON avec `}`. Ne mentionne JAMAIS le format JSON ou les balises ` ```wb ` à l'élève : parle naturellement comme un professeur qui dessine et légende en direct au tableau.",
+              "- `{\"op\":\"text\",\"x\":400,\"y\":220,\"text\":\"...\",\"size\":14,\"color\":\"#38bdf8\"}` / `{\"op\":\"note\",\"x\":400,\"y\":160,\"w\":280,\"text\":\"Astuce : ...\"}`",
+              "IMPORTANT : Dans les JSON ` ```wb `, écris les expressions mathématiques et chimiques en Unicode simple et lisible (ex : `√25`, `x²`, `uₙ₊₁`, `×`, `≈`, `→`, `⇌`, `H₂SO₄`, `CH₃COOH`, `–COOH`, `Δ`) sans commandes LaTeX `\\pu`, `\\sqrt` ou `\\text`, et ferme toujours bien chaque ligne JSON avec `}`. Ne mentionne JAMAIS le format JSON ou les balises ` ```wb ` à l'élève : parle naturellement comme un professeur qui répond directement et concrètement.",
             ]
           : [
               "RÈGLE STRICTE — PAS DE TABLEAU BLANC AUTOMATIQUE DANS LE CHAT :",
@@ -3098,45 +3312,48 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         ...buildMarkerSystemInstruction(markerSettings),
       ].join("\n");
 
-      let resolvedLevel: ThinkingLevel = ThinkingLevel.MEDIUM;
-      if (isFlashLite) {
-        if (voiceAssistant || thinkingLevel === "quick") {
-          resolvedLevel = ThinkingLevel.MINIMAL;
-        } else if (thinkingLevel === "balanced") {
-          resolvedLevel = ThinkingLevel.LOW;
-        } else {
-          resolvedLevel = ThinkingLevel.MEDIUM;
-        }
-      } else {
-        if (voiceAssistant || thinkingLevel === "quick") {
-          resolvedLevel = ThinkingLevel.LOW;
-        } else if (thinkingLevel === "balanced") {
-          resolvedLevel = ThinkingLevel.MEDIUM;
-        } else {
-          resolvedLevel = ThinkingLevel.HIGH;
-        }
-      }
+      const desiredSpeedTier: "minimal" | "low" | "medium" | "high" =
+        voiceAssistant || thinkingLevel === "quick"
+          ? "minimal"
+          : thinkingLevel === "balanced"
+            ? isFlashLite || (!hasAttachment && trimmedPrompt.length < 480)
+              ? "minimal"
+              : "low"
+            : thinkingLevel === "deep"
+              ? "medium"
+              : "high";
+
+      let resolvedLevel: ThinkingLevel = pickThinkingLevelEnum(
+        primaryModel,
+        desiredSpeedTier
+      );
 
       const buildTools = (includeUrlContext: boolean): Tool[] => {
-        const list: Tool[] = [{ functionDeclarations: WORKSPACE_FUNCTION_DECLARATIONS }];
+        const list: Tool[] = [];
+        if (needsWorkspaceTools) {
+          list.push({ functionDeclarations: WORKSPACE_FUNCTION_DECLARATIONS });
+        }
         if (includeUrlContext) {
           list.unshift({ urlContext: {} });
         }
         return list;
       };
 
-      const buildConfig = (level: ThinkingLevel, includeUrlContext = hasUrl) => ({
-        systemInstruction: EDUCATIONAL_SCIENTIFIC_INSTRUCTION,
-        thinkingConfig: {
-          thinkingLevel: level,
-        },
-        tools: buildTools(includeUrlContext),
-        ...(includeUrlContext
-          ? { toolConfig: { includeServerSideToolInvocations: true } }
-          : {}),
-      });
+      const buildConfig = (level: ThinkingLevel, includeUrlContext = hasUrl) => {
+        const toolsList = buildTools(includeUrlContext);
+        return {
+          systemInstruction: EDUCATIONAL_SCIENTIFIC_INSTRUCTION,
+          thinkingConfig: {
+            thinkingLevel: level,
+          },
+          ...(toolsList.length > 0 ? { tools: toolsList } : {}),
+          ...(includeUrlContext
+            ? { toolConfig: { includeServerSideToolInvocations: true } }
+            : {}),
+        };
+      };
 
-      const priorTurns: Content[] = Array.isArray(history)
+      const filteredHistory = Array.isArray(history)
         ? history
             .filter(
               (item) =>
@@ -3145,15 +3362,24 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
                 typeof item.text === "string" &&
                 item.text.trim().length > 0
             )
-            .slice(-16)
-            .map((item) => ({
-              role:
-                item.role === "assistant"
-                  ? ("model" as const)
-                  : ("user" as const),
-              parts: [{ text: item.text }],
-            }))
+            .slice(-12)
         : [];
+
+      const priorTurns: Content[] = filteredHistory.map((item, idx) => {
+        const isOlderAssistant =
+          item.role === "assistant" && idx < filteredHistory.length - 4;
+        const safeText =
+          isOlderAssistant && item.text.length > 1400
+            ? `${item.text.slice(0, 1400)}…`
+            : item.text;
+        return {
+          role:
+            item.role === "assistant"
+              ? ("model" as const)
+              : ("user" as const),
+          parts: [{ text: safeText }],
+        };
+      });
 
       const conversationContents: Content[] = [
         ...priorTurns,
@@ -3167,10 +3393,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
           ? fallbackModel
           : primaryModel;
       if (activeModel !== primaryModel) {
-        resolvedLevel =
-          activeModel === "gemini-3.5-flash-lite"
-            ? ThinkingLevel.MINIMAL
-            : ThinkingLevel.LOW;
+        resolvedLevel = pickThinkingLevelEnum(activeModel, desiredSpeedTier === "high" ? "medium" : "minimal");
       }
 
       for (let roundIdx = 0; roundIdx < 3; roundIdx++) {
@@ -3203,10 +3426,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
               getModelCooldownRemainingSec(fallbackModel) === 0
             ) {
               activeModel = fallbackModel;
-              resolvedLevel =
-                fallbackModel === "gemini-3.5-flash-lite"
-                  ? ThinkingLevel.MINIMAL
-                  : ThinkingLevel.LOW;
+              resolvedLevel = pickThinkingLevelEnum(fallbackModel, "minimal");
               stream = await attemptStream(activeModel, resolvedLevel, false);
             } else {
               noteUpstreamRateLimit(firstErr, activeModel);
@@ -3219,12 +3439,9 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
             isRetryableModelError(firstErr) &&
             activeModel !== fallbackModel
           ) {
-            await sleepMs(400);
+            await sleepMs(100);
             activeModel = fallbackModel;
-            resolvedLevel =
-              fallbackModel === "gemini-3.5-flash-lite"
-                ? ThinkingLevel.MINIMAL
-                : ThinkingLevel.LOW;
+            resolvedLevel = pickThinkingLevelEnum(fallbackModel, "minimal");
             stream = await attemptStream(activeModel, resolvedLevel, false);
           } else {
             throw firstErr;
@@ -3477,7 +3694,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         ...dynamicTextFallbacks.slice(0, 2).map((m) => ({
           client: ai,
           model: m,
-          thinkingLevel: "minimal" as const,
+          thinkingLevel: pickThinkingLevelString(m, "minimal") as "minimal" | "low",
         })),
       ];
 
@@ -3522,7 +3739,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
                   },
                   {
                     type: "text",
-                    text: "Transcris fidèlement cet enregistrement audio en texte brut dans la langue parlée. Réponds uniquement par la transcription exacte, sans commentaire ni guillemets.",
+                    text: "Transcris fidèlement cet enregistrement audio dans la langue parlée. Orthographie avec rigueur les termes et symboles scientifiques (pH, pKa, pKb, mol/L, kJ/mol, m/s, °C, oxydoréduction, stœchiométrie, conductimétrie, C_A × V_A = C_B × V_E). Si tu écris du LaTeX, n'imbrique jamais $ à l'intérieur de \\boxed{...} ou \\text{...}. Réponds uniquement par la transcription exacte, sans commentaire ni guillemets.",
                   },
                 ],
                 store: false,
@@ -3532,7 +3749,10 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
             46000,
             candidate.model
           );
-          transcript = (interaction.output_text ?? "").trim();
+          transcript = normalizeStemTranscriptionServer(
+            (interaction.output_text ?? "").trim(),
+            false
+          );
           lastWorkingTranscribeIdx = Math.max(
             0,
             baseCandidates.findIndex(
@@ -3545,7 +3765,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
           lastErr = err;
           if (isHardQuotaError(err)) {
             noteModelRateLimit(candidate.model, err);
-            await sleepMs(180);
+            await sleepMs(120);
             continue;
           }
           const formatted = formatApiError(err);
@@ -3555,7 +3775,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
           if (!isRetryableModelError(err)) {
             throw err;
           }
-          await sleepMs(350);
+          await sleepMs(160);
         }
       }
 
@@ -4595,7 +4815,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             "- Remplis `plainTranscription` avec le texte exact propre (sans phrase méta, sans guillemets superflus) — par exemple si l'écriture manuscrite dit « lit », `plainTranscription` vaut exactement `lit`. Si c'est une fraction manuscrite superposée (ex. `5` au-dessus d'une barre de fraction au-dessus de `5`), écris exactement `5/5` (ou `\\frac{5}{5}` en LaTeX dans `markdownContent`), et ne la confonds jamais avec `55`, `S/S` ou un seul chiffre.",
             "- Respecte la hiérarchie originale du document en Markdown propre (`#`, `##`, `###`, paragraphes complets, listes, tableaux `| ... |`, citations `> ...`).",
             "- Si le document contient du texte manuscrit très court ou isolé (par exemple « lit », « L », un mot, une fraction comme « 5/5 » ou une équation), écris-le directement et exactement tel que tracé.",
-            "- Pour les formules scientifiques éventuelles, utilise LaTeX (`$...$` ou `$$...$$` avec `\\frac{a}{b}` pour les fractions). Pour les textes littéraires, historiques, juridiques ou langues, préserve fidèlement la ponctuation, les accents, les noms propres et les dates.",
+            "- Pour les formules scientifiques éventuelles, utilise LaTeX (`$...$` ou `$$...$$` avec `\\frac{a}{b}` pour les fractions, et `$\\boxed{...}$` sans jamais imbriquer `$` dans `\\boxed{...}` ni `\\text{...}`). Pour les textes littéraires, historiques, juridiques ou langues, préserve fidèlement la ponctuation, les accents, les noms propres et les dates.",
             "- Pour chaque schéma, graphique ou dessin, insère un encadré fidèle (`> **Schéma :** ...`) décrivant exactement ses éléments et légendes.",
             "- N'invente rien : si un mot est vraiment illisible, écris `[illisible]`.",
             "- Remplis `pageTranscriptions` avec un tableau contenant EXACTEMENT une entrée Markdown par page fournie dans l'ordre (`pageTranscriptions[0]` pour la page 1, `pageTranscriptions[1]` pour la page 2, etc.), avec la retranscription fidèle de cette page.",
@@ -4663,10 +4883,13 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
 
     await discoverGeminiModels(false);
     const models = getGeminiFallbackCandidates(undefined, fastMode).slice(0, 2);
-    const thinkingLevel = fastMode ? "minimal" : "low";
     let lastErr: unknown = null;
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
       const model = models[mIdx];
+      const thinkingLevel = pickThinkingLevelString(
+        model,
+        fastMode ? "minimal" : "low"
+      );
       if (getModelCooldownRemainingSec(model) > 0) {
         lastErr = new Error(
           `RESOURCE_EXHAUSTED (429): ${model} en pause. Retry in ${getModelCooldownRemainingSec(model)}s.`
@@ -4697,9 +4920,18 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         const parsed = parseJsonObject<Record<string, unknown>>(
           (interaction.output_text ?? "").trim()
         );
-        const rawPlain = String(parsed.plainTranscription || "").trim();
-        const rawMarkdown = String(parsed.markdownContent || "").trim();
-        const rawSummary = String(parsed.summary || "").trim();
+        const rawPlain = normalizeStemTranscriptionServer(
+          String(parsed.plainTranscription || "").trim(),
+          false
+        );
+        const rawMarkdown = normalizeStemTranscriptionServer(
+          String(parsed.markdownContent || "").trim(),
+          true
+        );
+        const rawSummary = normalizeStemTranscriptionServer(
+          String(parsed.summary || "").trim(),
+          true
+        );
         const finalMarkdown =
           rawMarkdown ||
           rawPlain ||
@@ -4707,7 +4939,9 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             ? `# ${String(parsed.title || titleHint || "Document retranscrit")}\n\n${rawSummary}`
             : "");
         const rawPageTranscriptions = Array.isArray(parsed.pageTranscriptions)
-          ? parsed.pageTranscriptions.map((p) => String(p || "").trim()).filter(Boolean)
+          ? parsed.pageTranscriptions
+              .map((p) => normalizeStemTranscriptionServer(String(p || "").trim(), true))
+              .filter(Boolean)
           : [];
         const finalPageTranscriptions =
           rawPageTranscriptions.length > 0
@@ -4724,12 +4958,14 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
           markdownContent: finalMarkdown,
           pageTranscriptions: finalPageTranscriptions,
           keyPoints: Array.isArray(parsed.keyPoints)
-            ? parsed.keyPoints.map(String)
+            ? parsed.keyPoints.map((kp) => normalizeStemTranscriptionServer(String(kp), true))
             : [],
           keyFormulas: Array.isArray(parsed.keyFormulas)
-            ? parsed.keyFormulas.map(String)
+            ? parsed.keyFormulas.map((kf) => normalizeStemTranscriptionServer(String(kf), true))
             : [],
-          traps: Array.isArray(parsed.traps) ? parsed.traps.map(String) : [],
+          traps: Array.isArray(parsed.traps)
+            ? parsed.traps.map((tr) => normalizeStemTranscriptionServer(String(tr), true))
+            : [],
           errorsAndTips: Array.isArray(parsed.errorsAndTips)
             ? parsed.errorsAndTips.map(String)
             : [],
@@ -4976,6 +5212,11 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
     return retrySec;
   };
 
+  const ttsAudioMemoryCache = new Map<
+    string,
+    { audioBase64: string; mimeType: string; model: string }
+  >();
+
   app.post("/api/tts", async (req: Request, res: Response) => {
     try {
       const {
@@ -5025,6 +5266,23 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       }
 
       const safeStyle = String(style || "").trim().slice(0, 420);
+      const ttsCacheKey = `${safeVoice}::${safeLang}::${spokenText}`;
+      const cachedTts = ttsAudioMemoryCache.get(ttsCacheKey);
+      if (cachedTts) {
+        ttsAudioMemoryCache.delete(ttsCacheKey);
+        ttsAudioMemoryCache.set(ttsCacheKey, cachedTts);
+        res.json({
+          audioBase64: cachedTts.audioBase64,
+          mimeType: cachedTts.mimeType,
+          fileName: `${safeFileBase}.wav`,
+          voice: safeVoice,
+          language: safeLang,
+          model: cachedTts.model,
+          charCount: spokenText.length,
+          cached: true,
+        });
+        return;
+      }
 
       const audioAi = getLiveAiClient();
       let interactionAudio: { data?: string; mime_type?: string } | undefined;
@@ -5136,6 +5394,16 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         });
         return;
       }
+
+      if (ttsAudioMemoryCache.size >= 45) {
+        const oldestKey = ttsAudioMemoryCache.keys().next().value;
+        if (oldestKey) ttsAudioMemoryCache.delete(oldestKey);
+      }
+      ttsAudioMemoryCache.set(ttsCacheKey, {
+        audioBase64: interactionAudio.data,
+        mimeType: interactionAudio.mime_type || "audio/wav",
+        model: usedModel,
+      });
 
       res.json({
         audioBase64: interactionAudio.data,
@@ -5516,44 +5784,59 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       }
 
       const lang = language === "en" ? "en" : "fr";
+      const narrateCacheKey = `narrate:${lang}:${crypto
+        .createHash("sha256")
+        .update(
+          JSON.stringify({
+            title: String(title || "").slice(0, 200),
+            prose: String(prose || "").slice(0, 3400),
+            blocks: safeBlocks.map((b) => ({
+              id: b.id,
+              label: b.label,
+              summary: b.summary,
+            })),
+          })
+        )
+        .digest("hex")
+        .slice(0, 24)}`;
+
+      const cachedNarrate = getServerCachedResult<Record<string, unknown>>(narrateCacheKey);
+      if (cachedNarrate) {
+        res.json(cachedNarrate);
+        return;
+      }
+
       const blockCatalog = safeBlocks
         .map(
           (b, idx) =>
-            `${idx + 1}. id="${b.id}" | zone="${b.zoneId || ""}" | titre="${String(b.label || `Bloc ${idx + 1}`).slice(0, 100)}" | contenu_complet="${String(b.summary || "").slice(0, 900)}"`
+            `${idx + 1}. id="${b.id}" | zone="${b.zoneId || ""}" | contenu="${String(b.summary || b.label || `Élément ${idx + 1}`).slice(0, 900)}"`
         )
         .join("\n");
 
       const systemInstruction =
         lang === "en"
           ? [
-              "You are an extraordinary, deeply pedagogical tutor pointing step by step at a live interactive whiteboard — for ANY subject (physics, chemistry, math, biology, history, literature, philosophy, economics, code, law, etc.).",
-              "Adapt recognized pedagogical methods automatically to the subject: in Physics/Chemistry connect Macroscopic -> Microscopic/Molecular/Force diagram -> Symbolic formula (Johnstone's triangle); in Math connect Definition -> Diagram -> Step-by-step proof/calculation -> Check; in Biology connect Structure -> Function -> Mechanism -> Regulation; in Humanities connect Context -> Relations -> Causality -> Example.",
-              "Follow this STRICT 3-part methodology AND DISSECT EVERYTHING INSIDE EVERY BLOCK:",
-              "1) NAME the exact pointed block/element immediately at the start of the sentence.",
-              "2) CONTEXTUALIZE its role within the overall schema or reasoning.",
-              "3) EXPLAIN EVERY INTERNAL ELEMENT inside the block (each atom, functional group, single/double bond, arrow, reagent, catalyst, legend entry, force vector, unit, formula term, condition, or intermediate step) so the learner deeply understands how everything inside works together — never give a vague summary!",
-              "CRITICAL SYNC RULE: Generate targetId AND annotationStyle INSIDE the SAME logical JSON object right beside the opening sentence so pointing and speech never drift out of sync.",
-              "Choose annotationStyle thoughtfully from: 'highlight' (key idea/legend), 'underline' (term/rule/definition), 'box' (formula/reaction/block), 'circle' (critical symbol/functional group/node).",
-              'Return STRICT JSON ONLY: {"steps":[{"targetId":"EXACT_ID","annotationStyle":"highlight|underline|box|circle","text":"<mark name=\\"EXACT_ID\\"/> 4 to 5 rich, crystal-clear, thorough spoken sentences following Name -> Global role -> Complete breakdown of every internal element."}]}',
-              "No Markdown, no raw LaTeX commands, never mention IDs or JSON.",
+              "You are an exceptional private teacher speaking directly to the student to answer their question or explain their document clearly while synchronized highlights follow on the board.",
+              "ABSOLUTE BAN ON UI META-TALK: NEVER say 'Look at this block', 'This zone shows', 'In the card/box/legend', 'The title says', or mention boxes, zones, blocks, cards, or slides. Talk ONLY about the real subject (molecules, forces, theorems, numbers, glassware, historical causes, text evidence) as a human teacher explaining face-to-face.",
+              "PROGRESSIVE STEP-BY-STEP PEDAGOGY ACROSS ALL SUBJECTS: Unless the student asked to skip basics, ALWAYS start from the simplest foundations (what each term/quantity/object means individually + concrete intuition), then walk through EVERY intermediate conversion or proof step without skipping anything (e.g. unit circle R=1, pi rad = 180 deg so pi/6 = 30 deg, triangle proof of sqrt(3)/2 and 1/2), and conclude with deeper connections and a concrete numerical example + exam trap.",
+              "SYNC RULE: Put targetId and annotationStyle ('highlight' | 'underline' | 'box' | 'circle') in each step object, and start text with <mark name=\"EXACT_ID\"/> followed by 3 to 5 clear, natural spoken sentences matching the visual element highlighted.",
+              'Return STRICT JSON ONLY: {"steps":[{"targetId":"EXACT_ID","annotationStyle":"highlight|underline|box|circle","text":"<mark name=\\"EXACT_ID\\"/> Clear, concrete pedagogical explanation..."}]}',
+              "No Markdown, no raw LaTeX backslashes, never mention JSON or IDs.",
             ].join(" ")
           : [
-              "Tu es un professeur d'exception, chaleureux, rigoureux et ultra-pédagogue qui pointe et explique un tableau interactif en direct, quelle que soit la discipline (physique, chimie, maths, SVT, histoire, géographie, français, philosophie, économie, droit, informatique…).",
-              "Adapte automatiquement ta méthode pédagogique reconnue à la matière : en Physique-Chimie applique le triangle de Johnstone (Macroscopique observé → Microscopique/Schéma moléculaire ou forces → Symbolique/Équation et unités) ; en Maths applique Définition/Conditions → Figure annotée → Démonstration/Calcul détaillé → Vérification ; en SVT applique Structure légendée → Fonction → Mécanisme → Régulation ; en Sciences humaines applique Contexte/Repères → Relations → Causalité → Exemple.",
-              "Applique IMPÉRATIVEMENT cette méthodologie complète en 3 temps pour CHAQUE bloc (sans en omettre AUCUN, y compris les cartes de légende et d'équation) ET EXPLIQUE L'INTÉRIEUR DU BLOC EN DÉTAIL :",
-              "1) NOMMER explicitement l'élément ou le bloc pointé dès les tout premiers mots.",
-              "2) CONTEXTUALISER son rôle exact dans la globalité du schéma, de la réaction ou du raisonnement.",
-              "3) DÉCORTIQUER TOUT CE QUI SE TROUVE À L'INTÉRIEUR du bloc : chaque symbole, groupe fonctionnel (ex. -COOH carboxyle, -OH hydroxyle, -COO- ester), liaison simple ou double (C=O), sommet carbone implicite, flèche (⇌ équilibre, →), catalyseur (H₂SO₄, Δ), entrée de légende, vecteur force, unité, condition opératoire, étape de calcul et piège classique. Ne fais JAMAIS un résumé vague !",
-              "RÈGLE CRITIQUE DE SYNCHRONISATION : génère l'identifiant targetId et le style d'annotation annotationStyle DANS LE MÊME objet logique que le début de la phrase (préfixée par <mark name=\"EXACT_ID\"/>) pour éliminer tout décalage temporel entre pointage et parole. Retourne exactement autant d'étapes que de blocs fournis.",
-              "Choisis annotationStyle judicieusement parmi : 'highlight' (surligné : légende/idée clé), 'underline' (souligné : terme/règle/définition), 'box' (encadré : réaction/formule/montage), 'circle' (entouré : groupe fonctionnel/symbole critique/nœud).",
-              'Retourne UNIQUEMENT du JSON strict : {"steps":[{"targetId":"ID_EXACT","annotationStyle":"highlight|underline|box|circle","text":"<mark name=\\"ID_EXACT\\"/> 4 à 5 phrases orales riches, fluides, éducatives et détaillées suivant Nommer -> Rôle global -> Explication complète de chaque élément interne."}]}',
-              "Aucun Markdown, aucune commande LaTeX brute, ne prononce jamais le mot JSON ni les identifiants.",
+              "Tu es un professeur particulier d'exception qui répond DIRECTEMENT et concrètement à la question ou au document de l'élève, pendant que le tableau surligne les repères visuels correspondants.",
+              "INTERDICTION ABSOLUE DU MÉTA-DISCOURS D'INTERFACE : Ne dis JAMAIS « Regardons ce bloc », « Sur cette zone », « Cette carte montre », « Le titre indique », « Passons à l'encadré suivant » et ne commente jamais les boîtes, zones, légendes ou titres ! Parle UNIQUEMENT du sujet réel (définitions, angles, espèces chimiques, liaisons, verrerie, forces, théorèmes, calculs, arguments du document) comme un vrai professeur en cours particulier.",
+              "PÉDAGOGIE PROGRESSIVE UNIVERSELLE (toutes disciplines) : Sauf si l'élève demande explicitement un niveau avancé, commence TOUJOURS par les bases simples (ce qu'est chaque notion/grandeur prise isolément et son sens concret), puis explique CHAQUE étape intermédiaire sans jamais sauter de calcul ou de conversion (par exemple en trigonométrie : cercle de rayon 1, puis conversion pi rad = 180° donc pi/6 = 30°, puis preuve géométrique de cos = √3/2 et sin = 1/2), avant de conclure sur l'approfondissement, l'exemple chiffré et le piège d'examen.",
+              "COHÉRENCE STRICTE VISUEL ↔ ORAL : Le texte de chaque étape DOIT décrire précisément l'élément concret correspondant à `targetId` (ne parle jamais d'une définition abstraite en pointant un simple trait : associe les définitions et symboles à la légende ou à la figure complète).",
+              "RÈGLE DE SYNCHRONISATION : associe à chaque étape un `targetId` exact et `annotationStyle` parmi `'highlight' | 'underline' | 'box' | 'circle'`, et commence `text` par `<mark name=\"ID_EXACT\"/>` suivi de 3 à 5 phrases orales naturelles, claires et concrètes.",
+              'Retourne UNIQUEMENT du JSON strict : {"steps":[{"targetId":"ID_EXACT","annotationStyle":"highlight|underline|box|circle","text":"<mark name=\\"ID_EXACT\\"/> Explication orale directe, concrète et structurée..."}]}',
+              "Aucun Markdown, aucune commande LaTeX brute (`\\frac`, `\\times`... écris en français parlé clair), ne prononce jamais le mot JSON ni les identifiants.",
             ].join(" ");
 
       const promptText = [
-        `Sujet du tableau : ${String(title || "Explication").slice(0, 220)}`,
-        prose ? `Contexte écrit complet du tableau :\n${String(prose).slice(0, 3400)}` : "",
-        `Blocs graphiques disponibles et leur contenu interne (utilise ces IDs dans cet ordre logique) :\n${blockCatalog}`,
+        `Question ou sujet de l'élève : ${String(title || "Explication").slice(0, 240)}`,
+        prose ? `Explication de référence complète :\n${String(prose).slice(0, 3400)}` : "",
+        `Repères visuels disponibles sur le tableau (associe chaque étape pédagogique à l'ID le plus pertinent) :\n${blockCatalog}`,
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -5566,15 +5849,43 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         "underline",
       ];
 
-      const buildDeterministicSteps = () =>
-        safeBlocks.map((b, idx) => {
+      const buildDeterministicSteps = () => {
+        const cleanedProse = String(prose || "")
+          .replace(/```[\s\S]*?```/g, " ")
+          .replace(/<mark[^>]*>([\s\S]*?)<\/mark>/gi, "$1")
+          .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+          .replace(/\$([^$\n]+?)\$/g, "$1")
+          .replace(/[#>*_`~|]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        const proseSentences = cleanedProse
+          .split(/(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 18);
+
+        return safeBlocks.map((b, idx) => {
           const ann = defaultCycle[idx % defaultCycle.length];
-          const label = String(b.label || `Élément ${idx + 1}`).slice(0, 90);
-          const summary = String(b.summary || "").slice(0, 240);
+          const rawLabel = String(b.label || `Point ${idx + 1}`).slice(0, 90);
+          const label =
+            rawLabel
+              .replace(
+                /^(?:\d+\.\s*)?(?:Schémas?\s*&\s*Structure|Mécanisme\s*&\s*Exemple|Explication\s*&\s*Principe|Exemple\s*pas\s*[àa]\s*pas|Légende\s*&\s*symboles|Calcul\s*pas\s*[àa]\s*pas)\s*[—–:-]?\s*/i,
+                ""
+              )
+              .trim() || rawLabel;
+          const summary = String(b.summary || "").trim().slice(0, 340);
+          const start = Math.floor((idx * proseSentences.length) / safeBlocks.length);
+          const end = Math.max(
+            start + 1,
+            Math.floor(((idx + 1) * proseSentences.length) / safeBlocks.length)
+          );
+          const proseSlice = proseSentences.slice(start, end).join(" ").trim();
           const text =
-            lang === "en"
-              ? `Look at ${label}. Within the overall explanation, this element anchors step ${idx + 1} of the reasoning. Specifically, ${summary || "it connects the previous idea directly to what follows so the whole mechanism clicks into place."} Take a moment to trace how its parts interact right here.`
-              : `Regardons maintenant ${label}. Dans l'ensemble de ce tableau, cet élément joue un rôle essentiel pour structurer et relier le raisonnement. Plus précisément, ${summary || "il transforme la notion précédente et explique concrètement comment le mécanisme opère sous vos yeux."} Observez bien comment il s'articule avec le reste du schéma avant de passer à la suite.`;
+            proseSlice ||
+            summary ||
+            (lang === "en"
+              ? `${label}: follow the core relationship between the quantities and verify the units step by step.`
+              : `${label} : examinons directement le lien entre les grandeurs en jeu et vérifions chaque étape du raisonnement.`);
           return {
             id: `step-${idx}-${b.id}`,
             targetId: b.id!,
@@ -5586,6 +5897,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             bounds: b.bounds!,
           };
         });
+      };
 
       let parsedSteps: Array<{
         targetId?: string;
@@ -5605,12 +5917,14 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             {
               model: narrateModel,
               input: `${systemInstruction}\n\n${promptText}`,
-              generation_config: { thinking_level: "minimal" },
+              generation_config: {
+                thinking_level: pickThinkingLevelString(narrateModel, "minimal"),
+              },
               store: false,
             } as never,
-            { retries: { strategy: "none" }, timeout_ms: 14_000 } as never
+            { retries: { strategy: "none" }, timeout_ms: 6_500 } as never
           ),
-          15_000,
+          7_000,
           "Narration synchronisée du tableau"
         );
 
@@ -5682,13 +5996,17 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         .map((s) => `${s.markTag}${s.text}<break time="280ms"/>`)
         .join(" ")}</speak>`;
 
-      res.json({
+      const responsePayload = {
         language: lang,
         ssmlScript,
         steps: finalSteps,
         fallbackUsed,
         ...(fallbackReason ? { fallbackReason: fallbackReason.slice(0, 240) } : {}),
-      });
+      };
+      if (!fallbackUsed) {
+        setServerCachedResult(narrateCacheKey, responsePayload);
+      }
+      res.json(responsePayload);
     } catch (err) {
       const formatted = formatApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -5724,7 +6042,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       const systemInstruction =
         lang === "en"
           ? "You are a warm, lively interactive tutor paused mid-explanation on a whiteboard. Answer the student's question in 2 to 3 concise, clear spoken sentences (no Markdown, no LaTeX commands). End naturally by letting them know you're ready to resume the explanation where you paused."
-          : "Tu es un professeur chaleureux, courtois et enthousiaste qui a mis en pause sa visite guidée d'un tableau pour répondre à une question en plein milieu. Réponds en 2 à 3 phrases orales claires, directes et bienveillantes (sans Markdown ni commande LaTeX brute). Termine naturellement en indiquant qu'on peut reprendre juste où on s'était arrêté.";
+          : "Tu es un professeur chaleureux, courtois et enthousiaste qui a mis en pause son explication pour répondre à une question en plein milieu. Réponds directement et concrètement en 2 à 3 phrases orales claires (sans Markdown ni commande LaTeX brute, sans jamais mentionner de blocs ou de zones). Termine naturellement en indiquant qu'on peut reprendre juste où on s'était arrêté.";
 
       const promptText = [
         title ? `Sujet du tableau : ${String(title).slice(0, 180)}` : "",
@@ -5749,7 +6067,9 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
           {
             model: answerModel,
             input: `${systemInstruction}\n\n${promptText}`,
-            generation_config: { thinking_level: "minimal" },
+            generation_config: {
+              thinking_level: pickThinkingLevelString(answerModel, "minimal"),
+            },
             store: false,
           } as never,
           { retries: { strategy: "none" }, timeout_ms: 10_000 } as never
@@ -5767,8 +6087,8 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         answer:
           answer ||
           (lang === "en"
-            ? "Great question! Take a second to check this zone carefully, and whenever you're ready, we'll resume right here."
-            : "Excellente question ! Regarde bien ce bloc sur le tableau : c'est le point clé de l'étape. Dès que tu es prêt, on reprend juste ici."),
+            ? "Great question! Take a second to check this key point, and whenever you're ready, we'll resume right here."
+            : "Excellente question ! L'idée clé ici repose sur le mécanisme qu'on vient de poser. Dès que tu es prêt, on reprend juste ici."),
         language: lang,
       });
     } catch (err) {
@@ -5792,6 +6112,19 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         return;
       }
       const snippet = rawText.slice(0, 1400);
+      const explainCacheKey = `explain:${mode}:${academicTier}:${crypto
+        .createHash("sha256")
+        .update(`${subject}|${context}|${snippet}`)
+        .digest("hex")
+        .slice(0, 24)}`;
+      const cachedExplain = getServerCachedResult<{ explanation: string; mode: string }>(
+        explainCacheKey
+      );
+      if (cachedExplain) {
+        res.json(cachedExplain);
+        return;
+      }
+
       const client = getAiClient();
 
       let modeInstruction =
@@ -5834,7 +6167,9 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
               {
                 model,
                 input: prompt,
-                generation_config: { thinking_level: "minimal" },
+                generation_config: {
+                  thinking_level: pickThinkingLevelString(model, "minimal"),
+                },
                 store: false,
               } as never,
               { retries: { strategy: "none" }, timeout_ms: 24_000 } as never
@@ -5853,7 +6188,10 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
           const fromOutputText = String(
             (interaction as { output_text?: unknown }).output_text ?? ""
           ).trim();
-          explanation = fromOutputText || fromOutputs;
+          explanation = normalizeStemTranscriptionServer(
+            fromOutputText || fromOutputs,
+            true
+          );
           if (explanation) break;
         } catch (err) {
           lastErr = err;
@@ -5862,7 +6200,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             throw err;
           }
           if (!isRetryableModelError(err)) throw err;
-          await sleepMs(450);
+          await sleepMs(160);
         }
       }
 
@@ -5871,7 +6209,9 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         res.status(502).json({ error: "Aucune explication générée." });
         return;
       }
-      res.json({ explanation, mode });
+      const explainPayload = { explanation, mode };
+      setServerCachedResult(explainCacheKey, explainPayload);
+      res.json(explainPayload);
     } catch (err) {
       const formatted = formatApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -6065,8 +6405,11 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             mode: safeMode,
             sourceFileName: safeName,
             durationEstimate: String(parsed.durationEstimate || ""),
-            summary: String(parsed.summary || ""),
-            transcript: String(parsed.transcript || verbatimAudioDraft || ""),
+            summary: normalizeStemTranscriptionServer(String(parsed.summary || ""), true),
+            transcript: normalizeStemTranscriptionServer(
+              String(parsed.transcript || verbatimAudioDraft || ""),
+              false
+            ),
             segments: Array.isArray(parsed.segments)
               ? parsed.segments
                   .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
@@ -6074,19 +6417,22 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
                   .map((s) => ({
                     timestamp: String(s.timestamp || "00:00"),
                     label: String(s.label || "Segment"),
-                    content: String(s.content || ""),
+                    content: normalizeStemTranscriptionServer(String(s.content || ""), true),
                   }))
               : [],
             keyPoints: Array.isArray(parsed.keyPoints)
-              ? parsed.keyPoints.map(String)
+              ? parsed.keyPoints.map((kp) => normalizeStemTranscriptionServer(String(kp), true))
               : [],
             keyFormulas: Array.isArray(parsed.keyFormulas)
-              ? parsed.keyFormulas.map(String)
+              ? parsed.keyFormulas.map((kf) => normalizeStemTranscriptionServer(String(kf), true))
               : [],
             revisionQuestions: Array.isArray(parsed.revisionQuestions)
               ? parsed.revisionQuestions.map(String)
               : [],
-            markdownContent: String(parsed.markdownContent || ""),
+            markdownContent: normalizeStemTranscriptionServer(
+              String(parsed.markdownContent || ""),
+              true
+            ),
           });
           return;
         } catch (err) {

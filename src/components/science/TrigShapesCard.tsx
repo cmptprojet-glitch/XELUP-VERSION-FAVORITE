@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import {
+  ScienceFullscreenButton,
+  ScienceFullscreenPortal,
+  useScienceFullscreen,
+} from "./ScienceFullscreenButton";
 
 type ShapeMode = "unit-circle" | "circle" | "triangle" | "right-triangle" | "square" | "rectangle";
 
@@ -9,26 +14,135 @@ interface TrigAngleMeta {
   rad: string;
   cos: string;
   sin: string;
+  tan: string;
 }
 
 const REMARKABLE_ANGLES: TrigAngleMeta[] = [
-  { deg: 0, rad: "0", cos: "1", sin: "0" },
-  { deg: 30, rad: "π/6", cos: "√3/2", sin: "1/2" },
-  { deg: 45, rad: "π/4", cos: "√2/2", sin: "√2/2" },
-  { deg: 60, rad: "π/3", cos: "1/2", sin: "√3/2" },
-  { deg: 90, rad: "π/2", cos: "0", sin: "1" },
-  { deg: 120, rad: "2π/3", cos: "−1/2", sin: "√3/2" },
-  { deg: 135, rad: "3π/4", cos: "−√2/2", sin: "√2/2" },
-  { deg: 150, rad: "5π/6", cos: "−√3/2", sin: "1/2" },
-  { deg: 180, rad: "π", cos: "−1", sin: "0" },
-  { deg: 210, rad: "7π/6", cos: "−√3/2", sin: "−1/2" },
-  { deg: 225, rad: "5π/4", cos: "−√2/2", sin: "−√2/2" },
-  { deg: 240, rad: "4π/3", cos: "−1/2", sin: "−√3/2" },
-  { deg: 270, rad: "3π/2", cos: "0", sin: "−1" },
-  { deg: 300, rad: "5π/3", cos: "1/2", sin: "−√3/2" },
-  { deg: 315, rad: "7π/4", cos: "√2/2", sin: "−√2/2" },
-  { deg: 330, rad: "11π/6", cos: "√3/2", sin: "−1/2" },
+  { deg: 0, rad: "0", cos: "1", sin: "0", tan: "0" },
+  { deg: 30, rad: "π/6", cos: "√3/2", sin: "1/2", tan: "√3/3" },
+  { deg: 45, rad: "π/4", cos: "√2/2", sin: "√2/2", tan: "1" },
+  { deg: 60, rad: "π/3", cos: "1/2", sin: "√3/2", tan: "√3" },
+  { deg: 90, rad: "π/2", cos: "0", sin: "1", tan: "∞" },
+  { deg: 120, rad: "2π/3", cos: "−1/2", sin: "√3/2", tan: "−√3" },
+  { deg: 135, rad: "3π/4", cos: "−√2/2", sin: "√2/2", tan: "−1" },
+  { deg: 150, rad: "5π/6", cos: "−√3/2", sin: "1/2", tan: "−√3/3" },
+  { deg: 180, rad: "π", cos: "−1", sin: "0", tan: "0" },
+  { deg: 210, rad: "7π/6", cos: "−√3/2", sin: "−1/2", tan: "√3/3" },
+  { deg: 225, rad: "5π/4", cos: "−√2/2", sin: "−√2/2", tan: "1" },
+  { deg: 240, rad: "4π/3", cos: "−1/2", sin: "−√3/2", tan: "√3" },
+  { deg: 270, rad: "3π/2", cos: "0", sin: "−1", tan: "∞" },
+  { deg: 300, rad: "5π/3", cos: "1/2", sin: "−√3/2", tan: "−√3" },
+  { deg: 315, rad: "7π/4", cos: "√2/2", sin: "−√2/2", tan: "−1" },
+  { deg: 330, rad: "11π/6", cos: "√3/2", sin: "−1/2", tan: "−√3/3" },
 ];
+
+function parseTrigFrac(raw: string): { sign: string; num: string; den: string } | null {
+  const s = raw.trim();
+  const idx = s.indexOf("/");
+  if (idx <= 0 || idx >= s.length - 1) return null;
+  let num = s.slice(0, idx).trim();
+  const den = s.slice(idx + 1).trim();
+  let sign = "";
+  if (num.startsWith("−") || num.startsWith("-")) {
+    sign = "−";
+    num = num.slice(1).trim();
+  }
+  if (!num || !den) return null;
+  return { sign, num, den };
+}
+
+function HtmlTrigFraction({ value }: { value: string }) {
+  const p = parseTrigFrac(value);
+  if (!p) return <span>{value}</span>;
+  return (
+    <span className="inline-flex items-center align-middle leading-none">
+      {p.sign && <span className="mr-0.5">{p.sign}</span>}
+      <span className="inline-flex flex-col items-center text-[0.84em] leading-[1.05]">
+        <span className="border-b border-current px-1 pb-[1px] text-center">{p.num}</span>
+        <span className="px-0.5 pt-[1.5px] text-center">{p.den}</span>
+      </span>
+    </span>
+  );
+}
+
+function SvgTrigFraction({
+  x,
+  y,
+  value,
+  fill,
+  fontSize = 10.5,
+  fontWeight = "500",
+}: {
+  x: number;
+  y: number;
+  value: string;
+  fill: string;
+  fontSize?: number;
+  fontWeight?: string;
+}) {
+  const p = parseTrigFrac(value);
+  if (!p) {
+    return (
+      <text
+        x={x}
+        y={y + fontSize * 0.36}
+        textAnchor="middle"
+        fill={fill}
+        fontSize={fontSize}
+        fontWeight={fontWeight}
+      >
+        {value}
+      </text>
+    );
+  }
+  const subSize = Math.max(8.5, fontSize * 0.85);
+  const barHalf = Math.max(6.5, Math.max(p.num.length, p.den.length) * (subSize * 0.34) + 3);
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      {p.sign && (
+        <text
+          x={-barHalf - 4}
+          y={subSize * 0.34}
+          textAnchor="end"
+          fill={fill}
+          fontSize={fontSize}
+          fontWeight={fontWeight}
+        >
+          {p.sign}
+        </text>
+      )}
+      <text
+        x={0}
+        y={-3}
+        textAnchor="middle"
+        fill={fill}
+        fontSize={subSize}
+        fontWeight={fontWeight}
+      >
+        {p.num}
+      </text>
+      <line
+        x1={-barHalf}
+        y1={0}
+        x2={barHalf}
+        y2={0}
+        stroke={fill}
+        strokeWidth="1.15"
+        strokeLinecap="round"
+      />
+      <text
+        x={0}
+        y={subSize + 1}
+        textAnchor="middle"
+        fill={fill}
+        fontSize={subSize}
+        fontWeight={fontWeight}
+      >
+        {p.den}
+      </text>
+    </g>
+  );
+}
 
 interface TrigShapeSpec {
   mode: ShapeMode;
@@ -82,18 +196,23 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
 }) {
   const spec = useMemo(() => parseTrigShapeSpec(code), [code]);
   const [selectedDeg, setSelectedDeg] = useState<number>(spec.angleDeg ?? 30);
+  const [angleUnit, setAngleUnit] = useState<"rad" | "deg">("rad");
   const [showAllRemarkable, setShowAllRemarkable] = useState<boolean>(spec.showAllAngles !== false);
   const [showAxes, setShowAxes] = useState<boolean>(spec.showAxes !== false);
+  const { isFullscreen, toggleFullscreen, closeFullscreen } = useScienceFullscreen();
 
   const activeMeta = useMemo(() => {
     const exact = REMARKABLE_ANGLES.find((a) => a.deg === selectedDeg);
     if (exact) return exact;
     const rad = (selectedDeg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
     return {
       deg: selectedDeg,
       rad: `${((selectedDeg / 180)).toFixed(2)}π`,
-      cos: Math.cos(rad).toFixed(3),
-      sin: Math.sin(rad).toFixed(3),
+      cos: c.toFixed(3),
+      sin: s.toFixed(3),
+      tan: Math.abs(c) < 1e-3 ? "∞" : (s / c).toFixed(3),
     };
   }, [selectedDeg]);
 
@@ -107,41 +226,97 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
   };
   const meta = titleByMode[spec.mode];
 
-  return (
+  const renderCard = (fullscreenView: boolean) => (
     <div className="my-3 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0c0d10] p-4 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.9)]">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2 pr-8">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-[11px] font-medium text-purple-300">{meta.badge}</span>
           <span aria-hidden="true" className="text-white/30">·</span>
           <span className="font-semibold text-white">{spec.title || meta.fallback}</span>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAxes((v) => !v)}
-          className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-            showAxes
-              ? "border-purple-400/50 bg-purple-400/15 text-purple-200"
-              : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
-          }`}
-        >
-          Axes O, x, y
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(spec.mode === "unit-circle" || spec.mode === "circle") && (
+            <div className="inline-flex rounded-md border border-white/10 bg-white/[0.03] p-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setAngleUnit("deg")}
+                className={`cursor-pointer rounded px-2 py-0.5 font-medium transition-colors ${
+                  angleUnit === "deg" ? "bg-purple-400/20 text-purple-200" : "text-white/60 hover:text-white"
+                }`}
+              >
+                Degrés
+              </button>
+              <button
+                type="button"
+                onClick={() => setAngleUnit("rad")}
+                className={`cursor-pointer rounded px-2 py-0.5 font-medium transition-colors ${
+                  angleUnit === "rad" ? "bg-purple-400/20 text-purple-200" : "text-white/60 hover:text-white"
+                }`}
+              >
+                Radians
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAxes((v) => !v)}
+            className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+              showAxes
+                ? "border-purple-400/50 bg-purple-400/15 text-purple-200"
+                : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
+            }`}
+          >
+            Axes O, x, y
+          </button>
+          {!fullscreenView && (
+            <ScienceFullscreenButton isFullscreen={false} onClick={toggleFullscreen} />
+          )}
+        </div>
       </div>
 
       {/* UNIT CIRCLE & CIRCLE */}
       {(spec.mode === "unit-circle" || spec.mode === "circle") && (() => {
-        const cx = 260, cy = 165, r = 112;
+        const cx = 300, cy = 220, r = 114;
         const rad = (selectedDeg * Math.PI) / 180;
-        const px = cx + r * Math.cos(rad);
-        const py = cy - r * Math.sin(rad);
-        const arcR = 32;
-        const ax = cx + arcR * Math.cos(rad);
-        const ay = cy - arcR * Math.sin(rad);
+        const cosVal = Math.cos(rad);
+        const sinVal = Math.sin(rad);
+        const px = cx + r * cosVal;
+        const py = cy - r * sinVal;
+        const arcR = 30;
+        const ax = cx + arcR * cosVal;
+        const ay = cy - arcR * sinVal;
         const largeArc = selectedDeg > 180 ? 1 : 0;
+        const tanCoord = Math.abs(cosVal) > 0.08 ? (r * sinVal) / cosVal : NaN;
+        const showTanPoint = Number.isFinite(tanCoord) && Math.abs(tanCoord) <= r * 1.68;
+        const tanY = showTanPoint ? cy - tanCoord : cy;
+        const txUnit = cx + r;
 
         return (
           <>
-            <svg width="520" height="330" viewBox="0 0 520 330" className="h-auto w-full rounded-xl border border-white/[0.06] bg-[#08090c]">
+            <div className="mb-2.5 flex flex-wrap items-center gap-3.5 text-[11.5px] text-white/85">
+              <span className="inline-flex items-center gap-1.5 text-purple-300">
+                <span className="size-2 rounded-full bg-purple-400" />
+                Cercle unité
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-rose-300">
+                <span className="size-2 rounded-full bg-rose-400" />
+                θ = <HtmlTrigFraction value={angleUnit === "rad" ? activeMeta.rad : `${selectedDeg}°`} />
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-sky-300">
+                <span className="size-2 rounded-full bg-sky-400" />
+                cos θ = <HtmlTrigFraction value={activeMeta.cos} />
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-emerald-300">
+                <span className="size-2 rounded-full bg-emerald-400" />
+                sin θ = <HtmlTrigFraction value={activeMeta.sin} />
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-amber-300">
+                <span className="size-2 rounded-full bg-amber-400" />
+                tan θ = <HtmlTrigFraction value={activeMeta.tan} />
+              </span>
+            </div>
+
+            <svg width="600" height="440" viewBox="0 0 600 440" className="h-auto w-full rounded-xl border border-white/[0.06] bg-[#08090c]">
               <defs>
                 <marker id="trig-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(255,255,255,0.65)" />
@@ -150,24 +325,49 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
               {/* Axes O, x, y */}
               {showAxes && (
                 <g>
-                  <line x1={cx - r - 52} y1={cy} x2={cx + r + 52} y2={cy} stroke="rgba(255,255,255,0.4)" strokeWidth="1.4" markerEnd="url(#trig-arrow)" />
-                  <line x1={cx} y1={cy + r + 38} x2={cx} y2={cy - r - 38} stroke="rgba(255,255,255,0.4)" strokeWidth="1.4" markerEnd="url(#trig-arrow)" />
-                  <text x={cx + r + 58} y={cy + 4} fill="#cbd5e1" fontSize="11.5" fontWeight="600">x (cos)</text>
-                  <text x={cx + 8} y={cy - r - 30} fill="#cbd5e1" fontSize="11.5" fontWeight="600">y (sin)</text>
-                  <text x={cx - 14} y={cy + 16} fill="#e4e4e7" fontSize="12" fontWeight="700">O</text>
+                  <line x1={cx - r - 84} y1={cy} x2={cx + r + 94} y2={cy} stroke="rgba(255,255,255,0.4)" strokeWidth="1.4" markerEnd="url(#trig-arrow)" />
+                  <line x1={cx} y1={cy + r + 76} x2={cx} y2={cy - r - 76} stroke="rgba(255,255,255,0.4)" strokeWidth="1.4" markerEnd="url(#trig-arrow)" />
+                  <text x={cx + r + 100} y={cy + 4} fill="#cbd5e1" fontSize="11.5" fontWeight="600">x</text>
+                  <text x={cx - 16} y={cy - r - 66} fill="#cbd5e1" fontSize="11.5" fontWeight="600">y</text>
+                  <text x={cx - 16} y={cy + 17} fill="#e4e4e7" fontSize="12" fontWeight="700">O</text>
                 </g>
               )}
 
               {/* Unit circle */}
-              <circle cx={cx} cy={cy} r={r} fill="rgba(168,85,247,0.06)" stroke="#c084fc" strokeWidth="2.2" />
+              <circle cx={cx} cy={cy} r={r} fill="rgba(192,132,252,0.06)" stroke="#c084fc" strokeWidth="2.2" />
 
-              {/* Remarkable angle ticks & labels */}
+              {/* Axe vertical des tangentes x = 1 (assorti au jaune/ambre) */}
+              <line x1={txUnit} y1={cy - r - 52} x2={txUnit} y2={cy + r + 52} stroke="#fbbf24" strokeOpacity="0.32" strokeWidth="1.2" strokeDasharray="4 3" />
+
+              {/* Angles remarquables centrés radialement avec décalage anti-collision */}
               {spec.mode === "unit-circle" && showAllRemarkable && REMARKABLE_ANGLES.map((ang) => {
                 const aRad = (ang.deg * Math.PI) / 180;
                 const tx = cx + r * Math.cos(aRad);
                 const ty = cy - r * Math.sin(aRad);
-                const lx = cx + (r + 22) * Math.cos(aRad);
-                const ly = cy - (r + 22) * Math.sin(aRad);
+                const isCardinal = ang.deg === 0 || ang.deg === 90 || ang.deg === 180 || ang.deg === 270;
+                const isNear45 = ang.deg % 90 === 45;
+                const radialDist = isCardinal ? r + 26 : isNear45 ? r + 48 : r + 35;
+                let lx = cx + radialDist * Math.cos(aRad);
+                let ly = cy - radialDist * Math.sin(aRad);
+                if (ang.deg === 0) {
+                  lx = cx + r + 18;
+                  ly = cy + 16;
+                } else if (ang.deg === 180) {
+                  lx = cx - r - 20;
+                  ly = cy - 16;
+                } else if (ang.deg === 90) {
+                  lx = cx + 22;
+                  ly = cy - r - 26;
+                } else if (ang.deg === 270) {
+                  lx = cx + 24;
+                  ly = cy + r + 28;
+                } else if (ang.deg === 30 || ang.deg === 150 || ang.deg === 210 || ang.deg === 330) {
+                  lx = cx + (radialDist + 8) * Math.cos(aRad);
+                  ly = cy - (radialDist - 4) * Math.sin(aRad);
+                } else if (ang.deg === 60 || ang.deg === 120 || ang.deg === 240 || ang.deg === 300) {
+                  lx = cx + (radialDist - 2) * Math.cos(aRad);
+                  ly = cy - (radialDist + 10) * Math.sin(aRad);
+                }
                 const active = ang.deg === selectedDeg;
                 return (
                   <g
@@ -175,67 +375,101 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
                     className="cursor-pointer"
                     onClick={() => setSelectedDeg(ang.deg)}
                   >
-                    <circle cx={tx} cy={ty} r={active ? 5 : 2.8} fill={active ? "#fbbf24" : "rgba(255,255,255,0.55)"} />
-                    <text
+                    <line
+                      x1={cx + (r - 4) * Math.cos(aRad)}
+                      y1={cy - (r - 4) * Math.sin(aRad)}
+                      x2={cx + (r + 5) * Math.cos(aRad)}
+                      y2={cy - (r + 5) * Math.sin(aRad)}
+                      stroke={active ? "#fb7185" : "rgba(192,132,252,0.65)"}
+                      strokeWidth={active ? 2 : 1.2}
+                    />
+                    <circle cx={tx} cy={ty} r={active ? 4.8 : 2.6} fill={active ? "#fb7185" : "rgba(255,255,255,0.6)"} />
+                    <SvgTrigFraction
                       x={lx}
-                      y={ly + 4}
-                      textAnchor="middle"
-                      fill={active ? "#fbbf24" : "rgba(228,228,231,0.68)"}
-                      fontSize={active ? "11.5" : "10"}
+                      y={ly}
+                      value={angleUnit === "rad" ? ang.rad : `${ang.deg}°`}
+                      fill={active ? "#fb7185" : "rgba(228,228,231,0.82)"}
+                      fontSize={active ? 11.5 : 10}
                       fontWeight={active ? "700" : "500"}
-                    >
-                      {ang.rad}
-                    </text>
+                    />
                   </g>
                 );
               })}
 
-              {/* Projections (cos, sin) */}
-              <line x1={px} y1={py} x2={px} y2={cy} stroke="#34d399" strokeWidth="1.8" strokeDasharray="4 3" />
-              <line x1={px} y1={py} x2={cx} y2={py} stroke="#38bdf8" strokeWidth="1.8" strokeDasharray="4 3" />
-              <line x1={cx} y1={cy} x2={px} y2={cy} stroke="#38bdf8" strokeWidth="2.6" />
-              <line x1={px} y1={cy} x2={px} y2={py} stroke="#34d399" strokeWidth="2.6" />
+              {/* Projections orthogonales colorées & annotées (cos = bleu ciel, sin = vert émeraude) */}
+              <line x1={px} y1={py} x2={px} y2={cy} stroke="#38bdf8" strokeOpacity="0.52" strokeWidth="1.4" strokeDasharray="4 3" />
+              <line x1={px} y1={py} x2={cx} y2={py} stroke="#34d399" strokeOpacity="0.52" strokeWidth="1.4" strokeDasharray="4 3" />
+              <line x1={cx} y1={cy} x2={px} y2={cy} stroke="#38bdf8" strokeWidth="3.2" />
+              <line x1={cx} y1={cy} x2={cx} y2={py} stroke="#34d399" strokeWidth="3.2" />
 
-              {/* Radius vector */}
-              <line x1={cx} y1={cy} x2={px} y2={py} stroke="#fbbf24" strokeWidth="2.6" />
-              <circle cx={px} cy={py} r="5.5" fill="#fbbf24" stroke="#08090c" strokeWidth="1.5" />
+              {Math.abs(px - cx) > 22 && (
+                <text
+                  x={(cx + px) / 2}
+                  y={sinVal >= 0 ? cy + 14 : cy - 8}
+                  textAnchor="middle"
+                  fill="#38bdf8"
+                  fontSize="10.5"
+                  fontWeight="700"
+                >
+                  cos θ
+                </text>
+              )}
+              {Math.abs(py - cy) > 22 && (
+                <text
+                  x={cosVal >= 0 ? cx - 18 : cx + 18}
+                  y={(cy + py) / 2 + 3}
+                  textAnchor="middle"
+                  fill="#34d399"
+                  fontSize="10.5"
+                  fontWeight="700"
+                >
+                  sin θ
+                </text>
+              )}
 
-              {/* Angle arc */}
+              {/* Segment & prolongement tangente tan(θ) en ambre (#fbbf24) */}
+              {showTanPoint && (
+                <g>
+                  <line x1={cx} y1={cy} x2={txUnit} y2={tanY} stroke="#fbbf24" strokeOpacity="0.4" strokeWidth="1.2" strokeDasharray="4 3" />
+                  <line x1={txUnit} y1={cy} x2={txUnit} y2={tanY} stroke="#fbbf24" strokeWidth="2.8" />
+                  <circle cx={txUnit} cy={tanY} r="4" fill="#fbbf24" />
+                  <text x={txUnit + 9} y={tanY + (sinVal >= 0 ? -4 : 12)} fill="#fbbf24" fontSize="10.5" fontWeight="700">
+                    tan θ
+                  </text>
+                </g>
+              )}
+
+              {/* Vecteur rayon & angle θ */}
+              <line x1={cx} y1={cy} x2={px} y2={py} stroke="#fb7185" strokeWidth="2.6" />
+              <circle cx={px} cy={py} r="5.5" fill="#fb7185" stroke="#08090c" strokeWidth="1.5" />
+
               {selectedDeg > 0 && (
                 <path
                   d={`M ${cx + arcR} ${cy} A ${arcR} ${arcR} 0 ${largeArc} 0 ${ax} ${ay}`}
-                  fill="rgba(251,191,36,0.14)"
-                  stroke="#fbbf24"
+                  fill="rgba(251,113,133,0.16)"
+                  stroke="#fb7185"
                   strokeWidth="1.8"
                 />
               )}
-              <text
-                x={cx + (arcR + 14) * Math.cos(rad / 2)}
-                y={cy - (arcR + 14) * Math.sin(rad / 2) + 4}
-                textAnchor="middle"
-                fill="#fbbf24"
-                fontSize="11.5"
+              <SvgTrigFraction
+                x={cx + (arcR + 16) * Math.cos(rad / 2)}
+                y={cy - (arcR + 16) * Math.sin(rad / 2)}
+                value={spec.angleLabel || activeMeta.rad}
+                fill="#fb7185"
+                fontSize={11}
                 fontWeight="700"
-              >
-                {spec.angleLabel || activeMeta.rad}
-              </text>
+              />
 
               {/* Radius label (e.g. R = 2√2 or 1) */}
               <text
                 x={(cx + px) / 2 - 10}
                 y={(cy + py) / 2 - 10}
-                fill="#fde68a"
+                fill="#fda4af"
                 fontSize="11"
                 fontWeight="600"
               >
                 {spec.radiusLabel ? `R = ${spec.radiusLabel}` : "1"}
               </text>
-
-              {/* Live readout box inside SVG */}
-              <rect x="14" y="14" width="138" height="66" rx="10" fill="rgba(18,20,28,0.88)" stroke="rgba(255,255,255,0.12)" />
-              <text x="24" y="33" fill="#fbbf24" fontSize="11.5" fontWeight="700">θ = {activeMeta.rad} ({selectedDeg}°)</text>
-              <text x="24" y="51" fill="#38bdf8" fontSize="11" fontFamily="ui-monospace, monospace">cos θ = {activeMeta.cos}</text>
-              <text x="24" y="68" fill="#34d399" fontSize="11" fontFamily="ui-monospace, monospace">sin θ = {activeMeta.sin}</text>
             </svg>
 
             <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-white/70">
@@ -261,11 +495,11 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
                         onClick={() => setSelectedDeg(d)}
                         className={`cursor-pointer rounded border px-1.5 py-0.5 text-[10.5px] font-medium ${
                           selectedDeg === d
-                            ? "border-amber-400/60 bg-amber-400/20 text-amber-200"
+                            ? "border-rose-400/60 bg-rose-400/20 text-rose-200"
                             : "border-white/10 bg-white/[0.03] text-white/65 hover:text-white"
                         }`}
                       >
-                        {a.rad}
+                        <HtmlTrigFraction value={angleUnit === "rad" ? a.rad : `${a.deg}°`} />
                       </button>
                     );
                   })}
@@ -393,5 +627,18 @@ export const TrigShapesCard = React.memo(function TrigShapesCard({
         </p>
       )}
     </div>
+  );
+
+  return (
+    <>
+      {renderCard(false)}
+      <ScienceFullscreenPortal
+        open={isFullscreen}
+        onClose={closeFullscreen}
+        title={spec.title || meta.fallback}
+      >
+        {renderCard(true)}
+      </ScienceFullscreenPortal>
+    </>
   );
 });

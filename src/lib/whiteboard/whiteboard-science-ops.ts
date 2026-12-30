@@ -1094,20 +1094,23 @@ export function compileScienceOp(
 
     const x = snapCoordToGrid(ctx.num(cmd.x, 380));
     const y = snapCoordToGrid(ctx.num(cmd.y, 40));
-    const w = Math.max(250, Math.min(460, ctx.num(cmd.w ?? cmd.width, 320)));
+    const w = Math.max(275, Math.min(480, ctx.num(cmd.w ?? cmd.width, 355)));
     const title = ctx.str(cmd.title, "Légende & symboles");
     const grp = `legend-${cmdIndex}`;
 
-    // Pre-compute row heights so long explanations never clip or overlap
-    const textColW = Math.max(150, w - 52);
-    const charsPerLine = Math.max(22, Math.floor(textColW / 6.8));
+    // Pre-compute wrapped row heights so long explanations or stacked fractions never clip
+    const textColW = Math.max(175, w - 50);
+    const charsPerLine = Math.max(20, Math.floor(textColW / 7.2));
     const rowHeights = parsedItems.map((it) => {
       const fullLine = it.symbol && it.symbol !== "•" ? `${it.symbol} : ${it.label}` : it.label;
       const lines = Math.max(1, Math.ceil(fullLine.length / charsPerLine));
-      return Math.max(24, lines * 17 + 8);
+      const hasFrac = /(?:^|[^\dA-Za-zÀ-ÿ/])([+-−]?(?:\d+(?:[.,]\d+)?π?|\d*√\d+|\d*π|[a-zA-Zθ]))\/(\d+(?:[.,]\d+)?|√\d+|[a-zA-Zπ])(?![\dA-Za-zÀ-ÿ/])/.test(
+        fullLine
+      );
+      return Math.max(hasFrac ? 36 : 25, lines * (hasFrac ? 24 : 18) + 10);
     });
-    const headerH = 38;
-    const footerPad = 14;
+    const headerH = 40;
+    const footerPad = 16;
     const totalH = headerH + rowHeights.reduce((a, b) => a + b, 0) + footerPad;
 
     out.push(
@@ -1128,9 +1131,9 @@ export function compileScienceOp(
       ctx.makeLineEl(
         ctx.pid(ctx.nextSub()),
         x + 14,
-        y + 33,
+        y + 34,
         x + w - 14,
-        y + 33,
+        y + 34,
         isLight ? "rgba(15,23,42,0.12)" : "rgba(255,255,255,0.14)",
         { strokeWidth: 1, groupId: grp, groupLabel: title }
       )
@@ -1144,7 +1147,7 @@ export function compileScienceOp(
           ? `${it.symbol} : ${it.label}`
           : it.label;
       out.push(
-        makeEllipse(ctx.pid(ctx.nextSub()), x + 16, cursorY + 4, 10, 10, it.color, {
+        makeEllipse(ctx.pid(ctx.nextSub()), x + 16, cursorY + 5, 10, 10, it.color, {
           fill: it.color,
           strokeWidth: 1,
           groupId: grp,
@@ -1167,6 +1170,257 @@ export function compileScienceOp(
       );
       cursorY += rh;
     });
+
+    return out;
+  }
+
+  // 7) Interactive-style Unit Circle & Trigonometry diagram (op: "trig" / "trigo" / "unit-circle")
+  if (
+    op === "trig" ||
+    op === "trigo" ||
+    op === "unit-circle" ||
+    op === "cercle-trigo" ||
+    op === "cercle-trigonometrique"
+  ) {
+    const x = snapCoordToGrid(ctx.num(cmd.x, 40));
+    const y = snapCoordToGrid(ctx.num(cmd.y, 35));
+    const r = Math.max(76, Math.min(126, ctx.num(cmd.r ?? cmd.radius, 96)));
+    const cx = x + r + 82;
+    const cy = y + r + 70;
+    const title = ctx.str(cmd.title, "Cercle trigonométrique (R = 1)");
+    const grp = `trig-${cmdIndex}`;
+
+    let deg = Number(cmd.angleDeg ?? cmd.deg ?? cmd.angle);
+    if (!Number.isFinite(deg)) {
+      const rad = Number(cmd.angleRad ?? cmd.rad);
+      deg = Number.isFinite(rad) ? (rad * 180) / Math.PI : 30;
+    }
+    const rad = (deg * Math.PI) / 180;
+    const cosV = Math.cos(rad);
+    const sinV = Math.sin(rad);
+    const tanV = Math.abs(cosV) > 0.14 ? Math.tan(rad) : null;
+
+    const circleColor = isLight ? "#7c3aed" : "#c084fc";
+    const angleColor = isLight ? "#e11d48" : "#fb7185";
+    const cosColor = isLight ? "#0284c7" : "#38bdf8";
+    const sinColor = isLight ? "#059669" : "#34d399";
+    const tanColor = isLight ? "#d97706" : "#fbbf24";
+    const mutedColor = isLight ? "#64748b" : "#94a3b8";
+
+    const px = cx + r * cosV;
+    const py = cy - r * sinV;
+    const hx = px;
+    const hy = cy;
+    const kx = cx;
+    const ky = py;
+
+    const notableRadMap: Record<number, string> = {
+      0: "0",
+      30: "π/6",
+      45: "π/4",
+      60: "π/3",
+      90: "π/2",
+      120: "2π/3",
+      135: "3π/4",
+      150: "5π/6",
+      180: "π",
+      210: "7π/6",
+      225: "5π/4",
+      240: "4π/3",
+      270: "3π/2",
+      300: "5π/3",
+      315: "7π/4",
+      330: "11π/6",
+    };
+    const normDeg = ((Math.round(deg) % 360) + 360) % 360;
+    const radLabel = notableRadMap[normDeg] ?? `${Math.round(deg)}°`;
+    const grpLabel = `${title} · M(${radLabel}) : cos(θ)=${cosV.toFixed(2)}, sin(θ)=${sinV.toFixed(2)}`;
+
+    out.push(
+      ctx.makeTextEl(ctx.pid(ctx.nextSub()), x + 8, y + 4, title, circleColor, {
+        fontSize: 14,
+        fontWeight: 700,
+        width: r * 2 + 160,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      // Axes O, x, y
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx - r - 48, cy, cx + r + 52, cy, neutralStroke, {
+        arrow: true,
+        strokeWidth: 1.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx, cy + r + 44, cx, cy - r - 50, neutralStroke, {
+        arrow: true,
+        strokeWidth: 1.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeTextEl(ctx.pid(ctx.nextSub()), cx + r + 54, cy - 8, "x", mutedColor, {
+        fontSize: 12,
+        fontWeight: 700,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeTextEl(ctx.pid(ctx.nextSub()), cx - 16, cy - r - 56, "y", mutedColor, {
+        fontSize: 12,
+        fontWeight: 700,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeTextEl(ctx.pid(ctx.nextSub()), cx - 16, cy + 5, "O", mutedColor, {
+        fontSize: 11,
+        fontWeight: 700,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      // Unit Circle
+      makeEllipse(ctx.pid(ctx.nextSub()), cx - r, cy - r, r * 2, r * 2, circleColor, {
+        fill: ctx.softTintFill(circleColor, isLight ? 0.04 : 0.06),
+        strokeWidth: 2.2,
+        groupId: grp,
+        groupLabel: grpLabel,
+      })
+    );
+
+    // Key remarkable angle markers radially centered around the unit circle (wide spacing so stacked fractions never touch)
+    const ticks: Array<{ deg: number; label: string; rOff?: number; dx?: number; dy?: number }> = [
+      { deg: 0, label: "0", dx: r + 14, dy: -18 },
+      { deg: 30, label: "π/6", rOff: 32 },
+      { deg: 45, label: "π/4", rOff: 35 },
+      { deg: 60, label: "π/3", rOff: 34 },
+      { deg: 90, label: "π/2", dx: 18, dy: -r - 36 },
+      { deg: 120, label: "2π/3", rOff: 34 },
+      { deg: 150, label: "5π/6", rOff: 32 },
+      { deg: 180, label: "π", dx: -r - 28, dy: -18 },
+      { deg: -90, label: "-π/2", dx: 20, dy: r + 14 },
+      { deg: -45, label: "-π/4", rOff: 33 },
+    ];
+    for (const tk of ticks) {
+      const tr = (tk.deg * Math.PI) / 180;
+      const tx = cx + r * Math.cos(tr);
+      const ty = cy - r * Math.sin(tr);
+      const radDist = r + (tk.rOff ?? 32);
+      const lx = tk.dx !== undefined ? cx + tk.dx : cx + radDist * Math.cos(tr) - 18;
+      const ly = tk.dy !== undefined ? cy + tk.dy : cy - radDist * Math.sin(tr) - 15;
+      out.push(
+        makeEllipse(ctx.pid(ctx.nextSub()), tx - 2.5, ty - 2.5, 5, 5, circleColor, {
+          fill: circleColor,
+          strokeWidth: 1,
+          groupId: grp,
+          groupLabel: grpLabel,
+        }),
+        ctx.makeTextEl(ctx.pid(ctx.nextSub()), lx, ly, tk.label, mutedColor, {
+          fontSize: 10.5,
+          fontWeight: 600,
+          width: 38,
+          textAlign: "center",
+          groupId: grp,
+          groupLabel: grpLabel,
+        })
+      );
+    }
+
+    // Orthogonal dashed projections + right-angle marks + cos θ / sin θ segments
+    out.push(
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), px, py, hx, hy, cosColor, {
+        lineStyle: "dashed",
+        strokeWidth: 1.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), px, py, kx, ky, sinColor, {
+        lineStyle: "dashed",
+        strokeWidth: 1.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx, cy, hx, hy, cosColor, {
+        strokeWidth: 3.4,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx, cy, kx, ky, sinColor, {
+        strokeWidth: 3.4,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeTextEl(
+        ctx.pid(ctx.nextSub()),
+        (cx + hx) / 2 - 22,
+        cy + (sinV >= 0 ? 8 : -20),
+        "cos θ",
+        cosColor,
+        { fontSize: 11.5, fontWeight: 700, width: 44, textAlign: "center", groupId: grp, groupLabel: grpLabel }
+      ),
+      ctx.makeTextEl(
+        ctx.pid(ctx.nextSub()),
+        cosV >= 0 ? cx - 44 : cx + 6,
+        (cy + ky) / 2 - 8,
+        "sin θ",
+        sinColor,
+        { fontSize: 11.5, fontWeight: 700, width: 40, textAlign: "center", groupId: grp, groupLabel: grpLabel }
+      ),
+      // Radius OM + M point
+      ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx, cy, px, py, angleColor, {
+        strokeWidth: 2.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      makeEllipse(ctx.pid(ctx.nextSub()), px - 5, py - 5, 10, 10, angleColor, {
+        fill: angleColor,
+        strokeWidth: 1.5,
+        groupId: grp,
+        groupLabel: grpLabel,
+      }),
+      ctx.makeTextEl(
+        ctx.pid(ctx.nextSub()),
+        cx + (r * 0.62) * cosV + (cosV >= 0 ? -18 : 10),
+        cy - (r * 0.62) * sinV + (sinV >= 0 ? -24 : 10),
+        `M(${radLabel})`,
+        angleColor,
+        { fontSize: 11.5, fontWeight: 700, groupId: grp, groupLabel: grpLabel }
+      )
+    );
+
+    if (tanV !== null && Math.abs(tanV) <= 1.65) {
+      const tx = cx + r;
+      const ty = cy - r * tanV;
+      out.push(
+        ctx.makeLineEl(ctx.pid(ctx.nextSub()), tx, cy - r - 18, tx, cy + r + 18, tanColor, {
+          lineStyle: "dashed",
+          strokeWidth: 1.2,
+          groupId: grp,
+          groupLabel: grpLabel,
+        }),
+        ctx.makeLineEl(ctx.pid(ctx.nextSub()), cx, cy, tx, ty, tanColor, {
+          lineStyle: "dotted",
+          strokeWidth: 1.5,
+          groupId: grp,
+          groupLabel: grpLabel,
+        }),
+        ctx.makeLineEl(ctx.pid(ctx.nextSub()), tx, cy, tx, ty, tanColor, {
+          strokeWidth: 3.4,
+          groupId: grp,
+          groupLabel: grpLabel,
+        }),
+        makeEllipse(ctx.pid(ctx.nextSub()), tx - 4, ty - 4, 8, 8, tanColor, {
+          fill: tanColor,
+          strokeWidth: 1,
+          groupId: grp,
+          groupLabel: grpLabel,
+        }),
+        ctx.makeTextEl(
+          ctx.pid(ctx.nextSub()),
+          tx + 12,
+          ty + (sinV >= 0 ? -16 : 6),
+          "tan θ",
+          tanColor,
+          { fontSize: 11.5, fontWeight: 700, groupId: grp, groupLabel: grpLabel }
+        )
+      );
+    }
 
     return out;
   }
@@ -1212,10 +1466,10 @@ export function buildUnifiedZonesDocument(
   const combined: WhiteboardElement[] = [];
   const zones: WhiteboardZoneInfo[] = [];
 
-  const GAP_BETWEEN_BOXES = 96;
-  const BOX_PAD_X = 44;
-  const BOX_PAD_TOP = 64;
-  const BOX_PAD_BOTTOM = 44;
+  const GAP_BETWEEN_BOXES = 108;
+  const BOX_PAD_X = 48;
+  const BOX_PAD_TOP = 68;
+  const BOX_PAD_BOTTOM = 48;
 
   let cursorX = 0;
 

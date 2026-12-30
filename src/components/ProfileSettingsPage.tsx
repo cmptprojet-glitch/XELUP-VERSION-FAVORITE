@@ -49,6 +49,7 @@ import { PasswordStrength } from "./ui/password-strength";
 import {
   DEFAULT_MARKER_SETTINGS,
   MARKER_PRESETS,
+  MARKER_ROLE_HIGHLIGHT_COLORS,
   MARKER_ROLE_META,
   MARK_TYPE_META,
   applyMarkerPreset,
@@ -2086,8 +2087,15 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
     ) {
       return <span className="font-medium">{text}</span>;
     }
+    const roleColor =
+      MARKER_ROLE_HIGHLIGHT_COLORS[roleKey] ??
+      markerSettings.styles[action].color;
+    const fillColor =
+      action === "box" || action === "underline" || action === "circle"
+        ? roleColor
+        : undefined;
     return (
-      <Mark type={action} color={markerSettings.styles[action].color}>
+      <Mark type={action} color={roleColor} fillColor={fillColor}>
         {text}
       </Mark>
     );

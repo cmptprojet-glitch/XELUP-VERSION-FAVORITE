@@ -8,7 +8,10 @@ import {
   renderSafeKatexHtml,
   replaceAllPuCommands,
 } from "../lib/scienceLibraries";
-import { formatMarkdownDocumentOffline } from "../lib/offlineDocFormatter";
+import {
+  formatMarkdownDocumentOffline,
+  repairInlineLatexAndMarksOffline,
+} from "../lib/offlineDocFormatter";
 import { Check, Copy } from "lucide-react";
 import { AtomBohrCard } from "./science/AtomBohrCard";
 import { DnaStrandCard } from "./science/DnaStrandCard";
@@ -31,6 +34,7 @@ import {
   type MarkType,
 } from "./ui/kokonut-marker-text";
 import {
+  MARKER_ROLE_HIGHLIGHT_COLORS,
   useMarkerSettings,
   type MarkerRoleKey,
 } from "../types/markerSettings";
@@ -155,6 +159,30 @@ function extractHtmlAttr(tag: string, attrName: string): string | null {
   return m ? (m[1] ?? m[2] ?? "").trim() : null;
 }
 
+function normalizeSemanticRole(raw: string): MarkerRoleKey | null {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return null;
+  if (SAFE_MARKER_ROLES.has(raw.trim() as MarkerRoleKey)) {
+    return raw.trim() as MarkerRoleKey;
+  }
+  if (/(?:formula|formule|definition|notion|theoreme)/.test(clean)) {
+    return "definitions";
+  }
+  if (/(?:step|demarche|etape|methode|calcul)/.test(clean)) {
+    return "steps";
+  }
+  if (/(?:result|resultat|reponse|conclusion)/.test(clean)) {
+    return "conclusions";
+  }
+  if (/(?:critical|donnee|condition|valeurs)/.test(clean)) {
+    return "criticalTerms";
+  }
+  if (/(?:mistake|erreur|piege)/.test(clean)) {
+    return "mistakes";
+  }
+  return null;
+}
+
 function matchOpenTag(
   html: string
 ): { tag: string; hName: string; hProperties: Record<string, string> } | null {
@@ -178,11 +206,13 @@ function matchOpenTag(
       extractHtmlAttr(trimmed, "data-mark") ||
       ""
     ).toLowerCase() as MarkType;
-    const rawRole = (
+    const rawRoleAttr =
       extractHtmlAttr(trimmed, "data-role") ||
       extractHtmlAttr(trimmed, "role") ||
-      ""
-    ) as MarkerRoleKey;
+      "";
+    const normalizedRole =
+      normalizeSemanticRole(rawRoleAttr) ||
+      normalizeSemanticRole(rawType);
     const rawColor =
       extractHtmlAttr(trimmed, "color") ||
       extractHtmlAttr(trimmed, "data-color") ||
@@ -190,14 +220,25 @@ function matchOpenTag(
     const hProperties: Record<string, string> = {};
     if (SAFE_MARK_TYPES.has(rawType)) {
       hProperties["data-mark"] = rawType;
+    } else if (normalizedRole) {
+      hProperties["data-mark"] =
+        normalizedRole === "conclusions"
+          ? "box"
+          : normalizedRole === "mistakes"
+            ? "strike"
+            : normalizedRole === "criticalTerms"
+              ? "circle"
+              : "highlight";
     }
-    if (SAFE_MARKER_ROLES.has(rawRole)) {
-      hProperties["data-role"] = rawRole;
+    if (normalizedRole) {
+      hProperties["data-role"] = normalizedRole;
     }
     if (rawColor && SAFE_HEX_RE.test(rawColor)) {
       hProperties["data-bg"] = rawColor;
     } else if (!hProperties["data-mark"]) {
-      hProperties["data-bg"] = "#fef08a";
+      hProperties["data-bg"] = normalizedRole
+        ? MARKER_ROLE_HIGHLIGHT_COLORS[normalizedRole]
+        : "#fef08a";
     }
     return {
       tag: "mark",
@@ -665,7 +706,7 @@ function unwrapBacktickedLatex(text: string): string {
 
 function wrapBareChemAndUnits(text: string): string {
   // Déplie d'abord les éventuelles formules LaTeX mises par erreur entre backticks `...`
-  const unwrapped = unwrapBacktickedLatex(text);
+  const unwrapped = repairInlineLatexAndMarksOffline(unwrapBacktickedLatex(text));
   // Split out existing $$...$$, $...$, and remaining inline `code` spans so we never double-wrap
   const segments = unwrapped.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|`[^`\n]+`)/g);
   return segments
@@ -897,6 +938,19 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
     [content, isStreaming]
   );
 
+  const inferredTitle = useMemo(() => {
+    const headingMatch = /^#{1,3}\s+([^\n]+)/m.exec(content);
+    if (headingMatch?.[1]) {
+      return headingMatch[1].replace(/[*_`]/g, "").trim().slice(0, 72);
+    }
+    const firstLine = content
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/[#*_`>$]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return firstLine ? firstLine.slice(0, 72) : "";
+  }, [content]);
+
   // Hoisted/memoized components map prevents ReactMarkdown from remounting
   // heavy science cards (MoleculeCard SMILES SVG, MathPlot, Mermaid, Bohr, DNA)
   const markdownComponents = useMemo<Components>(
@@ -969,7 +1023,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <AtomBohrCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="atom" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="atom" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -979,7 +1033,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <LewisStructureCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="lewis" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="lewis" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -989,7 +1043,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <MoleculeCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="molecule" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="molecule" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1005,7 +1059,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <Molecule3DCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="molecule3d" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="molecule3d" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1015,7 +1069,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <MathPlotCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="plot" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="plot" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1029,7 +1083,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <PlotlySciCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="plotly" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="plotly" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1055,7 +1109,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <InteractiveGeometryCard code={rawCode} defaultMode={defaultMode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="geometry" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="geometry" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1092,10 +1146,10 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
                   spec={parsedTrig as never}
                   transparent={true}
                   compact={true}
-                  allowModeSwitch={true}
+                  allowModeSwitch={false}
                 />
                 {showCardBubble && (
-                  <ScienceTableauSuggestion kind="trig" rawCode={rawCode} />
+                  <ScienceTableauSuggestion kind="trig" rawCode={rawCode} title={inferredTitle} responseText={content} />
                 )}
               </>
             );
@@ -1109,7 +1163,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <TrigShapesCard code={hintedCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="trig" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="trig" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1131,7 +1185,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <CircuitOpticsCard code={hintedCode} defaultMode="circuit" />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="circuit" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="circuit" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1154,7 +1208,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <CircuitOpticsCard code={hintedCode} defaultMode="optics" />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="optics" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="optics" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1204,7 +1258,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <PhysicsChemSchemaCard code={rawCode} defaultKind={defaultKind} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="schema" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="schema" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1218,7 +1272,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <BioNetworkCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="bionetwork" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="bionetwork" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1234,7 +1288,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <DnaStrandCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="dna" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="dna" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1244,7 +1298,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
             <>
               <MermaidDiagramCard code={rawCode} />
               {showCardBubble && (
-                <ScienceTableauSuggestion kind="mermaid" rawCode={rawCode} />
+                <ScienceTableauSuggestion kind="mermaid" rawCode={rawCode} title={inferredTitle} responseText={content} />
               )}
             </>
           );
@@ -1385,13 +1439,29 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
           typeof rawRole === "string" &&
           SAFE_MARKER_ROLES.has(rawRole as MarkerRoleKey);
 
-        // Explicit manual sheet mark (<mark type="..." color="..."> or <mark data-color="...">)
-        if (!hasRole && (hasExplicitMarkType || explicitColor)) {
+        const roleKey = hasRole ? (rawRole as MarkerRoleKey) : null;
+        const defaultHighlightForType = (t: MarkType): string | undefined => {
+          if (t === "box") return MARKER_ROLE_HIGHLIGHT_COLORS.conclusions;
+          if (t === "underline") return MARKER_ROLE_HIGHLIGHT_COLORS.steps;
+          if (t === "circle") return MARKER_ROLE_HIGHLIGHT_COLORS.criticalTerms;
+          return undefined;
+        };
+
+        // Explicit manual sheet/chat mark (<mark type="..." color="...">) without role
+        if (!roleKey && (hasExplicitMarkType || explicitColor)) {
           const manualType: MarkType = hasExplicitMarkType
             ? (rawMark as MarkType)
             : "highlight";
+          const manualFill =
+            manualType === "box" || manualType === "underline" || manualType === "circle"
+              ? explicitColor ?? defaultHighlightForType(manualType)
+              : undefined;
           return (
-            <Mark type={manualType} color={explicitColor}>
+            <Mark
+              type={manualType}
+              color={explicitColor}
+              fillColor={manualFill}
+            >
               {children}
             </Mark>
           );
@@ -1402,8 +1472,8 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
         }
 
         let resolvedType: MarkType = "highlight";
-        if (hasRole) {
-          const mapped = markerSettings.roles[rawRole as MarkerRoleKey];
+        if (roleKey) {
+          const mapped = markerSettings.roles[roleKey];
           if (mapped === "none") {
             return <span>{children}</span>;
           }
@@ -1421,14 +1491,29 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
           );
         }
 
+        const rolePaletteColor = roleKey
+          ? MARKER_ROLE_HIGHLIGHT_COLORS[roleKey]
+          : undefined;
         const resolvedColor =
           explicitColor ??
+          rolePaletteColor ??
           (typeof styleOpt.color === "string" && SAFE_HEX_RE.test(styleOpt.color)
             ? styleOpt.color
             : undefined);
 
+        const resolvedFill =
+          resolvedType === "box" ||
+          resolvedType === "underline" ||
+          resolvedType === "circle"
+            ? explicitColor ?? rolePaletteColor ?? defaultHighlightForType(resolvedType)
+            : undefined;
+
         return (
-          <Mark type={resolvedType} color={resolvedColor}>
+          <Mark
+            type={resolvedType}
+            color={resolvedColor}
+            fillColor={resolvedFill}
+          >
             {children}
           </Mark>
         );
@@ -1448,7 +1533,7 @@ export const ScientificMarkdown = React.memo(function ScientificMarkdown({
         return <div {...rest}>{children}</div>;
       },
     }),
-    [markerSettings, inline, showTableauSuggestion, isStreaming, compact]
+    [markerSettings, inline, showTableauSuggestion, isStreaming, compact, content, inferredTitle]
   );
 
   const markdownTree = (

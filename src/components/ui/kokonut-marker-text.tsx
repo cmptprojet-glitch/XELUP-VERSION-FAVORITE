@@ -33,6 +33,8 @@ export interface MarkProps {
   type?: MarkType;
   /** Any CSS color. Each type has its own default. */
   color?: string;
+  /** Optional translucent background highlight color rendered beneath pen marks (e.g. box, underline, circle). */
+  fillColor?: string;
   /** Pen width in px. Defaults to a width that suits the font size. */
   strokeWidth?: number;
   className?: string;
@@ -83,6 +85,7 @@ interface Entry {
   el: HTMLElement;
   type: MarkType;
   color?: string;
+  fillColor?: string;
   strokeWidth?: number;
 }
 
@@ -223,6 +226,47 @@ function penStroke(
   };
 }
 
+function highlightBandStroke(
+  line: Rect,
+  rand: () => number,
+  key: string,
+  color: string,
+  alpha = 0.42
+): Omit<Stroke, "delay" | "duration"> {
+  const h = line.bottom - line.top;
+  const top = wobble(rand, 0.9);
+  const bottom = wobble(rand, 0.9);
+  const chisel = h * 0.2;
+  const tilt = (rand() - 0.5) * Math.min(3, h * 0.08);
+  const x0 = line.left - 3 - rand() * 2;
+  const x1 = line.right + 3 + rand() * 3;
+  const y0 = line.top + h * 0.08;
+  const y1 = line.bottom - h * 0.02;
+  const steps = Math.max(6, Math.round((x1 - x0) / 14));
+  const edge = (y: number, wave: (t: number) => number, dx: number) =>
+    sample(steps, (t) => [
+      x0 + dx + (x1 - x0) * t,
+      y + wave(t) + tilt * (t - 0.5),
+    ]);
+  const upper = edge(y0, top, chisel * 0.5);
+  const lower = edge(y1, bottom, -chisel * 0.5).reverse();
+  const mid = (y0 + y1) / 2;
+  const pen: Pt[] = [
+    [x0 - chisel, mid],
+    [x1 + chisel, mid + tilt * 0.5],
+  ];
+  return {
+    key,
+    shape: `${polyline(upper)}${polyline(lower).replace("M", "L")}Z`,
+    pen: polyline(pen),
+    penWidth: h * 1.8,
+    length: lengthOf(pen),
+    color,
+    under: true,
+    alpha,
+  };
+}
+
 function strokesFor(
   entry: Entry,
   lines: Rect[],
@@ -236,46 +280,26 @@ function strokesFor(
     entry.strokeWidth ?? Math.min(4.5, Math.max(1.6, lineHeight * 0.085));
 
   if (entry.type === "highlight") {
-    return lines.map((line, i) => {
-      const h = line.bottom - line.top;
-      const top = wobble(rand, 0.9);
-      const bottom = wobble(rand, 0.9);
-      // The chisel tip leaves slanted ends, and the stroke drifts a little
-      // off level across the line.
-      const chisel = h * 0.2;
-      const tilt = (rand() - 0.5) * Math.min(3, h * 0.08);
-      const x0 = line.left - 3 - rand() * 2;
-      const x1 = line.right + 3 + rand() * 3;
-      const y0 = line.top + h * 0.08;
-      const y1 = line.bottom - h * 0.02;
-      const steps = Math.max(6, Math.round((x1 - x0) / 14));
-      const edge = (y: number, wave: (t: number) => number, dx: number) =>
-        sample(steps, (t) => [
-          x0 + dx + (x1 - x0) * t,
-          y + wave(t) + tilt * (t - 0.5),
-        ]);
-      const upper = edge(y0, top, chisel * 0.5);
-      const lower = edge(y1, bottom, -chisel * 0.5).reverse();
-      const mid = (y0 + y1) / 2;
-      const pen: Pt[] = [
-        [x0 - chisel, mid],
-        [x1 + chisel, mid + tilt * 0.5],
-      ];
-      return {
-        key: `${index}-${i}`,
-        shape: `${polyline(upper)}${polyline(lower).replace("M", "L")}Z`,
-        pen: polyline(pen),
-        penWidth: h * 1.8,
-        length: lengthOf(pen),
-        color,
-        under: true,
-        alpha: 0.42,
-      };
-    });
+    return lines.map((line, i) =>
+      highlightBandStroke(line, rand, `${index}-${i}`, color, 0.42)
+    );
   }
 
+  const extraFillStrokes: Omit<Stroke, "delay" | "duration">[] =
+    entry.fillColor
+      ? lines.map((line, i) =>
+          highlightBandStroke(
+            line,
+            rand,
+            `${index}-bg-${i}`,
+            entry.fillColor as string,
+            0.3
+          )
+        )
+      : [];
+
   if (entry.type === "underline" || entry.type === "strike") {
-    return lines.map((line, i) => {
+    const lineStrokes = lines.map((line, i) => {
       const h = line.bottom - line.top;
       const bow = (rand() - 0.5) * 3;
       const slope = (rand() - 0.5) * (entry.type === "strike" ? 4 : 2.4);
@@ -293,15 +317,17 @@ function strokesFor(
       ]);
       return penStroke(points, width, `${index}-${i}`, color);
     });
+    return [...extraFillStrokes, ...lineStrokes];
   }
 
   // Circles and boxes don't wrap (see `Mark`), but if the phrase is longer
   // than a line anyway, each line gets its own.
-  return lines.map((line, i) =>
+  const shapeStrokes = lines.map((line, i) =>
     entry.type === "circle"
       ? circleStroke(line, rand, width, `${index}-${i}`, color)
       : boxStroke(line, rand, width, `${index}-${i}`, color)
   );
+  return [...extraFillStrokes, ...shapeStrokes];
 }
 
 function circleStroke(
@@ -398,6 +424,7 @@ export function Mark({
   children,
   type = "highlight",
   color,
+  fillColor,
   strokeWidth,
   className,
 }: MarkProps) {
@@ -409,8 +436,14 @@ export function Mark({
     if (!(registry && ref.current)) {
       return;
     }
-    return registry.add(id, { el: ref.current, type, color, strokeWidth });
-  }, [registry, id, type, color, strokeWidth]);
+    return registry.add(id, {
+      el: ref.current,
+      type,
+      color,
+      fillColor,
+      strokeWidth,
+    });
+  }, [registry, id, type, color, fillColor, strokeWidth]);
 
   const Tag = (() => {
     if (type === "highlight") {

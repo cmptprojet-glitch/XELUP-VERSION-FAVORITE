@@ -81,11 +81,11 @@ export function buildEffectiveMarkerSettings(
 }
 
 const STYLE_LABELS: Record<MarkType, string> = {
-  highlight: '<mark type="highlight"> (notions et définitions clés)',
-  underline: '<mark type="underline"> (étapes, méthodes et théorèmes)',
-  circle: '<mark type="circle"> (valeurs, dates, conditions et mots décisifs)',
-  box: '<mark type="box"> (conclusions, résultats et formules finales)',
-  strike: '<mark type="strike"> (erreurs à éviter et contre-exemples)',
+  highlight: '<mark data-role="definitions" type="highlight" color="#38bdf8"> (formules associées et notions clés en bleu) et <mark data-role="steps" type="highlight" color="#facc15"> (démarche et étapes en jaune)',
+  underline: '<mark data-role="steps" type="highlight" color="#facc15"> (démarche, étapes et méthodes)',
+  circle: '<mark data-role="criticalTerms" type="circle" color="#c084fc"> (valeurs, conditions et mots décisifs)',
+  box: '<mark data-role="conclusions" type="box" color="#34d399"> (résultats finaux et réponses en vert)',
+  strike: '<mark data-role="mistakes" type="strike" color="#fb7185"> (erreurs à éviter et contre-exemples)',
 };
 
 export function buildAnnotationPromptInstructions(
@@ -148,9 +148,18 @@ function wrapRule(
   input: string,
   regex: RegExp,
   type: MarkType,
-  budget: { remaining: number }
+  budget: { remaining: number },
+  roleAttr?: string,
+  colorAttr?: string
 ): string {
   if (budget.remaining <= 0) return input;
+  const openAttrs = [
+    `type="${type}"`,
+    roleAttr ? `data-role="${roleAttr}"` : "",
+    colorAttr ? `color="${colorAttr}"` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return input.replace(regex, (full, prefix, target) => {
     if (budget.remaining <= 0) return full;
     if (typeof target !== "string") {
@@ -158,18 +167,18 @@ function wrapRule(
         return full;
       }
       budget.remaining -= 1;
-      return `<mark type="${type}">${full}</mark>`;
+      return `<mark ${openAttrs}>${full}</mark>`;
     }
     if (hasMaskPlaceholder(target) || target.length < 3 || target.length > 72) {
       return full;
     }
     budget.remaining -= 1;
-    return `${prefix}<mark type="${type}">${target}</mark>`;
+    return `${prefix}<mark ${openAttrs}>${target}</mark>`;
   });
 }
 
 /**
- * Automatically adds sparse, natural pedagogical <mark type="..."> annotations
+ * Automatically adds sparse, color-coded pedagogical <mark> annotations
  * to plain/Markdown study content without breaking LaTeX, code, links, or existing marks.
  */
 export function autoAnnotatePedagogicalContent(
@@ -193,19 +202,20 @@ export function autoAnnotatePedagogicalContent(
 
     let { masked, tokens } = maskProtectedRegions(line);
 
-    // 1. Traps / negations -> strike (limit 1)
+    // 1. Traps / negations -> strike (coral rose)
     if (budget.remaining > 0) {
       const trapBudget = { remaining: 1 };
       masked = wrapRule(
         masked,
         /(^|[\s(«])((?:ne jamais|jamais|erreur fréquente|piège classique|contre-sens|à proscrire)[^.,;\n]{0,36})/gi,
         "strike",
-        trapBudget
+        trapBudget,
+        "mistakes",
+        "#fb7185"
       );
       if (trapBudget.remaining === 0) budget.remaining -= 1;
     }
 
-    // Re-mask any newly added marks before next pass
     if (/<mark\b/i.test(masked)) {
       masked = restoreProtectedRegions(masked, tokens);
       const nextMask = maskProtectedRegions(masked);
@@ -213,14 +223,16 @@ export function autoAnnotatePedagogicalContent(
       tokens = nextMask.tokens;
     }
 
-    // 2. Final conclusions / essential results -> box (limit 1)
+    // 2. Final conclusions / results -> emerald green highlight + box
     if (budget.remaining > 0) {
       const boxBudget = { remaining: 1 };
       masked = wrapRule(
         masked,
-        /(^|[\s,;:])((?:donc|ainsi|par conséquent|en conclusion|il en résulte que|d'où)\s+[^.,;\n]{4,52})/gi,
+        /(^|[\s,;:])((?:donc|ainsi|par conséquent|en conclusion|il en résulte que|d'où|résultat|réponse finale)\s+[^.,;\n]{4,52})/gi,
         "box",
-        boxBudget
+        boxBudget,
+        "conclusions",
+        "#34d399"
       );
       if (boxBudget.remaining === 0) budget.remaining -= 1;
     }
@@ -232,13 +244,15 @@ export function autoAnnotatePedagogicalContent(
       tokens = nextMask.tokens;
     }
 
-    // 3. Steps & named theorems/methods -> underline
+    // 3. Method / Démarche / Steps -> amber-yellow highlight
     if (budget.remaining > 0) {
       masked = wrapRule(
         masked,
-        /(^|[\s(«])((?:Initialisation|Hérédité|Conclusion|Étape\s+\d+|Première étape|Deuxième étape|Troisième étape|théorème de [A-ZÀ-ÿa-z'-]+(?:\s+[A-ZÀ-ÿa-z'-]+)?|loi de [A-ZÀ-ÿa-z'-]+|principe de [A-ZÀ-ÿa-z'-]+|méthode des [a-zà-ÿ\s]{4,26}))/gi,
-        "underline",
-        budget
+        /(^|[\s(«])((?:Initialisation|Hérédité|Conclusion|Démarche|Étape\s+\d+|Première étape|Deuxième étape|Troisième étape|Calculons|Déterminons|On applique|méthode des [a-zà-ÿ\s]{4,26}))/gi,
+        "highlight",
+        budget,
+        "steps",
+        "#facc15"
       );
     }
 
@@ -249,13 +263,34 @@ export function autoAnnotatePedagogicalContent(
       tokens = nextMask.tokens;
     }
 
-    // 4. Critical values, years, strict conditions -> circle
+    // 4. Associated formulas / theorems / laws -> sky-blue highlight
+    if (budget.remaining > 0) {
+      masked = wrapRule(
+        masked,
+        /(^|[\s(«])((?:formule\s+(?:de|du|d'|des)\s+[A-ZÀ-ÿa-z'-]+|théorème de [A-ZÀ-ÿa-z'-]+(?:\s+[A-ZÀ-ÿa-z'-]+)?|loi de [A-ZÀ-ÿa-z'-]+|principe de [A-ZÀ-ÿa-z'-]+|relation de [A-ZÀ-ÿa-z'-]+))/gi,
+        "highlight",
+        budget,
+        "definitions",
+        "#38bdf8"
+      );
+    }
+
+    if (/<mark\b/i.test(masked)) {
+      masked = restoreProtectedRegions(masked, tokens);
+      const nextMask = maskProtectedRegions(masked);
+      masked = nextMask.masked;
+      tokens = nextMask.tokens;
+    }
+
+    // 5. Critical values, years, strict conditions -> purple circle + soft highlight
     if (budget.remaining > 0) {
       masked = wrapRule(
         masked,
         /(^|[\s(«])((?:toujours|uniquement|impérativement|strictement positifs?|si et seulement si|19\d{2}[–-]19\d{2}|1[6-9]\d{2}|20\d{2}|AUG|UAA|UAG|UGA|\d+\s*%))/g,
         "circle",
-        budget
+        budget,
+        "criticalTerms",
+        "#c084fc"
       );
     }
 
@@ -266,7 +301,7 @@ export function autoAnnotatePedagogicalContent(
       tokens = nextMask.tokens;
     }
 
-    // 5. Key bolded definitions / concepts -> highlight (strip ** inside mark to look clean)
+    // 6. Key bolded definitions / concepts -> sky-blue highlight
     if (budget.remaining > 0) {
       masked = masked.replace(/\*\*([^*\n]{3,48})\*\*/g, (full, inner) => {
         if (budget.remaining <= 0 || hasMaskPlaceholder(inner)) return full;
@@ -274,7 +309,7 @@ export function autoAnnotatePedagogicalContent(
           return full;
         }
         budget.remaining -= 1;
-        return `**<mark type="highlight">${inner}</mark>**`;
+        return `**<mark data-role="definitions" type="highlight" color="#38bdf8">${inner}</mark>**`;
       });
     }
 

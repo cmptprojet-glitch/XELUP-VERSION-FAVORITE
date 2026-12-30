@@ -41,6 +41,17 @@ const KNOWN_SUBJECT_COLORS: Array<{
     },
   },
   {
+    pattern: /physique[- ]chimi|pc\b/i,
+    token: {
+      label: "Physique-Chimie",
+      hex: "#a78bfa",
+      lightHex: "#6d28d9",
+      rgb: "167, 139, 250",
+      softBg: "rgba(167, 139, 250, 0.14)",
+      border: "rgba(167, 139, 250, 0.36)",
+    },
+  },
+  {
     pattern: /physiq|m[ée]caniq|optiq|[ée]lectri|thermodyn|onde|quant|newton|force/i,
     token: {
       label: "Physique",
