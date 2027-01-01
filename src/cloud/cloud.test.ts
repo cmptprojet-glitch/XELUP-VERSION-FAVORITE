@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { emailState, resetPasswordEmail, sendEmail } from "../../worker/email.ts";
 import { hashDerived, verifyDerived } from "../../worker/password.ts";
 import { derivePassword } from "./auth.ts";
+import { parseEmailLink } from "./emailLink.ts";
 import { isSyncedKey } from "./sync.ts";
 
 test("seules les données de travail sont sauvegardées en ligne", () => {
@@ -22,4 +24,20 @@ test("le mot de passe est vérifié sans être stocké", async () => {
   assert.ok(!stored.includes(derived));
   assert.ok(await verifyDerived(stored, derived));
   assert.ok(!(await verifyDerived(stored, await derivePassword("awa@example.com", "autre"))));
+});
+
+test("le lien « mot de passe oublié » est relu correctement par l'application", () => {
+  const mail = resetPasswordEmail("https://xelup.test", "jeton123", "awa+bac@example.com");
+  const href = mail.text.match(/https:\S+/)![0];
+  assert.deepEqual(parseEmailLink(href).reset, { token: "jeton123", email: "awa+bac@example.com" });
+  assert.equal(parseEmailLink("https://xelup.test/").notice, null);
+  assert.match(parseEmailLink("https://xelup.test/?email=confirme").notice!, /est confirmée/);
+  assert.match(parseEmailLink("https://xelup.test/?email=confirme&error=TOKEN_EXPIRED").notice!, /plus valable/);
+});
+
+test("sans clé Resend, aucun e-mail ne part", async () => {
+  assert.equal(emailState({}), "off");
+  assert.equal(emailState({ RESEND_API_KEY: "x", EMAIL_FROM: "XELUP <onboarding@resend.dev>" }), "test");
+  assert.equal(emailState({ RESEND_API_KEY: "x", EMAIL_FROM: "XELUP <bonjour@xelup.test>" }), "on");
+  assert.equal(await sendEmail({}, "awa@example.com", { subject: "", html: "", text: "" }), false);
 });
