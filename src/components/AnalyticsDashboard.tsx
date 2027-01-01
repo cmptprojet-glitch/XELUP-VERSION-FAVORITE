@@ -85,12 +85,12 @@ const RUBRIC_TABS: Array<{ id: AnalyticsRubricId; label: string }> = [
 ];
 
 const RUBRIC_TITLES: Record<AnalyticsRubricId, string> = {
-  global: "Analytics · Vue globale",
-  subjects: "Analytics · Matières & Cours",
-  tasks: "Analytics · Tâches & Chrono",
-  schedule: "Analytics · Emploi du temps",
-  flashcards: "Analytics · Espace d'apprentissage",
-  chat: "Analytics · Chat IA",
+  global: "Progrès · Vue globale",
+  subjects: "Progrès · Matières & Cours",
+  tasks: "Progrès · Tâches & Chrono",
+  schedule: "Progrès · Emploi du temps",
+  flashcards: "Progrès · Espace d'apprentissage",
+  chat: "Progrès · Chat IA",
 };
 
 const RANGE_OPTIONS: Array<{ id: AnalyticsRangeId; label: string }> = [
@@ -899,12 +899,6 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <RiseTitle key={rubric} text={RUBRIC_TITLES[rubric]} />
-              <p className="an-faint mt-1 text-[12.5px]">
-                Analytique ·{" "}
-                <span style={{ color: "var(--an-primary-text)" }}>
-                  thème {themePalette.label}
-                </span>
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">

@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -960,7 +961,7 @@ export const OverviewWidgetsDashboard: React.FC<
           // ignore storage failure
         }
 
-        if (boards.length === 0) {
+        if (SHOW_EXAMPLES && boards.length === 0) {
           boards.push({
             id: "default-board",
             title: "Théorème de Pythagore",
@@ -1011,7 +1012,10 @@ export const OverviewWidgetsDashboard: React.FC<
             </header>
 
             <div className="flex min-h-0 w-full min-w-0 flex-1 items-center justify-center">
-              <PagedCarousel
+              {boards.length === 0 && (
+                <p className="text-sm text-[var(--foreground-muted)]">Aucun tableau pour le moment.</p>
+              )}
+              {boards.length > 0 && <PagedCarousel
                 pageCount={boardPages.length}
                 resetKey={`tableaux-${size}-${boards.length}-${tableauRev}`}
                 ariaLabel="Tableaux blancs"
@@ -1131,7 +1135,7 @@ export const OverviewWidgetsDashboard: React.FC<
                     </div>
                   );
                 }}
-              />
+              />}
             </div>
           </section>
         );
@@ -1636,7 +1640,7 @@ export const OverviewWidgetsDashboard: React.FC<
               <div className="flex min-w-0 items-center gap-1.5">
                 <BarChart3 className="size-4 shrink-0 text-[var(--foreground-muted)]" />
                 <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                  Analytics
+                  Progrès
                 </h2>
               </div>
             </header>

@@ -301,6 +301,8 @@ const VALID_THINK_LEVELS = new Set<ThinkLevelId>([
   "max",
   "marathon",
 ]);
+/** Écrans dont le haut passerait sous le bouton « Menu » du téléphone. */
+const MENU_SPACE = new Set<string>(["tableau", "subjects", "tasks", "flashcards", "schedule", "profile"]);
 const STORAGE_KEY = "atelier_noir_sessions_v1";
 const XP_STORAGE_KEY = "atelier_noir_xp_v1";
 const KANBAN_STORAGE_KEY = "atelier_noir_kanban_v1";
@@ -5736,7 +5738,7 @@ export default function App() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           className={`flex h-full w-full min-w-0 flex-1 flex-col items-center ${
-            activePage === "chat" ? "" : "max-md:pt-14"
+            MENU_SPACE.has(activePage) ? "max-md:pt-14" : ""
           }`}
         >
       {activePage === "tableau" ? (

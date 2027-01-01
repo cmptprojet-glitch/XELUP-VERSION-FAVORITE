@@ -869,7 +869,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
           })()}
 
           {/* Top-Left Floating Bubble (Title / Board Tabs Slot) */}
-          <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-260px)] flex-wrap items-center gap-2">
+          <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-260px)] flex-wrap max-sm:top-14 max-sm:max-w-[calc(100%-24px)] items-center gap-2">
             {topLeftSlot ? (
               <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
                 {topLeftSlot}
@@ -917,7 +917,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
               </div>
             ) : (
               <div
-                className={`pointer-events-auto flex min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 ${bubbleClass}`}
+                className={`pointer-events-auto flex min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 max-sm:hidden ${bubbleClass}`}
               >
                 <PenTool
                   className="size-3.5 shrink-0"
@@ -953,7 +953,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
             <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5">
               {/* Zoom Group Bubble */}
               <div
-                className={`pointer-events-auto inline-flex items-center rounded-full p-0.5 ${bubbleClass}`}
+                className={`pointer-events-auto inline-flex items-center rounded-full p-0.5 max-sm:hidden ${bubbleClass}`}
               >
                 <button
                   type="button"
@@ -1039,11 +1039,11 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
                     ? { borderColor: accentHex, color: accentHex }
                     : undefined
                 }
-                className={`group pointer-events-auto inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass} ${bubbleBtnHover}`}
+                className={`pointer-events-auto inline-flex h-9 cursor-pointer items-center rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors ${bubbleClass} ${bubbleBtnHover}`}
               >
                 <Pencil className="size-3.5 shrink-0" />
-                <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100">
-                  {interactiveMode ? "Édition" : labels.annotate}
+                <span className="ml-1.5">
+                  {interactiveMode ? "Terminer" : "Écrire"}
                 </span>
               </button>
 
@@ -1064,7 +1064,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
                     Utiliser dans le chat IA
                   </span>
                 </button>
-              ) : (
+              ) : topRightExtra ? null : (
                 <button
                   type="button"
                   onClick={handleToggleFullscreen}
@@ -1358,15 +1358,13 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
             />
           )}
 
-          {elementCount === 0 && !interactiveMode && (
+          {elementCount === 0 && !interactiveMode && !fullPage && (
             <div
               className={`pointer-events-none absolute inset-0 flex items-center justify-center text-xs ${
                 isLight ? "text-slate-400" : "text-white/40"
               }`}
             >
-              {fullPage
-                ? "Demandez une explication ou cliquez sur Annoter pour tracer au tableau."
-                : "Schéma en cours de préparation…"}
+              Schéma en cours de préparation…
             </div>
           )}
         </div>

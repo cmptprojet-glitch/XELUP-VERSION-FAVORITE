@@ -179,19 +179,19 @@ const PRIORITY_STYLES: Record<
   low: {
     badge:
       "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-    label: "Low",
+    label: "Basse",
     bar: "bg-emerald-500 dark:bg-emerald-400",
   },
   medium: {
     badge:
       "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300",
-    label: "Medium",
+    label: "Moyenne",
     bar: "bg-amber-500 dark:bg-amber-400",
   },
   high: {
     badge:
       "border-rose-500/40 bg-rose-500/14 text-rose-700 dark:text-rose-300",
-    label: "High",
+    label: "Haute",
     bar: "bg-rose-500 dark:bg-rose-400",
   },
 };
@@ -878,21 +878,21 @@ export function KanbanBoard({
                 [
                   {
                     id: "high",
-                    label: "High",
+                    label: "Haute",
                     dot: "bg-rose-500 dark:bg-rose-400",
                     activeCls:
                       "border-rose-500/50 bg-rose-500/15 text-rose-600 dark:text-rose-300",
                   },
                   {
                     id: "medium",
-                    label: "Medium",
+                    label: "Moyenne",
                     dot: "bg-amber-500 dark:bg-amber-400",
                     activeCls:
                       "border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-300",
                   },
                   {
                     id: "low",
-                    label: "Low",
+                    label: "Basse",
                     dot: "bg-emerald-500 dark:bg-emerald-400",
                     activeCls:
                       "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
@@ -1324,9 +1324,9 @@ export function KanbanBoard({
                             aria-label="Priorité"
                             className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--foreground)] focus:outline-none"
                           >
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
+                            <option value="low">Basse</option>
+                            <option value="medium">Moyenne</option>
+                            <option value="high">Haute</option>
                           </select>
                         </div>
                         <label className="flex flex-col gap-0.5 text-[10px] text-[var(--foreground-muted)]">

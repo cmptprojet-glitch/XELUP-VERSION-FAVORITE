@@ -1048,7 +1048,7 @@ function ModelPicker({
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 aria-controls={open ? listId : undefined}
-                aria-label={`Model: ${selected.name}`}
+                aria-label={`Modèle : ${selected.name}`}
                 onClick={() => (open ? close(selectedId, 'pointer') : show())}
                 onKeyDown={onTriggerKey}
                 style={{
@@ -1089,7 +1089,9 @@ function ModelPicker({
                         </motion.span>
                     </AnimatePresence>
                 </span>
-                <RollingText text={selected.name} roll={roll} />
+                <span className="max-sm:hidden">
+                    <RollingText text={selected.name} roll={roll} />
+                </span>
                 <motion.span
                     className="grid place-items-center"
                     animate={{ opacity: phase === 'closed' ? 0.45 : 0 }}

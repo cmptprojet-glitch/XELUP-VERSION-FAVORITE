@@ -1,5 +1,9 @@
+import { BoardToolsMenu } from "./BoardToolsMenu.tsx";
+import { STUDY_TEMPLATES, TEMPLATE_ID } from "../lib/whiteboard/studyTemplates.ts";
+import { loadProfileIdentity } from "../lib/profileIdentity.ts";
 "use client";
 
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -302,7 +306,7 @@ function makeHistoryId(prompt: string, text: string): string {
 }
 
 function loadInitialHistory(): TableauHistoryEntry[] {
-  const starters: TableauHistoryEntry[] = [
+  const starters: TableauHistoryEntry[] = !SHOW_EXAMPLES ? [] : [
     {
       id: makeHistoryId("Théorème de Pythagore", DEFAULT_TABLEAU_RESPONSE),
       prompt: "Théorème de Pythagore",
@@ -327,7 +331,7 @@ function loadInitialHistory(): TableauHistoryEntry[] {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return starters;
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) return starters;
+    if (!Array.isArray(parsed)) return starters;
     return parsed.filter(
       (item): item is TableauHistoryEntry =>
         !!item &&
@@ -392,7 +396,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     } catch {
       // ignore storage failure
     }
-    return "Théorème de Pythagore";
+    return SHOW_EXAMPLES ? "Théorème de Pythagore" : "Nouveau tableau";
   });
 
   const [responseText, setResponseText] = useState<string>(() => {
@@ -406,7 +410,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     } catch {
       // ignore storage failure
     }
-    return DEFAULT_TABLEAU_RESPONSE;
+    return SHOW_EXAMPLES ? DEFAULT_TABLEAU_RESPONSE : "";
   });
 
   const [history, setHistory] = useState<TableauHistoryEntry[]>(() =>
@@ -831,8 +835,12 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   );
 
   const aiBaselineIds = useMemo(
-    () => new Set(unified.document.elements.map((e) => e.id)),
-    [unified.document.elements]
+    () =>
+      new Set([
+        ...unified.document.elements.map((e) => e.id),
+        ...(editedUnifiedDoc?.elements ?? []).map((e) => e.id).filter((id) => id.startsWith(TEMPLATE_ID)),
+      ]),
+    [unified.document.elements, editedUnifiedDoc]
   );
 
   const runBoardHandwriting = useCallback(
@@ -1078,10 +1086,18 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     }
   }, [promptTitle, responseText, editedUnifiedDoc, isStreaming]);
 
+  /** Un tableau dessiné à la main garde son identifiant, même si deux tableaux ont le même titre. */
+  const ownBoardIdRef = useRef<string | null>(null);
+  const boardId = () => {
+    if (responseText) return makeHistoryId(promptTitle.trim() || "Tableau enregistré", responseText);
+    ownBoardIdRef.current ??= `tbl-${Date.now().toString(36)}`;
+    return ownBoardIdRef.current;
+  };
+
   const handleSaveBoard = useCallback(() => {
     const docToSave = editedUnifiedDoc ?? unified.document;
     const cleanPrompt = promptTitle.trim() || "Tableau enregistré";
-    const entryId = makeHistoryId(cleanPrompt, responseText || cleanPrompt);
+    const entryId = boardId();
     const entry: TableauHistoryEntry = {
       id: entryId,
       prompt: cleanPrompt,
@@ -1114,6 +1130,17 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     window.setTimeout(() => setJustSavedBoard(false), 1800);
   }, [editedUnifiedDoc, unified.document, unified.zones.length, promptTitle, responseText]);
 
+  // Ce qui est dessiné est enregistré tout seul, même si l'élève change d'écran.
+  const saveBoardRef = useRef(handleSaveBoard);
+  saveBoardRef.current = handleSaveBoard;
+  useEffect(() => {
+    if (!editedUnifiedDoc?.elements.length || viewMode !== "board" || isStreaming) return;
+    const timer = window.setTimeout(() => {
+      saveBoardRef.current();
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [editedUnifiedDoc, viewMode, isStreaming]);
+
   const stopNarration = useCallback((resetView = false) => {
     narrationRunIdRef.current += 1;
     pendingTourRef.current = null;
@@ -1144,6 +1171,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     stopNarration(false);
     setIsStreaming(false);
     setStreamError(null);
+    ownBoardIdRef.current = null;
     setPromptTitle("Nouveau tableau");
     setResponseText("");
     setEditedUnifiedDoc({
@@ -1776,6 +1804,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       stopNarration(false);
       setIsStreaming(false);
       setStreamError(null);
+      ownBoardIdRef.current = entry.id;
       setPromptTitle(entry.prompt);
       setResponseText(entry.responseText);
       setEditedUnifiedDoc(entry.editedDoc ?? null);
@@ -1787,7 +1816,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       setTtsOpen(false);
       setViewMode("board");
       setOpeningBoard(null);
-    }, 2000);
+    }, 250);
   };
 
   const handleExitBoard = useCallback(() => {
@@ -1804,7 +1833,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     if (hasEditedElements || hasProse) {
       const docToSave = editedUnifiedDoc ?? unified.document;
       const cleanPrompt = promptTitle.trim() || "Tableau enregistré";
-      const entryId = makeHistoryId(cleanPrompt, responseText || cleanPrompt);
+      const entryId = boardId();
       const entry: TableauHistoryEntry = {
         id: entryId,
         prompt: cleanPrompt,
@@ -1917,8 +1946,6 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     setStreamError(null);
     setIsStreaming(true);
 
-    const enrichedPrompt = `${query}\n\n[Tableau en direct — PÉDAGOGIE PROGRESSIVE UNIVERSELLE : Sauf si l'élève demande explicitement de sauter les bases, démarre TOUJOURS des notions fondamentales simples (ce qu'est chaque objet, grandeur, angle ou espèce chimique isolément + intuition concrète), puis détaille EXPLICITEMENT chaque étape intermédiaire de conversion ou de démonstration (ex. cercle unité R=1, π rad = 180° ⇒ π/6 = 30°, calcul de cos et sin) avant d'aller vers l'approfondissement, l'exemple chiffré résolu pas à pas et le piège d'examen. Ne fais JAMAIS de présentation méta de l'interface. EN PARALLÈLE, trace obligatoirement DEUX ZONES bien délimitées et sans aucun chevauchement via deux blocs wb : Zone 1 (bases visuelles à gauche + légende des définitions réelles à droite x >= 400), et Zone 2 (démonstration / conversion / exemple pas à pas avec carte equation à droite x >= 400). Pour un cercle trigonométrique, utilise TOUJOURS {"op":"trig",...} (jamais de circle nu avec des lignes séparées) ; en physique-chimie, utilise molecule, semi-developed, zigzag, network et experiment.]`;
-
     try {
       const response = await apiFetch("/api/chat", {
         method: "POST",
@@ -1927,9 +1954,10 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         body: JSON.stringify({
           modelId,
           thinkingLevel,
-          prompt: enrichedPrompt,
+          prompt: query,
           history: [],
-          allowWhiteboard: true,
+          whiteboard: true,
+          workspaceContext: { level: loadProfileIdentity().role },
         }),
       });
 
@@ -2205,78 +2233,39 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
 
   const topRightControls = (
     <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => {
-          setCalcOpen((prev) => !prev);
-          setJsxStudioOpen(false);
-          setExplanationsOpen(false);
-        }}
-        aria-expanded={calcOpen}
-        title="Ouvrir la calculatrice visuelle"
-        aria-label="Calculatrice"
-        style={calcOpen ? { borderColor: accentHex, color: accentHex } : undefined}
-        className={`group inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
-      >
-        <Calculator className="size-3.5 shrink-0" style={{ color: accentHex }} />
-        <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100">
-          Calculatrice
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          setJsxStudioOpen((prev) => !prev);
-          setCalcOpen(false);
-          setExplanationsOpen(false);
-        }}
-        aria-expanded={jsxStudioOpen}
-        title="Ouvrir le repère interactif 2D transparent (JSXGraph)"
-        aria-label="Repère 2D"
-        style={jsxStudioOpen ? { borderColor: accentHex, color: accentHex } : undefined}
-        className={`group inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
-      >
-        <Compass className="size-3.5 shrink-0" style={{ color: accentHex }} />
-        <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[110px] group-hover:opacity-100">
-          Repère 2D
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={handleSaveBoard}
-        title="Enregistrer ce tableau et vos annotations"
-        aria-label="Enregistrer"
-        className={`group inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
-        style={
-          justSavedBoard
-            ? { borderColor: "#10b981", color: "#10b981" }
-            : undefined
-        }
-      >
-        {justSavedBoard ? (
-          <Check className="size-3.5 shrink-0" />
-        ) : (
-          <Save className="size-3.5 shrink-0" style={{ color: accentHex }} />
-        )}
-        <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100">
-          {justSavedBoard ? "Enregistré" : "Enregistrer"}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => void runBoardHandwriting("transcribe")}
-        title="Retranscrire vos écritures en document (PDF, DOCX, MD)"
-        aria-label="Retranscrire"
-        className={`group inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
-      >
-        <ScanSearch className="size-3.5 shrink-0" style={{ color: accentHex }} />
-        <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[100px] group-hover:opacity-100">
-          Retranscrire
-        </span>
-      </button>
+      <BoardToolsMenu
+        accentHex={accentHex}
+        bubbleClass={bubbleClass}
+        tools={[
+          {
+            label: "Calculatrice",
+            icon: Calculator,
+            active: calcOpen,
+            onSelect: () => {
+              setCalcOpen((prev) => !prev);
+              setJsxStudioOpen(false);
+              setExplanationsOpen(false);
+            },
+          },
+          {
+            label: "Repère et courbes",
+            icon: Compass,
+            active: jsxStudioOpen,
+            onSelect: () => {
+              setJsxStudioOpen((prev) => !prev);
+              setCalcOpen(false);
+              setExplanationsOpen(false);
+            },
+          },
+          {
+            label: "Lire mon écriture",
+            icon: ScanSearch,
+            onSelect: () => void runBoardHandwriting("transcribe"),
+          },
+          { label: "Envoyer dans le chat", icon: MessageSquare, onSelect: handleSendBoardToChat },
+          { label: justSavedBoard ? "Enregistré" : "Enregistrer", icon: justSavedBoard ? Check : Save, onSelect: handleSaveBoard },
+        ]}
+      />
 
       <button
         type="button"
@@ -2293,10 +2282,10 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             ? { borderColor: accentHex, color: accentHex }
             : undefined
         }
-        className={`group inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
+        className={`group inline-flex h-9 cursor-pointer items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
       >
         <BookOpenText className="size-3.5 shrink-0" />
-        <span className="max-w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-[120px] group-hover:opacity-100">
+        <span className="ml-1.5 max-lg:hidden">
           Explications{isStreaming ? " · direct" : ""}
         </span>
       </button>
@@ -2318,7 +2307,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             ? { borderColor: "#F2542D", color: isLight ? "#C23E1C" : "#FF8E72" }
             : undefined
         }
-        className={`group inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
+        className={`group inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-all duration-200 ${bubbleClass}`}
       >
         {narrationStatus === "loading" ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-[#F2542D]" />
@@ -2360,7 +2349,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         onClick={handleExitBoard}
         title="Quitter le tableau"
         aria-label="Quitter le tableau"
-        className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${bubbleClass}`}
+        className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${bubbleClass}`}
       >
         <X className="size-3.5" />
       </button>
@@ -2863,6 +2852,11 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     );
   }
 
+  const boardIsEmpty =
+    !isStreaming &&
+    !responseText &&
+    (editedUnifiedDoc ?? unified.document).elements.length === 0;
+
   return (
     <motion.section
       key={`board-open-${canvasSessionKey}`}
@@ -2884,7 +2878,6 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         fullPage={true}
         dockPlacement="top"
         onFullscreen={onBackToChat}
-        onSendBoardToChat={handleSendBoardToChat}
         onRequestRetranscribe={() => void runInlineRetranscribe()}
         insertMathTextRef={insertMathTextRef}
         zones={unified.zones}
@@ -2892,7 +2885,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         focusRequest={focusRequest}
         activeHighlight={activeHighlight}
         onZoneSelect={setActiveZoneId}
-        topLeftSlot={topLeftZoneNav}
+        topLeftSlot={unified.zones.length > 1 && !boardIsEmpty ? topLeftZoneNav : undefined}
         topRightExtra={topRightControls}
         exportSnapshotRef={boardSnapshotRef}
         exportOcrBundleRef={boardOcrRef}
@@ -2903,6 +2896,37 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         accentHex={accentHex}
         isStreaming={isStreaming}
       />
+
+      {boardIsEmpty && (
+        <div className="xelup-in pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-y-auto px-4 pt-20 pb-36">
+          <div className="pointer-events-auto my-auto w-full max-w-2xl">
+            <h2 className="text-xl font-semibold tracking-tight">Par quoi commencer ?</h2>
+            <p className="mt-1.5 text-sm text-[var(--foreground-muted)]">
+              Prends un tableau prêt à remplir, dessine directement, ou demande une explication en bas.
+            </p>
+            <ul className="mt-5 grid gap-2.5 sm:grid-cols-2">
+              {STUDY_TEMPLATES.map((template) => (
+                <li key={template.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromptTitle(template.title);
+                      setEditedUnifiedDoc(template.build(isLight));
+                      setFocusRequest({ zoneId: null, nonce: Date.now() });
+                    }}
+                    className="h-full w-full cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)]"
+                  >
+                    <span className="block text-sm font-semibold">{template.title}</span>
+                    <span className="mt-1 hidden text-sm leading-relaxed text-[var(--foreground-muted)] sm:block">
+                      {template.text}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {calcOpen && (
@@ -3289,7 +3313,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         )}
 
         <AnimatePresence initial={false}>
-          {!isOralExplanationActive && !isStreaming && (
+          {!isOralExplanationActive && !isStreaming && Boolean(responseText) && (
             <motion.div
               key="tableau-smart-suggestions"
               initial={{ opacity: 0, y: 10 }}
@@ -3341,7 +3365,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                     handleSendTopic();
                   }
                 }}
-                placeholder="Demander une formule topologique, un cercle trigonométrique, un montage ou une explication…"
+                placeholder="Explique-moi au tableau…"
                 className={`max-h-28 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[14px] outline-none ${
                   isLight
                     ? "text-slate-900 placeholder:text-slate-400"

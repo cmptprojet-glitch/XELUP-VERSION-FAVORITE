@@ -1,5 +1,6 @@
 "use client";
 
+import { SubjectStarter } from "./SubjectStarter.tsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import {
@@ -3112,6 +3113,24 @@ export function SubjectsManager({
                     </>
                   )}
                 </div>
+              ) : !activeSubject && subjects.length === 0 ? (
+                <SubjectStarter
+                  buttonBg={themeHex}
+                  buttonText="#0b0d12"
+                  onCreate={(picked) =>
+                    setSubjects(
+                      picked.map((subject, i) => ({
+                        id: `sub-${Date.now()}-${i}`,
+                        name: subject.name,
+                        group: subject.group,
+                        description: "",
+                        palette: buildFolderPaletteFromHex(subject.hex),
+                        isCustom: true,
+                        chapters: [],
+                      }))
+                    )
+                  }
+                />
               ) : !activeSubject ? (
                 /* LEVEL 1: ALL SUBJECT FOLDERS GROUPED BY DOMAIN */
                 viewMode === "grid" ? (
