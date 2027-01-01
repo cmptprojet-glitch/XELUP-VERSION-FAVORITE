@@ -1409,12 +1409,12 @@ export function FlashcardsStudio({
               );
             })()
           ) : activeCard ? (
-            <div className="mx-auto my-auto w-full max-w-3xl py-6">
+            <div className="mx-auto my-auto w-full max-w-2xl py-4">
               <div
-                className="rounded-3xl border bg-[var(--surface)] p-6 shadow-xl sm:p-8"
+                className="rounded-2xl border bg-[var(--surface)] p-5 shadow-xl sm:p-6"
                 style={{ borderColor: `rgba(${themeEdgeCss}, 0.25)` }}
               >
-                <div className="mb-5 flex items-center justify-between gap-2">
+                <div className="mb-3.5 flex items-center justify-between gap-2">
                   <span
                     className="font-mono text-xs font-semibold uppercase tracking-wider"
                     style={{ color: themeHex }}
@@ -2562,7 +2562,7 @@ export function FlashcardsStudio({
 
                   {/* Interactive Preview Surface */}
                   <div
-                    className="min-h-[210px] rounded-2xl border bg-[var(--surface)] p-4 shadow-sm"
+                    className="min-h-[180px] rounded-2xl border bg-[var(--surface)] p-3.5 shadow-sm"
                     style={{ borderColor: `rgba(${themeEdgeCss}, 0.28)` }}
                   >
                     <div className="mb-2.5 flex items-center justify-between text-[11px]">

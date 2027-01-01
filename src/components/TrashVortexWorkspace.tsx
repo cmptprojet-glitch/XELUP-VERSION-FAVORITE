@@ -13,7 +13,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type CourseFile, type SubjectChapter, type SubjectsTrashItem } from "./SubjectsManager";
+import {
+  type CourseFile,
+  type SubjectChapter,
+  type SubjectFolder,
+  type SubjectsTrashItem,
+} from "./SubjectsManager";
 
 export interface TrashVortexWorkspaceProps {
   items: SubjectsTrashItem[];
@@ -61,6 +66,10 @@ function hexToRgbTuple(hex: string): [number, number, number] {
 }
 
 function getTrashItemHue(item: SubjectsTrashItem): [string, string] {
+  if (item.kind === "subject") {
+    const sub = item.data as SubjectFolder;
+    return [sub.palette?.b1 || "#38bdf8", sub.palette?.b2 || "#0284c7"];
+  }
   if (item.kind === "chapter") return ["#7a5ae0", "#5438b0"];
   if (item.targetKind === "exercise") return ["#f2542d", "#c23e1c"];
   const file = item.data as CourseFile;
@@ -73,6 +82,9 @@ function getTrashItemHue(item: SubjectsTrashItem): [string, string] {
 }
 
 function getTrashItemLabel(item: SubjectsTrashItem): string {
+  if (item.kind === "subject") {
+    return (item.data as SubjectFolder).name || "Matière sans titre";
+  }
   if (item.kind === "chapter") {
     return (item.data as SubjectChapter).title || "Chapitre sans titre";
   }
@@ -87,6 +99,21 @@ function getTrashItemPreviewExcerpt(item: SubjectsTrashItem): {
   isImage: boolean;
   imageSrc?: string;
 } {
+  if (item.kind === "subject") {
+    const sub = item.data as SubjectFolder;
+    const chCount = sub.chapters?.length ?? 0;
+    const sampleNames = (sub.chapters ?? []).slice(0, 3).map((c) => c.title);
+    return {
+      badge: "DOSSIER",
+      headline: `${chCount} chapitre${chCount > 1 ? "s" : ""}`,
+      lines:
+        sampleNames.length > 0
+          ? sampleNames
+          : ["Dossier de matière prêt à être restauré."],
+      meta: sub.group || "Matière",
+      isImage: false,
+    };
+  }
   if (item.kind === "chapter") {
     const chap = item.data as SubjectChapter;
     const totalFiles = chap.files.length;
@@ -189,11 +216,13 @@ function renderCardSnapshotCanvas(
   c.font = "600 10px sans-serif";
   c.fillStyle = h1;
   c.fillText(
-    item.kind === "chapter"
-      ? "CHAPITRE"
-      : item.targetKind === "exercise"
-        ? "EXERCICE"
-        : "COURS",
+    item.kind === "subject"
+      ? "MATIÈRE"
+      : item.kind === "chapter"
+        ? "CHAPITRE"
+        : item.targetKind === "exercise"
+          ? "EXERCICE"
+          : "COURS",
     16,
     24
   );
@@ -222,7 +251,7 @@ function renderCardSnapshotCanvas(
   c.translate(boxX + 12 + iconPad, boxY + 12 + iconPad);
   c.scale(20 / 24, 20 / 24);
   const pathStr =
-    item.kind === "chapter"
+    item.kind === "subject" || item.kind === "chapter"
       ? "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
       : "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5";
   c.stroke(new Path2D(pathStr));
@@ -380,7 +409,7 @@ function drawVortexCore(
 }
 
 function renderCardIcon(item: SubjectsTrashItem) {
-  if (item.kind === "chapter") {
+  if (item.kind === "subject" || item.kind === "chapter") {
     return <FolderOpen className="size-6 text-white" />;
   }
   if (item.targetKind === "exercise") {
@@ -410,7 +439,6 @@ export function TrashVortexWorkspace({
   onBackToSubjects,
 }: TrashVortexWorkspaceProps) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const bgCanvasRef = useRef<HTMLCanvasElement>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement>(null);
   const vortexPillRef = useRef<HTMLButtonElement>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -447,54 +475,6 @@ export function TrashVortexWorkspace({
     if (el) cardRefs.current.set(id, el);
     else cardRefs.current.delete(id);
   }, []);
-
-  // Draw subtle Dots wallpaper grid behind the trash stage
-  useEffect(() => {
-    const stage = stageRef.current;
-    const bgCanvas = bgCanvasRef.current;
-    if (!stage || !bgCanvas) return;
-
-    const paintDots = () => {
-      const rect = stage.getBoundingClientRect();
-      const w = Math.max(1, Math.floor(rect.width));
-      const h = Math.max(1, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      bgCanvas.width = w * dpr;
-      bgCanvas.height = h * dpr;
-      const ctx = bgCanvas.getContext("2d");
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-
-      const topRgb =
-        items.length > 0
-          ? hexToRgbTuple(getTrashItemHue(items[0])[0])
-          : hexToRgbTuple(themeHex);
-      const step = 16;
-      for (let y = 8; y < h; y += step) {
-        const f = cl(1 - y / 280);
-        if (f > 0) {
-          ctx.fillStyle = `rgba(${topRgb[0]},${topRgb[1]},${topRgb[2]},${(
-            (isLight ? 0.14 : 0.16) +
-            0.34 * f
-          ).toFixed(3)})`;
-        } else {
-          ctx.fillStyle = isLight ? "rgba(17,17,17,0.085)" : "rgba(255,255,255,0.07)";
-        }
-        ctx.beginPath();
-        for (let x = 8; x < w; x += step) {
-          ctx.moveTo(x + 1.25, y);
-          ctx.arc(x, y, 1.25, 0, Math.PI * 2);
-        }
-        ctx.fill();
-      }
-    };
-
-    paintDots();
-    const ro = new ResizeObserver(paintDots);
-    ro.observe(stage);
-    return () => ro.disconnect();
-  }, [items, isLight, themeHex]);
 
   const animRafRef = useRef<number>(0);
 
@@ -696,15 +676,8 @@ export function TrashVortexWorkspace({
   return (
     <div
       ref={stageRef}
-      className="relative flex min-h-full flex-col justify-between overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface)]/55 p-5 sm:p-6"
+      className="relative flex min-h-full flex-col justify-between overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface)]/70 p-5 sm:p-6"
     >
-      {/* Dots Wallpaper Background */}
-      <canvas
-        ref={bgCanvasRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-      />
-
       {/* Vortex Swirl & Sparks Canvas Overlay */}
       <canvas
         ref={fxCanvasRef}
@@ -712,7 +685,7 @@ export function TrashVortexWorkspace({
         className="pointer-events-none absolute inset-0 z-30 h-full w-full"
       />
 
-      <div className="relative z-10 space-y-5">
+      <div className="relative z-10 flex flex-1 flex-col gap-5">
         {/* Top Bar (WITHOUT "Vider la corbeille" — replaced by Bottom Vortex) */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -778,9 +751,9 @@ export function TrashVortexWorkspace({
           </div>
         </div>
 
-        {/* Empty State or 4-per-row Square Cards Grid */}
+        {/* Empty State or 4-per-row Square Cards Grid (single unified block) */}
         {items.length === 0 ? (
-          <div className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/75 p-8 text-center backdrop-blur-xs">
+          <div className="flex flex-1 flex-col items-center justify-center py-14 text-center">
             <div className="mb-3 grid size-14 place-items-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
               <Trash2 className={`size-6 ${faintTextCls}`} />
             </div>
@@ -788,7 +761,7 @@ export function TrashVortexWorkspace({
               La corbeille est vide
             </p>
             <p className={`mt-1 max-w-sm text-xs ${mutedTextCls}`}>
-              Les cours, exercices et chapitres supprimés apparaîtront ici avec un aperçu de leur contenu pendant 30 jours.
+              Les matières, chapitres, cours et exercices supprimés apparaîtront ici avec un aperçu de leur contenu pendant 30 jours.
             </p>
           </div>
         ) : (
@@ -850,11 +823,13 @@ export function TrashVortexWorkspace({
                             color: h1,
                           }}
                         >
-                          {item.kind === "chapter"
-                            ? "Chapitre"
-                            : item.targetKind === "exercise"
-                              ? "Exercice"
-                              : "Cours"}
+                          {item.kind === "subject"
+                            ? "Matière"
+                            : item.kind === "chapter"
+                              ? "Chapitre"
+                              : item.targetKind === "exercise"
+                                ? "Exercice"
+                                : "Cours"}
                         </span>
                       </div>
                       <span className="font-mono text-[10px] font-semibold text-amber-500 tabular-nums">
@@ -905,7 +880,7 @@ export function TrashVortexWorkspace({
                           </div>
 
                           <div className="mt-1.5 space-y-0.5 overflow-hidden">
-                            {item.kind === "chapter" ? (
+                            {item.kind === "subject" || item.kind === "chapter" ? (
                               <>
                                 <div className="text-[10.5px] font-semibold text-[var(--foreground)]">
                                   {preview.headline}

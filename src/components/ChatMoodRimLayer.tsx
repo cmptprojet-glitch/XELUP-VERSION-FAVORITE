@@ -46,52 +46,244 @@ function parseRgbString(raw: string): RGB {
   return [255, 138, 76];
 }
 
-/**
- * Computes a point at perimeter fraction `f` (0..1) along a rounded rectangle
- * so the perimeter light travels at constant linear velocity along every side & corner.
- */
-function pointOnRoundedRect(
-  f: number,
+interface RoundedRectMetrics {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  straightW: number;
+  straightH: number;
+  q: number;
+  perimeter: number;
+}
+
+function getMetrics(
   x: number,
   y: number,
   w: number,
   h: number,
-  r: number
-): [number, number] {
-  const safeR = Math.min(r, w / 2 - 1, h / 2 - 1);
-  const straightW = Math.max(0, w - 2 * safeR);
-  const straightH = Math.max(0, h - 2 * safeR);
-  const q = (Math.PI * safeR) / 2;
+  radius: number
+): RoundedRectMetrics {
+  const r = Math.max(0, Math.min(radius, w / 2 - 0.5, h / 2 - 0.5));
+  const straightW = Math.max(0, w - 2 * r);
+  const straightH = Math.max(0, h - 2 * r);
+  const q = (Math.PI * r) / 2;
   const perimeter = 2 * straightW + 2 * straightH + 4 * q;
-  if (perimeter <= 0) return [x, y];
-
-  let d = mod1(f) * perimeter;
-  const arc = (cx: number, cy: number, deg: number): [number, number] => {
-    const rad = (deg * Math.PI) / 180;
-    return [cx + safeR * Math.cos(rad), cy + safeR * Math.sin(rad)];
-  };
-
-  const segs: Array<[number, (t: number) => [number, number]]> = [
-    [straightW, (t) => [x + safeR + t, y]],
-    [q, (t) => arc(x + w - safeR, y + safeR, -90 + (90 * t) / q)],
-    [straightH, (t) => [x + w, y + safeR + t]],
-    [q, (t) => arc(x + w - safeR, y + h - safeR, (90 * t) / q)],
-    [straightW, (t) => [x + w - safeR - t, y + h]],
-    [q, (t) => arc(x + safeR, y + h - safeR, 90 + (90 * t) / q)],
-    [straightH, (t) => [x, y + h - safeR - t]],
-    [q, (t) => arc(x + safeR, y + safeR, 180 + (90 * t) / q)],
-  ];
-
-  for (const [len, fn] of segs) {
-    if (d <= len || len === 0) {
-      return fn(Math.min(d, len));
-    }
-    d -= len;
-  }
-  return [x + safeR, y];
+  return { x, y, w, h, r, straightW, straightH, q, perimeter };
 }
 
-const LINE_PAD = 14;
+/**
+ * Computes an exact point along the rounded-rect perimeter at fraction `f` (0..1).
+ */
+function pointOnMetrics(f: number, m: RoundedRectMetrics): [number, number] {
+  if (m.perimeter <= 0) return [m.x, m.y];
+  let d = mod1(f) * m.perimeter;
+
+  if (d <= m.straightW) return [m.x + m.r + d, m.y];
+  d -= m.straightW;
+
+  if (d <= m.q && m.q > 0) {
+    const a = -Math.PI / 2 + (Math.PI / 2) * (d / m.q);
+    return [
+      m.x + m.w - m.r + m.r * Math.cos(a),
+      m.y + m.r + m.r * Math.sin(a),
+    ];
+  }
+  d -= m.q;
+
+  if (d <= m.straightH) return [m.x + m.w, m.y + m.r + d];
+  d -= m.straightH;
+
+  if (d <= m.q && m.q > 0) {
+    const a = (Math.PI / 2) * (d / m.q);
+    return [
+      m.x + m.w - m.r + m.r * Math.cos(a),
+      m.y + m.h - m.r + m.r * Math.sin(a),
+    ];
+  }
+  d -= m.q;
+
+  if (d <= m.straightW) return [m.x + m.w - m.r - d, m.y + m.h];
+  d -= m.straightW;
+
+  if (d <= m.q && m.q > 0) {
+    const a = Math.PI / 2 + (Math.PI / 2) * (d / m.q);
+    return [
+      m.x + m.r + m.r * Math.cos(a),
+      m.y + m.h - m.r + m.r * Math.sin(a),
+    ];
+  }
+  d -= m.q;
+
+  if (d <= m.straightH) return [m.x, m.y + m.h - m.r - d];
+  d -= m.straightH;
+
+  if (m.q > 0) {
+    const a = Math.PI + (Math.PI / 2) * (Math.min(d, m.q) / m.q);
+    return [m.x + m.r + m.r * Math.cos(a), m.y + m.r + m.r * Math.sin(a)];
+  }
+  return [m.x + m.r, m.y];
+}
+
+/**
+ * Traces an exact analytical sub-path along a rounded rectangle between
+ * distance `startD` and `endD` (clockwise, `endD - startD < perimeter`)
+ * using native lines and arcs so corners are razor-smooth and there are zero
+ * discrete segment joints or dotted artifacts.
+ */
+function traceSubRange(
+  ctx: CanvasRenderingContext2D,
+  m: RoundedRectMetrics,
+  d0: number,
+  d1: number
+): void {
+  if (d1 <= d0 || m.perimeter <= 0) return;
+
+  const { x, y, w, h, r, straightW, straightH, q } = m;
+  let cursor = 0;
+  let started = false;
+
+  const pushLine = (
+    segLen: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ) => {
+    const s0 = cursor;
+    const s1 = cursor + segLen;
+    cursor = s1;
+    if (segLen <= 0 || d1 <= s0 || d0 >= s1) return;
+    const t0 = clamp((Math.max(d0, s0) - s0) / segLen);
+    const t1 = clamp((Math.min(d1, s1) - s0) / segLen);
+    const px0 = lerp(ax, bx, t0);
+    const py0 = lerp(ay, by, t0);
+    const px1 = lerp(ax, bx, t1);
+    const py1 = lerp(ay, by, t1);
+    if (!started) {
+      ctx.moveTo(px0, py0);
+      started = true;
+    }
+    ctx.lineTo(px1, py1);
+  };
+
+  const pushArc = (
+    segLen: number,
+    cx: number,
+    cy: number,
+    aStart: number,
+    aEnd: number
+  ) => {
+    const s0 = cursor;
+    const s1 = cursor + segLen;
+    cursor = s1;
+    if (segLen <= 0 || d1 <= s0 || d0 >= s1) return;
+    const t0 = clamp((Math.max(d0, s0) - s0) / segLen);
+    const t1 = clamp((Math.min(d1, s1) - s0) / segLen);
+    const ang0 = lerp(aStart, aEnd, t0);
+    const ang1 = lerp(aStart, aEnd, t1);
+    if (!started) {
+      ctx.moveTo(cx + r * Math.cos(ang0), cy + r * Math.sin(ang0));
+      started = true;
+    }
+    ctx.arc(cx, cy, r, ang0, ang1, false);
+  };
+
+  pushLine(straightW, x + r, y, x + w - r, y);
+  pushArc(q, x + w - r, y + r, -Math.PI / 2, 0);
+  pushLine(straightH, x + w, y + r, x + w, y + h - r);
+  pushArc(q, x + w - r, y + h - r, 0, Math.PI / 2);
+  pushLine(straightW, x + w - r, y + h, x + r, y + h);
+  pushArc(q, x + r, y + h - r, Math.PI / 2, Math.PI);
+  pushLine(straightH, x, y + h - r, x, y + r);
+  pushArc(q, x + r, y + r, Math.PI, (3 * Math.PI) / 2);
+}
+
+/**
+ * Strokes one continuous wrapped arc from `headFrac - lenFrac` to `headFrac`
+ * in a single `beginPath`/`stroke` call so there are zero overlapping joints.
+ */
+function strokeContinuousArc(
+  ctx: CanvasRenderingContext2D,
+  m: RoundedRectMetrics,
+  headFrac: number,
+  lenFrac: number
+): void {
+  const span = Math.min(Math.max(0, lenFrac), 0.995) * m.perimeter;
+  if (span <= 0.25) return;
+
+  const endD = mod1(headFrac) * m.perimeter;
+  const startD = endD - span;
+
+  ctx.beginPath();
+  if (startD < 0) {
+    traceSubRange(ctx, m, startD + m.perimeter, m.perimeter);
+    traceSubRange(ctx, m, 0, endD);
+  } else {
+    traceSubRange(ctx, m, startD, endD);
+  }
+  ctx.stroke();
+}
+
+/**
+ * Draws a buttery-smooth, dot-free comet trail using nested continuous strokes
+ * from longest/faintest tail to shortest/brightest head.
+ */
+function drawSmoothTrail(
+  ctx: CanvasRenderingContext2D,
+  m: RoundedRectMetrics,
+  headFrac: number,
+  lenFrac: number,
+  alpha: number,
+  baseWidth: number,
+  headColor: RGB,
+  tailColor: RGB,
+  isLight: boolean
+): void {
+  if (alpha <= 0.008 || lenFrac <= 0.005) return;
+
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Soft wide ambient halo layered continuously underneath
+  const haloLayers = 8;
+  for (let i = 0; i < haloLayers; i++) {
+    const t = i / (haloLayers - 1);
+    const segLen = lenFrac * lerp(1.0, 0.2, t);
+    const layerAlpha =
+      alpha * (isLight ? 0.022 : 0.032) * lerp(0.55, 1.35, t);
+    ctx.strokeStyle = rgba(mixRgb(tailColor, headColor, t), layerAlpha);
+    ctx.lineWidth = baseWidth + lerp(2.5, 5.5, 1 - t);
+    strokeContinuousArc(ctx, m, headFrac, segLen);
+  }
+
+  // Ultra-smooth continuous tapered core (zero segment seams, zero dots)
+  const coreLayers = 14;
+  for (let i = 0; i < coreLayers; i++) {
+    const t = i / (coreLayers - 1);
+    const ease = t * t;
+    const segLen = lenFrac * lerp(1.0, 0.06, Math.pow(t, 0.85));
+    const layerAlpha = alpha * lerp(0.03, 0.17, ease);
+    ctx.strokeStyle = rgba(mixRgb(tailColor, headColor, t), layerAlpha);
+    ctx.lineWidth = baseWidth * lerp(0.45, 1.0, t);
+    strokeContinuousArc(ctx, m, headFrac, segLen);
+  }
+
+  // Soft diffused head sheen (no stark pinhole dot or hard white edge)
+  const [hx, hy] = pointOnMetrics(headFrac, m);
+  const headR = baseWidth * 3.8;
+  const glow = ctx.createRadialGradient(hx, hy, 0, hx, hy, headR);
+  glow.addColorStop(0, rgba(mixRgb(headColor, [255, 255, 255], 0.45), alpha * 0.42));
+  glow.addColorStop(0.45, rgba(headColor, alpha * 0.16));
+  glow.addColorStop(1, rgba(headColor, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(hx, hy, headR, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+const LINE_PAD = 12;
 
 export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
   isSending,
@@ -147,17 +339,24 @@ export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    let boxW = host.clientWidth || 720;
-    let boxH = host.clientHeight || 110;
-    let dpr = Math.max(1.5, Math.min(3, window.devicePixelRatio || 1));
+    let boxW = 0;
+    let boxH = 0;
+    let dpr = 1;
 
     const resizeCanvases = () => {
-      boxW = Math.max(120, host.clientWidth || 720);
-      boxH = Math.max(60, host.clientHeight || 110);
-      dpr = Math.max(1.5, Math.min(3, window.devicePixelRatio || 1));
+      const nextW = Math.max(120, Math.round(host.clientWidth || 720));
+      const nextH = Math.max(60, Math.round(host.clientHeight || 110));
+      const nextDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 
-      aura.width = Math.round(boxW * dpr);
-      aura.height = Math.round(boxH * dpr);
+      if (nextW === boxW && nextH === boxH && nextDpr === dpr) return;
+      boxW = nextW;
+      boxH = nextH;
+      dpr = nextDpr;
+
+      const innerW = Math.max(1, boxW - 2);
+      const innerH = Math.max(1, boxH - 2);
+      aura.width = Math.round(innerW * dpr);
+      aura.height = Math.round(innerH * dpr);
       line.width = Math.round((boxW + LINE_PAD * 2) * dpr);
       line.height = Math.round((boxH + LINE_PAD * 2) * dpr);
     };
@@ -168,19 +367,21 @@ export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
 
     // Animated beam physics state
     const beam = {
-      pos: 0.62,
-      speed: 0.08,
-      len: 0.24,
-      alpha: 0.45,
-      glow: 0.45,
+      pos: 0.14,
+      speed: 0.062,
+      len: 0.22,
+      alpha: 0.36,
+      glow: 0.32,
     };
 
     let rafId = 0;
     let lastTime = performance.now();
+    let smoothDt = 1 / 60;
 
     const frame = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
+      smoothDt = lerp(smoothDt, rawDt, 0.22);
 
       const {
         isSending: sending,
@@ -204,85 +405,76 @@ export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
             ? [32, 36, 48]
             : baseAccent;
       const tailColor: RGB = isLight
-        ? mixRgb(headColor, [255, 255, 255], 0.48)
-        : mixRgb(headColor, [255, 255, 255], 0.35);
+        ? mixRgb(headColor, [255, 255, 255], 0.45)
+        : mixRgb(headColor, [255, 255, 255], 0.28);
 
-      let targetSpeed = 0.085;
+      let targetSpeed = 0.062;
       let targetLen = 0.22;
-      let targetAlpha = isLight ? 0.38 : 0.42;
-      let targetGlow = isLight ? 0.25 : 0.38;
+      let targetAlpha = isLight ? 0.34 : 0.42;
+      let targetGlow = isLight ? 0.2 : 0.32;
 
       if (sending || voice) {
-        targetSpeed = 0.56;
-        targetLen = 0.16;
-        targetAlpha = 1;
-        targetGlow = isLight ? 0.7 : 0.95;
+        targetSpeed = 0.38;
+        targetLen = 0.2;
+        targetAlpha = isLight ? 0.78 : 0.88;
+        targetGlow = isLight ? 0.5 : 0.72;
       } else if (recentlyTyped) {
-        targetSpeed = 0.27;
-        targetLen = 0.34;
-        targetAlpha = 0.95;
-        targetGlow = isLight ? 0.55 : 0.78;
+        targetSpeed = 0.19;
+        targetLen = 0.28;
+        targetAlpha = isLight ? 0.68 : 0.78;
+        targetGlow = isLight ? 0.4 : 0.56;
       } else if (typing) {
-        targetSpeed = 0.16;
-        targetLen = 0.30;
-        targetAlpha = 0.78;
-        targetGlow = isLight ? 0.42 : 0.62;
+        targetSpeed = 0.115;
+        targetLen = 0.25;
+        targetAlpha = isLight ? 0.54 : 0.64;
+        targetGlow = isLight ? 0.3 : 0.46;
       }
 
       if (reducedMotion) {
         targetSpeed = 0;
       }
 
-      beam.speed = approach(beam.speed, targetSpeed, 4.5, dt);
-      beam.len = approach(beam.len, targetLen, 4.0, dt);
-      beam.alpha = approach(beam.alpha, targetAlpha, 4.5, dt);
-      beam.glow = approach(beam.glow, targetGlow, 4.0, dt);
-      beam.pos = mod1(beam.pos + beam.speed * dt);
+      beam.speed = approach(beam.speed, targetSpeed, 3.6, smoothDt);
+      beam.len = approach(beam.len, targetLen, 3.2, smoothDt);
+      beam.alpha = approach(beam.alpha, targetAlpha, 3.6, smoothDt);
+      beam.glow = approach(beam.glow, targetGlow, 3.2, smoothDt);
+      beam.pos = mod1(beam.pos + beam.speed * rawDt);
 
-      const safeR = Math.min(radius, boxW / 2 - 1, boxH / 2 - 1);
-      const perimeter =
-        2 * Math.max(0, boxW - 2 * safeR) +
-        2 * Math.max(0, boxH - 2 * safeR) +
-        2 * Math.PI * safeR;
+      const innerW = Math.max(1, boxW - 2);
+      const innerH = Math.max(1, boxH - 2);
+      const innerMetrics = getMetrics(0, 0, innerW, innerH, Math.max(0, radius - 1));
+      const rimMetrics = getMetrics(
+        LINE_PAD + 0.5,
+        LINE_PAD + 0.5,
+        boxW - 1,
+        boxH - 1,
+        Math.max(0, radius - 0.5)
+      );
 
-      // 1. Inner Aura Canvas (soft luminous pools sliding under the glass near the border)
+      // 1. Soft Inner Aura Canvas (clipped cleanly inside the border)
       ax.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ax.clearRect(0, 0, boxW, boxH);
+      ax.clearRect(0, 0, innerW, innerH);
       if (beam.alpha > 0.01 && beam.glow > 0.01) {
         ax.save();
         ax.beginPath();
-        ax.roundRect(0, 0, boxW, boxH, safeR);
+        ax.roundRect(0, 0, innerW, innerH, innerMetrics.r);
         ax.clip();
 
-        const poolSteps = 8;
-        const span = Math.max(beam.len, 0.04);
+        const poolSteps = 10;
+        const span = Math.max(beam.len, 0.05);
         for (let j = poolSteps; j >= 0; j--) {
           const k = j / poolSteps;
-          const [px, py] = pointOnRoundedRect(
-            beam.pos - span * k,
-            0.5,
-            0.5,
-            boxW - 1,
-            boxH - 1,
-            safeR
-          );
-          const poolRadius = lerp(92, 48, k) * (sending ? 0.85 : 1);
+          const [px, py] = pointOnMetrics(beam.pos - span * k, innerMetrics);
+          const poolRadius = lerp(96, 56, k) * (sending ? 0.92 : 1);
           const poolAlpha =
             beam.alpha *
             beam.glow *
-            (isLight ? 0.18 : 0.24) *
-            Math.pow(1 - k, 1.35);
+            (isLight ? 0.1 : 0.14) *
+            Math.pow(1 - k, 1.45);
           const poolColor = mixRgb(headColor, tailColor, k);
-          const grad = ax.createRadialGradient(
-            px,
-            py,
-            0,
-            px,
-            py,
-            poolRadius
-          );
+          const grad = ax.createRadialGradient(px, py, 0, px, py, poolRadius);
           grad.addColorStop(0, rgba(poolColor, poolAlpha));
-          grad.addColorStop(0.5, rgba(poolColor, poolAlpha * 0.35));
+          grad.addColorStop(0.55, rgba(poolColor, poolAlpha * 0.28));
           grad.addColorStop(1, rgba(poolColor, 0));
           ax.fillStyle = grad;
           ax.fillRect(
@@ -295,76 +487,38 @@ export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
         ax.restore();
       }
 
-      // 2. Crisp Tapered Perimeter Rim Light Canvas
+      // 2. Silky-Smooth Continuous Perimeter Light Trails (zero dots / zero edge bars)
       lx.setTransform(dpr, 0, 0, dpr, 0, 0);
       lx.clearRect(0, 0, boxW + LINE_PAD * 2, boxH + LINE_PAD * 2);
-      lx.lineCap = "round";
 
       if (beam.alpha > 0.01) {
-        const steps = Math.max(10, Math.round((beam.len * perimeter) / 4));
-        const rx = LINE_PAD + 0.5;
-        const ry = LINE_PAD + 0.5;
-        const rw = boxW - 1;
-        const rh = boxH - 1;
+        const lineW = sending || voice ? 1.65 : typing || recentlyTyped ? 1.45 : 1.25;
 
-        for (let j = 0; j < steps; j++) {
-          const k0 = j / steps;
-          const k1 = (j + 1) / steps;
-          const [x0, y0] = pointOnRoundedRect(
-            beam.pos - beam.len * k0,
-            rx,
-            ry,
-            rw,
-            rh,
-            safeR
-          );
-          const [x1, y1] = pointOnRoundedRect(
-            beam.pos - beam.len * k1,
-            rx,
-            ry,
-            rw,
-            rh,
-            safeR
-          );
-
-          lx.beginPath();
-          lx.moveTo(x0, y0);
-          lx.lineTo(x1, y1);
-          lx.strokeStyle = rgba(
-            mixRgb(headColor, tailColor, k0),
-            beam.alpha * Math.pow(1 - k0, 1.5)
-          );
-          lx.lineWidth = lerp(sending ? 2.4 : 2.0, 0.55, k0);
-          lx.stroke();
-        }
-
-        // Luminous head dot + crisp white core
-        const [hx, hy] = pointOnRoundedRect(
+        // Primary smooth orbiting trail
+        drawSmoothTrail(
+          lx,
+          rimMetrics,
           beam.pos,
-          rx,
-          ry,
-          rw,
-          rh,
-          safeR
+          beam.len,
+          beam.alpha,
+          lineW,
+          headColor,
+          tailColor,
+          isLight
         );
-        const haloR = sending ? 7.5 : 5.5;
-        const halo = lx.createRadialGradient(hx, hy, 0, hx, hy, haloR);
-        halo.addColorStop(0, rgba(headColor, beam.alpha * 0.52));
-        halo.addColorStop(1, rgba(headColor, 0));
-        lx.fillStyle = halo;
-        lx.beginPath();
-        lx.arc(hx, hy, haloR, 0, Math.PI * 2);
-        lx.fill();
 
-        lx.fillStyle = rgba(headColor, beam.alpha);
-        lx.beginPath();
-        lx.arc(hx, hy, sending ? 2.0 : 1.6, 0, Math.PI * 2);
-        lx.fill();
-
-        lx.fillStyle = `rgba(255,255,255,${(beam.alpha * 0.92).toFixed(3)})`;
-        lx.beginPath();
-        lx.arc(hx, hy, 0.85, 0, Math.PI * 2);
-        lx.fill();
+        // Balanced softer counter-trail for continuous fluid motion
+        drawSmoothTrail(
+          lx,
+          rimMetrics,
+          beam.pos + 0.5,
+          beam.len * 0.72,
+          beam.alpha * 0.55,
+          lineW * 0.92,
+          headColor,
+          tailColor,
+          isLight
+        );
       }
 
       rafId = window.requestAnimationFrame(frame);
@@ -381,12 +535,12 @@ export const ChatMoodRimLayer: React.FC<ChatMoodRimLayerProps> = ({
     <div
       ref={hostRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-[1]"
+      className="pointer-events-none absolute -inset-px z-[1]"
     >
       <canvas
         ref={auraCanvasRef}
-        style={{ borderRadius }}
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        style={{ borderRadius: Math.max(0, borderRadius - 1) }}
+        className="pointer-events-none absolute inset-[1px] h-[calc(100%-2px)] w-[calc(100%-2px)]"
       />
       <canvas
         ref={lineCanvasRef}

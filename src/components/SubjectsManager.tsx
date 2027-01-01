@@ -111,14 +111,14 @@ export interface SubjectFolder {
 
 export interface SubjectsTrashItem {
   id: string;
-  kind: "chapter" | "file";
+  kind: "subject" | "chapter" | "file";
   targetKind?: "course" | "exercise";
   subjectId: string;
   subjectName: string;
   chapterId?: string;
   chapterTitle?: string;
   deletedAt: number;
-  data: SubjectChapter | CourseFile;
+  data: SubjectFolder | SubjectChapter | CourseFile;
 }
 
 export interface SubjectsManagerProps {
@@ -1225,6 +1225,11 @@ export function SubjectsManager({
     { subjectId: null, chapterId: null, insideExercises: false },
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const [hasNavigated, setHasNavigated] = useState(false);
+  const [postCreatePrompt, setPostCreatePrompt] = useState<{
+    kind: "subject" | "chapter";
+    name: string;
+  } | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -1304,7 +1309,6 @@ export function SubjectsManager({
   const [formNewSubjectGroup, setFormNewSubjectGroup] = useState<string>("Sciences");
   const [showMoreDomains, setShowMoreDomains] = useState(false);
   const [customDomainDraft, setCustomDomainDraft] = useState("");
-  const [formNewSubjectDesc, setFormNewSubjectDesc] = useState("");
   const [formNewSubjectColorHex, setFormNewSubjectColorHex] = useState("#38bdf8");
 
   // Add Course / Exercise Modal State
@@ -1583,6 +1587,9 @@ export function SubjectsManager({
     });
     setHistory(nextHistory);
     setHistoryIndex(nextHistory.length - 1);
+    if (subjectId !== null || chapterId !== null) {
+      setHasNavigated(true);
+    }
     setSearchQuery("");
   };
 
@@ -1886,6 +1893,8 @@ export function SubjectsManager({
     );
     setChapterModalTitle("");
     setAddChapterOpen(false);
+    navigateTo(activeSubject.id, newChap.id);
+    setPostCreatePrompt({ kind: "chapter", name: cleanTitle });
   };
 
   const handleDownloadCourse = (
@@ -2207,6 +2216,16 @@ export function SubjectsManager({
   };
 
   const handleRestoreTrashItem = (item: SubjectsTrashItem) => {
+    if (item.kind === "subject") {
+      const subData = item.data as SubjectFolder;
+      setSubjects((prev) => {
+        if (prev.some((s) => s.id === subData.id)) return prev;
+        return [...prev, subData];
+      });
+      setTrashItems((prev) => prev.filter((t) => t.id !== item.id));
+      setDropNotice(`Matière « ${subData.name} » restaurée.`);
+      return;
+    }
     setSubjects((prev) => {
       const hasSub = prev.some((s) => s.id === item.subjectId);
       if (!hasSub) return prev;
@@ -2290,6 +2309,13 @@ export function SubjectsManager({
       if (!idSet.has(target.id)) continue;
       if (target.kind === "file") {
         void deleteCourseBinary((target.data as CourseFile).id);
+      } else if (target.kind === "subject") {
+        const sub = target.data as SubjectFolder;
+        for (const chap of sub.chapters ?? []) {
+          for (const f of [...chap.files, ...(chap.exercises ?? [])]) {
+            void deleteCourseBinary(f.id);
+          }
+        }
       } else {
         const chap = target.data as SubjectChapter;
         for (const f of [...chap.files, ...(chap.exercises ?? [])]) {
@@ -2318,8 +2344,7 @@ export function SubjectsManager({
       id: `sub-${Date.now()}`,
       name: cleanName,
       group: resolvedGroup,
-      description:
-        formNewSubjectDesc.trim() || "Cours, chapitres et fiches de révision",
+      description: "",
       palette: chosenPalette,
       isCustom: true,
       chapters: [
@@ -2336,19 +2361,33 @@ export function SubjectsManager({
 
     setSubjects((prev) => [...prev, newSubject]);
     setFormNewSubjectName("");
-    setFormNewSubjectDesc("");
     setCustomDomainDraft("");
     setShowMoreDomains(false);
     setAddSubjectStep(1);
     setAddSubjectOpen(false);
     navigateTo(newSubject.id, null);
+    setPostCreatePrompt({ kind: "subject", name: cleanName });
   };
 
   const handleDeleteSubject = (subjectId: string) => {
+    const sub = subjects.find((s) => s.id === subjectId);
+    if (!sub) return;
+    setTrashItems((prev) => [
+      {
+        id: `trash-sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        kind: "subject",
+        subjectId: sub.id,
+        subjectName: sub.name,
+        deletedAt: Date.now(),
+        data: sub,
+      },
+      ...prev,
+    ]);
     setSubjects((prev) => prev.filter((s) => s.id !== subjectId));
     if (activeSubject?.id === subjectId) {
       navigateTo(null, null);
     }
+    setDropNotice(`Matière « ${sub.name} » déplacée dans la corbeille (30 j).`);
   };
 
   const activeGlowColor = activeSubject?.palette.glow ?? themeHex;
@@ -2510,35 +2549,37 @@ export function SubjectsManager({
 
           {/* Left: Back / Forward + Compact Single-Line Title & Path */}
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div
-              className="flex h-9 shrink-0 overflow-hidden rounded-[11px]"
-              style={glassControlStyle}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (trashOpen) {
-                    setTrashOpen(false);
-                  } else {
-                    goBack();
-                  }
-                }}
-                disabled={!trashOpen && !canGoBack}
-                aria-label="Précédent"
-                className="grid w-9 cursor-pointer place-items-center text-[var(--foreground)] transition-opacity hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-30"
+            {(hasNavigated || trashOpen || history.length > 1) && (
+              <div
+                className="flex h-9 shrink-0 overflow-hidden rounded-[11px]"
+                style={glassControlStyle}
               >
-                <ChevronLeft className="size-4" />
-              </button>
-              <button
-                type="button"
-                onClick={goForward}
-                disabled={trashOpen || !canGoForward}
-                aria-label="Suivant"
-                className="grid w-9 cursor-pointer place-items-center text-[var(--foreground)] transition-opacity hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                <ChevronRight className="size-4" />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (trashOpen) {
+                      setTrashOpen(false);
+                    } else {
+                      goBack();
+                    }
+                  }}
+                  disabled={!trashOpen && !canGoBack}
+                  aria-label="Précédent"
+                  className="grid w-9 cursor-pointer place-items-center text-[var(--foreground)] transition-opacity hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goForward}
+                  disabled={trashOpen || !canGoForward}
+                  aria-label="Suivant"
+                  className="grid w-9 cursor-pointer place-items-center text-[var(--foreground)] transition-opacity hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+            )}
 
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-[16px] leading-tight font-semibold tracking-tight text-[var(--foreground)] sm:text-[17px]">
@@ -2754,7 +2795,6 @@ export function SubjectsManager({
                     setShowMoreDomains(false);
                     setCustomDomainDraft("");
                     setFormNewSubjectColorHex("#38bdf8");
-                    setFormNewSubjectDesc("");
                     setAddSubjectOpen(true);
                   }}
                   style={{
@@ -3894,60 +3934,6 @@ export function SubjectsManager({
                           e.target.value = "";
                         }}
                       />
-                      <div
-                        className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-2.5 text-left text-xs transition-colors ${
-                          isChapterCanvasDragOver
-                            ? "border-amber-500 bg-amber-500/10 text-[var(--foreground)]"
-                            : "border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            chapterDirectDropPickerRef.current?.click()
-                          }
-                          className="flex cursor-pointer items-center gap-2 text-left"
-                        >
-                          <Upload className="size-4 shrink-0" />
-                          <span>Déposer un fichier</span>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => setChapterDropKind("course")}
-                              className={`cursor-pointer rounded-md px-2 py-0.5 font-medium transition-colors ${
-                                chapterDropKind === "course"
-                                  ? "bg-[var(--foreground)] text-[var(--background)]"
-                                  : `${mutedTextCls} hover:text-[var(--foreground)]`
-                              }`}
-                            >
-                              Cours
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setChapterDropKind("exercise")}
-                              className={`cursor-pointer rounded-md px-2 py-0.5 font-medium transition-colors ${
-                                chapterDropKind === "exercise"
-                                  ? "bg-[var(--foreground)] text-[var(--background)]"
-                                  : `${mutedTextCls} hover:text-[var(--foreground)]`
-                              }`}
-                            >
-                              Exercices
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              chapterDirectDropPickerRef.current?.click()
-                            }
-                            className="cursor-pointer font-medium text-[var(--foreground)] underline underline-offset-2"
-                          >
-                            Parcourir
-                          </button>
-                        </div>
-                      </div>
-
                       {/* Cours Section (First) */}
                       <section className="space-y-4">
                         <div className="flex items-center gap-3">
@@ -3961,10 +3947,9 @@ export function SubjectsManager({
                           <button
                             type="button"
                             onClick={() => handleOpenAddCourseModal("course")}
-                            className={`inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium ${mutedTextCls} transition-colors hover:text-[var(--foreground)]`}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium text-[var(--foreground)] underline underline-offset-2 transition-opacity hover:opacity-80"
                           >
-                            <Plus className="size-3.5" />
-                            <span>Ajouter</span>
+                            <span>Ajouter un cours</span>
                           </button>
                         </div>
 
@@ -4664,7 +4649,9 @@ export function SubjectsManager({
           <form
             onSubmit={handleSubmitNewSubject}
             onClick={(e) => e.stopPropagation()}
-            className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-2xl"
+            className={`flex w-full flex-col gap-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-2xl ${
+              addSubjectStep === 2 ? "max-w-lg" : "max-w-md"
+            }`}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div className="flex items-center gap-2.5">
@@ -4797,65 +4784,51 @@ export function SubjectsManager({
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div>
-                  <label className={`mb-1.5 block text-xs font-medium ${mutedTextCls}`}>
-                    Couleur du dossier
-                  </label>
-                  <div className="flex items-center gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3.5">
-                    <div className="group shrink-0 pt-1">
-                      <ShelfFolderIcon
-                        palette={buildFolderPaletteFromHex(formNewSubjectColorHex)}
-                        size="sm"
+              <div className="space-y-3">
+                <label className={`block text-xs font-medium ${mutedTextCls}`}>
+                  Aperçu et couleur du dossier
+                </label>
+                <div className="flex flex-col items-center gap-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-6 py-7 sm:flex-row sm:items-center sm:gap-7">
+                  <div className="group shrink-0">
+                    <ShelfFolderIcon
+                      palette={buildFolderPaletteFromHex(formNewSubjectColorHex)}
+                      size="md"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+                    <div className="flex items-center justify-center gap-3 sm:justify-start">
+                      <label
+                        className="relative flex h-12 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-[var(--border-strong)] shadow-inner transition-transform hover:scale-105"
+                        style={{ backgroundColor: formNewSubjectColorHex }}
+                        title="Choisir librement une couleur"
+                      >
+                        <input
+                          type="color"
+                          aria-label="Sélecteur libre de couleur du dossier"
+                          value={formNewSubjectColorHex}
+                          onChange={(e) =>
+                            setFormNewSubjectColorHex(e.target.value)
+                          }
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={formNewSubjectColorHex.toUpperCase()}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          if (/^#[0-9a-fA-F]{0,6}$/.test(val)) {
+                            setFormNewSubjectColorHex(val);
+                          }
+                        }}
+                        maxLength={7}
+                        className="w-28 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 font-mono text-sm font-medium text-[var(--foreground)] focus:outline-none"
                       />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center gap-2.5">
-                        <label
-                          className="relative flex h-9 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-[var(--border-strong)] shadow-inner"
-                          style={{ backgroundColor: formNewSubjectColorHex }}
-                          title="Choisir librement une couleur"
-                        >
-                          <input
-                            type="color"
-                            aria-label="Sélecteur libre de couleur du dossier"
-                            value={formNewSubjectColorHex}
-                            onChange={(e) =>
-                              setFormNewSubjectColorHex(e.target.value)
-                            }
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                          />
-                        </label>
-                        <input
-                          type="text"
-                          value={formNewSubjectColorHex.toUpperCase()}
-                          onChange={(e) => {
-                            const val = e.target.value.trim();
-                            if (/^#[0-9a-fA-F]{0,6}$/.test(val)) {
-                              setFormNewSubjectColorHex(val);
-                            }
-                          }}
-                          maxLength={7}
-                          className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--foreground)] focus:outline-none"
-                        />
-                      </div>
-                      <p className={`text-[11px] ${faintTextCls}`}>
-                        Cliquez sur le carré de couleur pour choisir librement n&apos;importe quelle nuance.
-                      </p>
-                    </div>
+                    <p className={`text-xs leading-relaxed ${faintTextCls}`}>
+                      Cliquez sur la vignette colorée pour choisir librement la nuance de votre dossier.
+                    </p>
                   </div>
-                </div>
-
-                <div>
-                  <label className={`mb-1.5 block text-xs font-medium ${mutedTextCls}`}>
-                    Description (optionnel)
-                  </label>
-                  <input
-                    value={formNewSubjectDesc}
-                    onChange={(e) => setFormNewSubjectDesc(e.target.value)}
-                    placeholder="Algorithmes, structures de données et Python..."
-                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-3 py-2.5 text-xs text-[var(--foreground)] placeholder:text-[var(--foreground-faint)] focus:outline-none"
-                  />
                 </div>
               </div>
             )}
@@ -4896,6 +4869,122 @@ export function SubjectsManager({
               )}
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Optional Post-Creation Guided Flow Modal */}
+      {postCreatePrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setPostCreatePrompt(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-[var(--foreground)]">
+                  {postCreatePrompt.kind === "subject"
+                    ? `Matière « ${postCreatePrompt.name} » créée`
+                    : `Chapitre « ${postCreatePrompt.name} » créé`}
+                </h3>
+                <p className={`mt-1 text-xs ${mutedTextCls}`}>
+                  {postCreatePrompt.kind === "subject"
+                    ? "Souhaitez-vous créer un chapitre ou ajouter directement un cours ?"
+                    : "Souhaitez-vous ajouter ou déposer un cours dès maintenant ?"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPostCreatePrompt(null)}
+                aria-label="Fermer"
+                className={`shrink-0 cursor-pointer rounded-full p-1 ${mutedTextCls} hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]`}
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div
+              className={`grid gap-2.5 ${
+                postCreatePrompt.kind === "subject"
+                  ? "grid-cols-3"
+                  : "grid-cols-2"
+              }`}
+            >
+              {postCreatePrompt.kind === "subject" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPostCreatePrompt(null);
+                    setAddChapterOpen(true);
+                  }}
+                  className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-2.5 py-3 text-center text-[11.5px] font-medium leading-tight text-[var(--foreground)] transition-all hover:bg-[var(--surface-elevated)] hover:scale-[1.02]"
+                >
+                  <span
+                    className="grid size-10 place-items-center rounded-xl"
+                    style={{
+                      backgroundColor: `${themeHex}20`,
+                      color: themeHex,
+                    }}
+                  >
+                    <Plus className="size-5" />
+                  </span>
+                  <span>Créer un chapitre</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPostCreatePrompt(null);
+                  handleOpenAddCourseModal("course");
+                }}
+                className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-2.5 py-3 text-center text-[11.5px] font-medium leading-tight text-[var(--foreground)] transition-all hover:bg-[var(--surface-elevated)] hover:scale-[1.02]"
+              >
+                <span
+                  className="grid size-10 place-items-center rounded-xl"
+                  style={{
+                    backgroundColor: `${themeHex}20`,
+                    color: themeHex,
+                  }}
+                >
+                  <Upload className="size-5" />
+                </span>
+                <span>Importer un PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPostCreatePrompt(null);
+                  setScanWorkspaceOpen(true);
+                }}
+                className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-2.5 py-3 text-center text-[11.5px] font-medium leading-tight text-[var(--foreground)] transition-all hover:bg-[var(--surface-elevated)] hover:scale-[1.02]"
+              >
+                <span
+                  className="grid size-10 place-items-center rounded-xl"
+                  style={{
+                    backgroundColor: `${themeHex}20`,
+                    color: themeHex,
+                  }}
+                >
+                  <Sparkles className="size-5" />
+                </span>
+                <span>Scanner un cours</span>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setPostCreatePrompt(null)}
+                className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
+              >
+                Plus tard
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

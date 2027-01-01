@@ -67,9 +67,7 @@ export function Settings2({
   ]);
 
   React.useEffect(() => {
-    setOpenGroups((prev) =>
-      prev.includes(activeId) ? prev : [...prev, activeId]
-    );
+    setOpenGroups(activeId ? [activeId] : []);
   }, [activeId]);
 
   const activeNav = navItems.find((item) => item.id === activeId);
@@ -130,7 +128,6 @@ export function Settings2({
 
               <nav aria-label={sidebarLabel}>
                 <Accordion
-                  multiple
                   value={openGroups}
                   onValueChange={setOpenGroups}
                   className="space-y-0.5"

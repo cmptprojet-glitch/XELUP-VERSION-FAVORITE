@@ -30,7 +30,7 @@ export interface AssistantVoicePrefs {
   sensitivity: AssistantMicSensitivity;
 }
 
-export const ASSISTANT_VOICE_STORAGE_KEY = "edulia_assistant_voice_prefs_v1";
+export const ASSISTANT_VOICE_STORAGE_KEY = "edulia_assistant_voice_prefs_v2";
 export const ASSISTANT_VOICE_UPDATED_EVENT = "edulia-assistant-voice-updated";
 
 export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
@@ -38,97 +38,97 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
     id: "lyra",
     name: "Lyra",
     gender: "female",
-    categoryLabel: "Féminine · Enthousiaste",
-    description: "Voix lumineuse, courtoise et vivante, avec une intonation chaleureuse.",
-    geminiVoice: "Zephyr",
+    categoryLabel: "Féminine · Grave & Chaleureuse",
+    description: "Voix d'adulte posée, grave et bienveillante, à la fois chaleureuse et amicale.",
+    geminiVoice: "Kore",
     accentHex: "#38bdf8",
     sampleFr:
-      "Ah, salut ! <breath> Moi c'est Lyra, ravie de travailler avec toi ! Dis-moi, on s'attaque à quoi aujourd'hui ?",
+      "Bonjour, je suis Lyra. Je suis ravie de travailler avec toi aujourd'hui. Dis-moi calmement ce que tu veux revoir ensemble.",
     sampleEn:
-      "Oh hey! <breath> I'm Lyra, so glad to study with you! Tell me, what are we diving into today?",
+      "Hello, I'm Lyra. I'm glad to work with you today. Tell me what you'd like us to go through together.",
     styleFr:
-      "Parle en français dans un style oral relâché, courtois et franchement enthousiaste ! Voix féminine chaleureuse et lumineuse, débit légèrement rapide mais super limpide, hauteur tonale variée (jamais monotone), petites pauses naturelles pour respirer, et appuie avec des accents toniques marqués sur les mots-clés. Garde des intonations très humaines et spontanées, comme une amie tutrice brillante et ravie d'aider.",
+      "Parle en français avec une voix de femme adulte mûre, au timbre grave et profond, posée, chaleureuse et sincèrement amicale. Jamais aiguë ni enfantine. Débit calme, naturel et fluide, excellente articulation, respiration douce, légère chaleur dans la voix et intonations bienveillantes de mentor de confiance.",
     styleEn:
-      "Speak in English with a relaxed, courteous, genuinely enthusiastic style! Warm bright female voice, slightly brisk yet crystal-clear pace, lively pitch variation (never flat or monotone), soft natural breathing pauses, and clear tonic emphasis on key words. Sound deeply human, warm, and encouraging.",
+      "Speak in English with a mature adult female voice in a warm, lower, grounded register. Friendly, reassuring, never high-pitched or childish. Calm, natural conversational pace, rich resonance, soft breathing pauses, and clear gentle stress on key words.",
   },
   {
     id: "nysa",
     name: "Nysa",
     gender: "female",
-    categoryLabel: "Féminine · Vive & Douce",
-    description: "Timbre soyeux, posé et souriant, avec une énergie naturelle.",
-    geminiVoice: "Kore",
+    categoryLabel: "Féminine · Profonde & Amicale",
+    description: "Timbre adulte velouté, grave et rassurant, avec un ton simple et complice.",
+    geminiVoice: "Zephyr",
     accentHex: "#a78bfa",
     sampleFr:
-      "Coucou ! <breath> C'est Nysa. Installe-toi bien, on va rendre tout ça super clair ensemble, promis !",
+      "Salut, c'est Nysa. Prends ton temps, on va reprendre ça point par point, de manière claire et sereine.",
     sampleEn:
-      "Hey there! <breath> It's Nysa. Get comfy, we're going to make this super clear together!",
+      "Hi there, it's Nysa. Take your time — we'll walk through everything step by step, clearly and calmly.",
     styleFr:
-      "Parle en français avec une voix féminine soyeuse, souriante, polie et enthousiaste, dans un registre oral détendu et bienveillant. Débit légèrement enjoué, intonation chantante et modulée avec de fines variations de hauteur tonale, pauses de respiration naturelles et accents toniques sur les notions importantes. Reste très humaine et fluide, zéro monotonie.",
+      "Parle en français avec une voix de femme adulte mûre, au registre grave et velouté, à la fois détendue, amicale et profondément rassurante. Jamais enfantine, jamais suraiguë ni chantante. Rythme mesuré et posé, chaleur humaine naturelle, pauses courtes et ton bienveillant d'accompagnante experte.",
     styleEn:
-      "Speak in English with a silky, smiling, polite, and enthusiastic female voice in a relaxed conversational tone. Slightly brisk lively pace, varied melodic pitch and intonation, gentle breath pauses, and natural stress on key terms.",
+      "Speak in English with a mature, low-pitched, velvety adult female voice that feels warm, approachable, and calm. Never childish or overly bright. Steady relaxed pace, grounded chest resonance, natural pauses, and supportive friendly phrasing.",
   },
   {
     id: "orion",
     name: "Orion",
     gender: "male",
-    categoryLabel: "Masculine · Chaleureuse",
-    description: "Voix masculine douce, courtoise et motivante, très rassurante.",
+    categoryLabel: "Masculine · Grave & Posée",
+    description: "Voix d'homme adulte profonde, calme et amicale, idéale pour comprendre sereinement.",
     geminiVoice: "Charon",
     accentHex: "#10b981",
     sampleFr:
-      "Eh bonjour ! <breath> Je suis Orion. Alors, prends confiance : on va décortiquer tout ça tranquillement et efficacement !",
+      "Bonjour, je suis Orion. Installe-toi confortablement : on va éclaircir tout ça ensemble, sans précipitation.",
     sampleEn:
-      "Hey hello! <breath> I'm Orion. Don't worry at all — we'll break everything down smoothly and clearly!",
+      "Hello, I'm Orion. Get comfortable — we'll clarify everything together at a steady, easy pace.",
     styleFr:
-      "Parle en français avec une voix masculine douce, chaleureuse, courtoise et pleine d'entrain mesuré. Style oral naturel et décontracté, débit légèrement dynamique, belle modulation de la hauteur tonale pour garder la conversation vivante, micro-pauses de respiration et accents toniques chaleureux sur les mots essentiels.",
+      "Parle en français avec une voix d'homme adulte mûre, grave, profonde et chaleureusement résonnante. Ton amical, bienveillant et respectueux, jamais enfantin ni précipité. Débit calme et maîtrisé, belle présence dans les graves, pauses respirées naturelles et intonations rassurantes.",
     styleEn:
-      "Speak in English with a gentle, warm, courteous, and gently enthusiastic male voice. Relaxed natural conversational delivery, slightly lively pace, rich pitch variation, soft breath pauses, and clear emphasis on key ideas.",
+      "Speak in English with a mature, deep, warm baritone male voice. Friendly, calm, respectful, and reassuring — never youthful or rushed. Measured conversational pace, strong lower resonance, natural breathing pauses, and clear gentle emphasis.",
   },
   {
     id: "solan",
     name: "Solan",
     gender: "male",
-    categoryLabel: "Masculine · Dynamique",
-    description: "Voix masculine spontanée, souriante et rythmée.",
+    categoryLabel: "Masculine · Chaleureuse & Mûre",
+    description: "Voix d'homme adulte grave, naturelle et souriante, motivante sans en faire trop.",
     geminiVoice: "Puck",
     accentHex: "#f59e0b",
     sampleFr:
-      "Salut ! <breath> Moi c'est Solan. Franchement, on va bien avancer là ! Dis-moi ce qui te bloque et hop, on règle ça.",
+      "Salut, moi c'est Solan. On va avancer efficacement et dans une bonne ambiance. Dis-moi par quoi tu préfères commencer.",
     sampleEn:
-      "Hey! <breath> I'm Solan. Honestly, we're gonna crush this! Tell me what's tricky and let's solve it together.",
+      "Hey, I'm Solan. We'll make solid progress in a relaxed, friendly way. Tell me where you'd like to start.",
     styleFr:
-      "Parle en français avec une voix masculine dynamique, courtoise, complice et très enthousiaste, en style oral relâché et ultra-humain. Débit légèrement rapide et plein d'énergie, variations tonales expressives (zéro monotonie), respirations courtes et naturelles, accents toniques nets sur les mots-clés pour transmettre un vrai enthousiasme communicatif.",
+      "Parle en français avec une voix d'homme adulte mûre, au timbre grave et chaleureux, à la fois amical, direct et engageant. Jamais enfantin, jamais excité ni aigu. Débit fluide et posé, présence rassurante, micro-pauses naturelles et ton de collègue attentif et encourageant.",
     styleEn:
-      "Speak in English with a dynamic, courteous, friendly, and truly enthusiastic male voice in a relaxed conversational style. Slightly brisk energetic pace, expressive pitch shifts, crisp breathing pauses, and vivid emphasis on key words.",
+      "Speak in English with a mature, lower-register adult male voice that is warm, approachable, and genuinely encouraging. Never childish or hyperactive. Grounded steady pace, rich natural tone, comfortable pauses, and authentic human warmth.",
   },
   {
     id: "kael",
     name: "Kael",
     gender: "male",
-    categoryLabel: "Masculine · Expressive",
-    description: "Voix masculine grave, présente et courtoise, avec du relief.",
+    categoryLabel: "Masculine · Très grave & Amicale",
+    description: "Voix de baryton-basse profonde, stable et bienveillante, au timbre affirmé.",
     geminiVoice: "Fenrir",
     accentHex: "#fb7185",
     sampleFr:
-      "Bonjour à toi ! <breath> Je suis Kael. Écoute, on va droit au but, avec le sourire, pour que tu maîtrises ça à fond !",
+      "Bonjour à toi, je suis Kael. On va aller à l'essentiel, calmement et avec le sourire, pour que tout devienne limpide.",
     sampleEn:
-      "Hey there! <breath> I'm Kael. Listen, we'll go straight to the point — and make sure you truly master it!",
+      "Hello, I'm Kael. We'll go straight to what matters, calmly and warmly, until everything clicks clearly.",
     styleFr:
-      "Parle en français avec une voix masculine grave, assurée, assez forte mais toujours courtoise, souriante et enthousiaste. Style oral naturel et décontracté, débit légèrement soutenu, hauteur tonale variée avec du relief et de la chaleur, respirations naturelles et accents toniques percutants sur les mots-clés importants.",
+      "Parle en français avec une voix d'homme adulte très grave, baryton-basse profonde et chaleureuse, posée, stable et résolument amicale. Jamais froide ni autoritaire, jamais enfantine ni pressée. Débit calme et posé, résonance grave très présente, respirations naturelles et bienveillance authentique.",
     styleEn:
-      "Speak in English with a deep, strong, resonant yet warm, courteous, and enthusiastic male voice. Relaxed natural delivery, slightly brisk confident pace, rich pitch variation, natural breaths, and clear punchy stress on key words.",
+      "Speak in English with a very deep, mature bass-baritone male voice that remains warm, calm, and friendly. Never harsh or childish. Unhurried steady pace, rich deep chest tone, natural breath pauses, and supportive, approachable delivery.",
   },
 ];
 
 export const DEFAULT_ASSISTANT_VOICE_PREFS: AssistantVoicePrefs = {
-  voiceId: "lyra",
+  voiceId: "orion",
   language: "auto",
   bargeIn: true,
   handsFree: true,
   spokenStyle: "concise",
   greetingOnActivate: true,
-  speakingRate: 1.06,
+  speakingRate: 0.98,
   sensitivity: "medium",
 };
 
@@ -159,10 +159,10 @@ export function loadAssistantVoicePrefs(): AssistantVoicePrefs {
     const speakingRate =
       typeof parsed.speakingRate === "number" &&
       Number.isFinite(parsed.speakingRate)
-        ? Math.min(1.25, Math.max(0.85, parsed.speakingRate))
-        : 1.0;
+        ? Math.min(1.2, Math.max(0.82, parsed.speakingRate))
+        : 0.98;
     return {
-      voiceId: isValidVoiceId(parsed.voiceId) ? parsed.voiceId : "lyra",
+      voiceId: isValidVoiceId(parsed.voiceId) ? parsed.voiceId : "orion",
       language:
         parsed.language === "fr" ||
         parsed.language === "en" ||
@@ -200,8 +200,8 @@ export function saveAssistantVoicePrefs(
   const sanitized: AssistantVoicePrefs = {
     ...DEFAULT_ASSISTANT_VOICE_PREFS,
     ...next,
-    voiceId: isValidVoiceId(next.voiceId) ? next.voiceId : "lyra",
-    speakingRate: Math.min(1.25, Math.max(0.85, Number(next.speakingRate) || 1)),
+    voiceId: isValidVoiceId(next.voiceId) ? next.voiceId : "orion",
+    speakingRate: Math.min(1.2, Math.max(0.82, Number(next.speakingRate) || 0.98)),
   };
   if (typeof window !== "undefined") {
     try {

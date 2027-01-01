@@ -28,7 +28,17 @@ interface StoredHttpResponse {
   lastAccessedAt: number;
 }
 
-type RateBucket = "api" | "ai" | "tts" | "transcribe" | "read";
+type RateBucket =
+  | "api"
+  | "ai"
+  | "chat"
+  | "studio"
+  | "tableau"
+  | "vision"
+  | "tools"
+  | "tts"
+  | "transcribe"
+  | "read";
 
 interface BucketConfig {
   max: number;
@@ -62,28 +72,63 @@ let guardInstalled = false;
  * interactive latency crisp.
  */
 const PRE_LIMITS: Record<RateBucket, BucketConfig> = {
-  api: { max: 80, windowMs: 60_000, minGapMs: 20, maxQueueWaitMs: 22_000 },
-  read: { max: 54, windowMs: 60_000, minGapMs: 20, maxQueueWaitMs: 16_000 },
+  api: { max: 42, windowMs: 60_000, minGapMs: 80, maxQueueWaitMs: 12_000 },
+  read: { max: 28, windowMs: 60_000, minGapMs: 100, maxQueueWaitMs: 10_000 },
   ai: {
-    max: 26,
+    max: 12,
     windowMs: 60_000,
-    minGapMs: 180,
+    minGapMs: 700,
     maxConcurrent: 2,
-    maxQueueWaitMs: 28_000,
+    maxQueueWaitMs: 16_000,
+  },
+  chat: {
+    max: 9,
+    windowMs: 60_000,
+    minGapMs: 900,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 16_000,
+  },
+  studio: {
+    max: 4,
+    windowMs: 60_000,
+    minGapMs: 1800,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 14_000,
+  },
+  tableau: {
+    max: 5,
+    windowMs: 60_000,
+    minGapMs: 1400,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 14_000,
+  },
+  vision: {
+    max: 4,
+    windowMs: 60_000,
+    minGapMs: 1800,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 14_000,
+  },
+  tools: {
+    max: 5,
+    windowMs: 60_000,
+    minGapMs: 1200,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 12_000,
   },
   transcribe: {
-    max: 24,
+    max: 5,
     windowMs: 60_000,
-    minGapMs: 180,
-    maxConcurrent: 2,
-    maxQueueWaitMs: 25_000,
+    minGapMs: 2200,
+    maxConcurrent: 1,
+    maxQueueWaitMs: 14_000,
   },
   tts: {
-    max: 14,
+    max: 5,
     windowMs: 60_000,
-    minGapMs: 850,
+    minGapMs: 2500,
     maxConcurrent: 1,
-    maxQueueWaitMs: 20_000,
+    maxQueueWaitMs: 12_000,
   },
 };
 
@@ -316,20 +361,25 @@ function noteServerRateLimit(bucket: RateBucket, res: Response): number {
   if (res.status !== 429) return 0;
   const retryHeader = res.headers.get("Retry-After");
   let retrySec = retryHeader ? Number(retryHeader) : 0;
-  if (Number.isFinite(retrySec) && retrySec > 0 && retrySec <= 4 && bucket !== "tts") {
-    const until = Date.now() + Math.ceil(retrySec) * 1000;
-    const prev = bucketCooldownUntil.get(bucket) ?? 0;
-    if (until > prev) bucketCooldownUntil.set(bucket, until);
-    return Math.ceil(retrySec);
-  }
   if (!Number.isFinite(retrySec) || retrySec <= 0) {
-    retrySec = bucket === "tts" ? 20 : bucket === "ai" ? 5 : 4;
+    retrySec = bucket === "tts" ? 30 : bucket === "read" || bucket === "api" ? 6 : 12;
   }
-  retrySec = Math.max(2, Math.min(60, Math.ceil(retrySec)));
+  retrySec = Math.max(4, Math.min(90, Math.ceil(retrySec)));
   const until = Date.now() + retrySec * 1000;
   const prev = bucketCooldownUntil.get(bucket) ?? 0;
   if (until > prev) {
     bucketCooldownUntil.set(bucket, until);
+  }
+  if (
+    bucket === "chat" ||
+    bucket === "studio" ||
+    bucket === "tableau" ||
+    bucket === "vision" ||
+    bucket === "tools"
+  ) {
+    const aiUntil = Date.now() + Math.min(retrySec, 8) * 1000;
+    const prevAi = bucketCooldownUntil.get("ai") ?? 0;
+    if (aiUntil > prevAi) bucketCooldownUntil.set("ai", aiUntil);
   }
   return retrySec;
 }
@@ -377,11 +427,40 @@ function buildResponseFromEntry(
   });
 }
 
+function resolveAiEnvBucket(pathname: string): RateBucket {
+  if (pathname.startsWith("/api/chat")) return "chat";
+  if (
+    pathname.startsWith("/api/flashcards/generate") ||
+    pathname.startsWith("/api/learning/")
+  ) {
+    return "studio";
+  }
+  if (pathname.startsWith("/api/tableau/")) return "tableau";
+  if (
+    pathname.startsWith("/api/scanner/") ||
+    pathname.startsWith("/api/handwriting/") ||
+    pathname.startsWith("/api/media/") ||
+    pathname.startsWith("/api/documents/summarize")
+  ) {
+    return "vision";
+  }
+  if (
+    pathname.startsWith("/api/explain") ||
+    pathname.startsWith("/api/voice-summary") ||
+    pathname.startsWith("/api/tasks/auto") ||
+    pathname.startsWith("/api/annals/")
+  ) {
+    return "tools";
+  }
+  return "ai";
+}
+
 function classifyApiPath(
   pathname: string,
   method: string
 ): {
   bucket: RateBucket;
+  isAiEnv: boolean;
   cacheTtlMs: number;
   staleTtlMs: number;
   persist: boolean;
@@ -390,6 +469,7 @@ function classifyApiPath(
   if (pathname.startsWith("/api/tts")) {
     return {
       bucket: "tts",
+      isAiEnv: false,
       cacheTtlMs: pathname === "/api/tts-stream" ? 0 : 60 * 60_000,
       staleTtlMs: 0,
       persist: false,
@@ -397,18 +477,24 @@ function classifyApiPath(
     };
   }
   if (method === "GET") {
+    const isModels = pathname.startsWith("/api/models");
     return {
       bucket: "read",
-      cacheTtlMs: 120_000,
-      staleTtlMs: 600_000,
+      isAiEnv: false,
+      cacheTtlMs: isModels ? 5 * 60_000 : 120_000,
+      staleTtlMs: isModels ? 30 * 60_000 : 10 * 60_000,
       persist: true,
       maxBodyForCache: 0,
     };
   }
   for (const cfg of CACHEABLE_POST_TTL_MS) {
     if (pathname.startsWith(cfg.prefix)) {
+      const envBucket = pathname.startsWith("/api/tts")
+        ? "tts"
+        : resolveAiEnvBucket(pathname);
       return {
-        bucket: pathname.startsWith("/api/tts") ? "tts" : "ai",
+        bucket: envBucket,
+        isAiEnv: envBucket !== "tts",
         cacheTtlMs: cfg.ttlMs,
         staleTtlMs: 0,
         persist: Boolean(cfg.persist),
@@ -419,6 +505,7 @@ function classifyApiPath(
   if (pathname.startsWith("/api/transcribe")) {
     return {
       bucket: "transcribe",
+      isAiEnv: false,
       cacheTtlMs: 0,
       staleTtlMs: 0,
       persist: false,
@@ -427,7 +514,8 @@ function classifyApiPath(
   }
   const isAi = AI_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   return {
-    bucket: isAi ? "ai" : "api",
+    bucket: isAi ? resolveAiEnvBucket(pathname) : "api",
+    isAiEnv: isAi,
     cacheTtlMs: 0,
     staleTtlMs: 0,
     persist: false,
@@ -543,10 +631,8 @@ export async function apiFetch(
     (typeof input !== "string" && !(input instanceof URL) ? input.method : "GET")
   ).toUpperCase();
 
-  const { bucket, cacheTtlMs, staleTtlMs, persist, maxBodyForCache } = classifyApiPath(
-    parsedUrl.pathname,
-    method
-  );
+  const { bucket, isAiEnv, cacheTtlMs, staleTtlMs, persist, maxBodyForCache } =
+    classifyApiPath(parsedUrl.pathname, method);
 
   const bodyStr = typeof init?.body === "string" ? init.body : null;
   const dedupKey =
@@ -652,10 +738,16 @@ export async function apiFetch(
     );
   }
 
-  // 4) Progressively acquire a paced slot (skip redundant api queue hop if already clear)
+  // 4) Progressively acquire paced slots (per-environment + global AI + API)
   const slot = await acquireBucketSlot(bucket, init?.signal);
   if (!slot.ok) {
     return makeThrottledResponse(slot.retryAfterSeconds, slot.reason);
+  }
+  if (isAiEnv && bucket !== "ai") {
+    const aiSlot = await acquireBucketSlot("ai", init?.signal);
+    if (!aiSlot.ok) {
+      return makeThrottledResponse(aiSlot.retryAfterSeconds, aiSlot.reason);
+    }
   }
   if (bucket !== "api" && computeWaitMsForBucket("api").waitMs > 0) {
     const apiSlot = await acquireBucketSlot("api", init?.signal);
@@ -665,6 +757,7 @@ export async function apiFetch(
   }
 
   recordClientRequest("api");
+  if (isAiEnv && bucket !== "ai") recordClientRequest("ai");
   if (bucket !== "api") recordClientRequest(bucket);
 
   const tracksConcurrency =
@@ -672,20 +765,16 @@ export async function apiFetch(
   if (tracksConcurrency) {
     activeConcurrent.set(bucket, (activeConcurrent.get(bucket) ?? 0) + 1);
   }
+  if (isAiEnv && bucket !== "ai") {
+    activeConcurrent.set("ai", (activeConcurrent.get("ai") ?? 0) + 1);
+  }
 
   const executePromise = (async (): Promise<Response> => {
     try {
-      let res = await baseFetch(input, init);
+      const res = await baseFetch(input, init);
       if (res.status === 429) {
-        const retrySec = noteServerRateLimit(bucket, res);
-        // Transparent single retry for brief concurrency/pacing 429s on non-TTS calls
-        if (bucket !== "tts" && retrySec > 0 && retrySec <= 4) {
-          await sleepAbortable(retrySec * 1000 + 120, init?.signal);
-          res = await baseFetch(input, init);
-          if (res.status === 429) {
-            noteServerRateLimit(bucket, res);
-          }
-        }
+        // Record cooldown immediately — never auto-retry on 429 to avoid amplifying rate-limit storms
+        noteServerRateLimit(bucket, res);
       }
       if (cacheKey && res.ok) {
         const contentType = res.headers.get("Content-Type") || "";
@@ -720,6 +809,10 @@ export async function apiFetch(
       if (tracksConcurrency) {
         const next = Math.max(0, (activeConcurrent.get(bucket) ?? 1) - 1);
         activeConcurrent.set(bucket, next);
+      }
+      if (isAiEnv && bucket !== "ai") {
+        const nextAi = Math.max(0, (activeConcurrent.get("ai") ?? 1) - 1);
+        activeConcurrent.set("ai", nextAi);
       }
       if (dedupKey) {
         inFlightHttp.delete(dedupKey);

@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   ArrowUpRight,
+  CheckSquare,
   ChevronUp,
   Circle,
   Diamond,
@@ -1164,24 +1165,39 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = React.memo(
                   {TOOL_BUTTONS.map(({ value: tVal, icon: IconComp }) => {
                     const active = tool === tVal;
                     return (
-                      <button
-                        key={tVal}
-                        type="button"
-                        title={labels.tools[tVal]}
-                        aria-label={labels.tools[tVal]}
-                        aria-pressed={active}
-                        onClick={() => setTool(tVal)}
-                        style={
-                          active
-                            ? { backgroundColor: accentHex, color: "#0b0d12" }
-                            : undefined
-                        }
-                        className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors ${
-                          active ? "font-semibold shadow-xs" : bubbleBtnHover
-                        }`}
-                      >
-                        <IconComp className="size-3.5" />
-                      </button>
+                      <React.Fragment key={tVal}>
+                        <button
+                          type="button"
+                          title={labels.tools[tVal]}
+                          aria-label={labels.tools[tVal]}
+                          aria-pressed={active}
+                          onClick={() => setTool(tVal)}
+                          style={
+                            active
+                              ? { backgroundColor: accentHex, color: "#0b0d12" }
+                              : undefined
+                          }
+                          className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors ${
+                            active ? "font-semibold shadow-xs" : bubbleBtnHover
+                          }`}
+                        >
+                          <IconComp className="size-3.5" />
+                        </button>
+                        {tVal === "select" && (
+                          <button
+                            type="button"
+                            title="Tout sélectionner"
+                            aria-label="Tout sélectionner"
+                            onClick={() => {
+                              engineRef.current?.selectAll();
+                              setTool("hand");
+                            }}
+                            className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors ${bubbleBtnHover}`}
+                          >
+                            <CheckSquare className="size-3.5" />
+                          </button>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </div>

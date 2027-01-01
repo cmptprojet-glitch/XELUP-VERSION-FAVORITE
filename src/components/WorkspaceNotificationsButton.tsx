@@ -236,13 +236,30 @@ export const WorkspaceNotificationsButton: React.FC<
   }, [open]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("xelup-notif-open-change", { detail: { open } })
+      );
+    }
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+    };
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("xelup-notif-open-change", { detail: { open: false } })
+        );
+      }
+    };
+  }, []);
 
   const markAsRead = (id: string) => {
     setReadIds((prev) => {
@@ -273,25 +290,27 @@ export const WorkspaceNotificationsButton: React.FC<
 
   const vortexItems = useMemo<VortexNotificationItem[]>(
     () =>
-      notifications.map((item) => ({
-        id: item.id,
-        app: item.appLabel,
-        time: item.timeLabel,
-        title: item.title,
-        body: item.subtitle,
-        hue: item.hue,
-        icon: item.iconPath,
-        unread: !readIds.has(item.id),
-        onClick: () => {
-          markAsRead(item.id);
-          setOpen(false);
-          if (item.action) {
-            item.action();
-          } else {
-            onSelectNav(item.targetNav);
-          }
-        },
-      })),
+      notifications
+        .filter((item) => !readIds.has(item.id))
+        .map((item) => ({
+          id: item.id,
+          app: item.appLabel,
+          time: item.timeLabel,
+          title: item.title,
+          body: item.subtitle,
+          hue: item.hue,
+          icon: item.iconPath,
+          unread: true,
+          onClick: () => {
+            markAsRead(item.id);
+            setOpen(false);
+            if (item.action) {
+              item.action();
+            } else {
+              onSelectNav(item.targetNav);
+            }
+          },
+        })),
     [notifications, onSelectNav, readIds]
   );
 

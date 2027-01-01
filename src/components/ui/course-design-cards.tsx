@@ -321,7 +321,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
               : "0 1px 12px rgba(0, 0, 0, 0.35), 0 18px 36px -20px rgba(0, 0, 0, 0.75)",
       }}
       className={`card ${colorClass} relative flex w-full flex-col justify-between overflow-hidden border transition-transform duration-200 hover:-translate-y-0.5 ${
-        compact ? "h-full min-h-0 rounded-[22px]" : "h-[322px] rounded-[30px]"
+        compact ? "h-full min-h-0 rounded-[20px]" : "h-[282px] rounded-[24px]"
       } ${
         effectiveCardClick ? "cursor-pointer" : ""
       } ${isLight ? "text-[#12141a]" : "text-white"}`}
@@ -329,7 +329,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
       {/* Card Header */}
       <div
         className={`card-header flex min-w-0 shrink-0 items-center justify-between gap-2 ${
-          compact ? "px-3.5 pt-3 pb-1" : "px-6 pt-6 pb-2"
+          compact ? "px-3.5 pt-3 pb-1" : "px-5 pt-4.5 pb-1.5"
         }`}
       >
         <div
@@ -545,14 +545,14 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
       {/* Card Body */}
       <div
         className={`card-body flex min-h-0 w-full min-w-0 flex-1 flex-col items-center justify-center overflow-hidden text-center ${
-          compact ? "px-3.5 py-1.5" : "px-5 py-3.5"
+          compact ? "px-3.5 py-1.5" : "px-4 py-2.5"
         }`}
       >
         <h3
           className={`w-full min-w-0 font-semibold tracking-tight ${
             compact
-              ? "text-[13.5px] leading-snug"
-              : "text-[18.5px] leading-snug"
+              ? "text-[13px] leading-snug"
+              : "text-[16.5px] leading-snug"
           } ${
             isLight ? "text-[#12141a]" : "text-white"
           }`}
@@ -563,7 +563,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
           className={`w-full min-w-0 font-semibold ${
             compact
               ? "mt-0.5 text-[11px]"
-              : "mt-1 text-[13.5px]"
+              : "mt-1 text-[12.5px]"
           }`}
           style={{ color: palette.accent }}
         >
@@ -571,7 +571,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
         </div>
 
         {!hideProgress && (
-          <div className={`progress w-full min-w-0 text-left ${compact ? "mt-2" : "mt-6"}`}>
+          <div className={`progress w-full min-w-0 text-left ${compact ? "mt-2" : "mt-4"}`}>
             <div className="flex min-w-0 items-center justify-between gap-2">
               <span
                 className={`block min-w-0 truncate font-semibold ${
@@ -624,7 +624,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
       {/* Card Footer */}
       <div
         className={`card-footer flex shrink-0 items-center justify-between gap-2 border-t ${
-          compact ? "px-3.5 py-2" : "px-6 py-4"
+          compact ? "px-3.5 py-2" : "px-5 py-3"
         }`}
         style={{
           borderColor: isLight ? "rgba(18, 20, 26, 0.08)" : "#28272d",
@@ -645,7 +645,7 @@ export const CourseDesignCard: React.FC<CourseCardProps> = ({
             borderColor: `rgba(${subjectRgb[0]}, ${subjectRgb[1]}, ${subjectRgb[2]}, ${isLight ? 0.3 : 0.38})`,
           }}
           className={`btn-add inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border font-semibold whitespace-nowrap transition-transform duration-150 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25 ${
-            compact ? "h-7 px-2.5 text-[11px]" : "h-9 px-3.5 text-xs"
+            compact ? "h-7 px-2.5 text-[11px]" : "h-8 px-3 text-[11.5px]"
           }`}
         >
           {isValidated ? (

@@ -4,11 +4,9 @@ import React, {
   useEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Archive,
   ArrowUpRight,
   Award,
   BarChart3,
@@ -23,15 +21,10 @@ import {
   HelpCircle,
   LayoutGrid,
   MessageSquare,
-  Pause,
   PenTool,
-  Play,
   Plus,
   RotateCcw,
   Sparkles,
-  StickyNote,
-  Target,
-  Timer,
   X,
 } from "lucide-react";
 import { format } from "date-fns";
@@ -47,10 +40,9 @@ import {
 } from "./ui/coverflow-carousel";
 import { PagedCarousel } from "./ui/paged-carousel";
 import {
-  TaskProgressCard,
-  type TaskItem,
-  type TaskSubjectPill,
-} from "./ui/task-progress-card";
+  VerificationSteps,
+  type VerificationTaskStep,
+} from "./ui/verification-steps";
 import {
   CourseDesignCard,
   type CourseCardData,
@@ -86,18 +78,7 @@ import {
   type SidebarThemePalette,
 } from "../types/sidebarTheme";
 import { type ColorThemeMode } from "../types/themeMode";
-import {
-  getLengthsForState,
-  getPomodoroRemainingSeconds,
-  getPomodoroStoreSnapshot,
-  setPomodoroConcentrationOpen,
-  subscribePomodoroStore,
-  togglePomodoroRunning,
-} from "../lib/pomodoroStore";
-import {
-  buildOverviewWorkspaceSummary,
-  type SmartFocusRecommendation,
-} from "../lib/smartFocusRecommendation";
+import { buildOverviewWorkspaceSummary } from "../lib/smartFocusRecommendation";
 import { type LearningZoneId } from "./LearningSpace";
 import { MarqueeText } from "./ui/marquee-text";
 import {
@@ -108,10 +89,6 @@ import {
 } from "../lib/progressionStore";
 import FluidOrb from "./ui/fluid-orb";
 import { LevelUpTrendBadge } from "./ui/LevelUpTrendBadge";
-import {
-  IntervalRingTimer,
-  resolveIntervalColors,
-} from "./ui/interval-ring-timer";
 
 export interface OverviewWidgetsDashboardProps {
   kanbanCards: KanbanCard[];
@@ -137,7 +114,6 @@ export interface OverviewWidgetsDashboardProps {
 }
 
 const OVERVIEW_LAYOUT_STORAGE_KEY = "atelier_noir_overview_widgets_layout_v2";
-const OVERVIEW_QUICK_NOTE_STORAGE_KEY = "atelier_noir_overview_quick_note_v1";
 
 interface WidgetCatalogEntry {
   id: string;
@@ -149,24 +125,6 @@ interface WidgetCatalogEntry {
 }
 
 const WIDGET_CATALOG: WidgetCatalogEntry[] = [
-  {
-    id: "priority-objective",
-    label: "Objectif prioritaire",
-    description:
-      "Votre prochaine action prioritaire et accès direct à vos fiches, quiz, flashcards et annales.",
-    category: "productivite",
-    defaultSize: "wide",
-    icon: Target,
-  },
-  {
-    id: "focus-timer",
-    label: "Chronomètre intelligent",
-    description:
-      "Priorise automatiquement la matière idéale selon tâches, agenda et cartes.",
-    category: "productivite",
-    defaultSize: "wide",
-    icon: Timer,
-  },
   {
     id: "tasks",
     label: "Tâches & priorités",
@@ -230,33 +188,6 @@ const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     icon: BarChart3,
   },
   {
-    id: "annals",
-    label: "Annales d'examen",
-    description:
-      "Sujets d'examens officiels et vos sujets mis en favoris.",
-    category: "cours",
-    defaultSize: "sm",
-    icon: Archive,
-  },
-  {
-    id: "fiches",
-    label: "Fiches de révision",
-    description:
-      "Dernières fiches créées ou éditées pour réviser avant un contrôle.",
-    category: "cours",
-    defaultSize: "sm",
-    icon: FileText,
-  },
-  {
-    id: "quizzes",
-    label: "Quiz & scores",
-    description:
-      "Vos meilleurs scores aux quiz et entraînements à consolider.",
-    category: "suivi",
-    defaultSize: "sm",
-    icon: HelpCircle,
-  },
-  {
     id: "progression",
     label: "Progression",
     description:
@@ -265,20 +196,9 @@ const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     defaultSize: "sm",
     icon: Flame,
   },
-  {
-    id: "quick-notes",
-    label: "Bloc-notes rapide",
-    description:
-      "Notez immédiatement une formule, une idée ou un rappel de révision.",
-    category: "productivite",
-    defaultSize: "wide",
-    icon: StickyNote,
-  },
 ];
 
 const DEFAULT_OVERVIEW_WIDGETS: WidgetItem[] = [
-  { id: "priority-objective", size: "wide", label: "Objectif prioritaire" },
-  { id: "focus-timer", size: "wide", label: "Chronomètre intelligent" },
   { id: "tasks", size: "wide", label: "Tâches & priorités" },
   { id: "schedule", size: "wide", label: "Emploi du temps" },
   { id: "subjects", size: "wide", label: "Matières & cours" },
@@ -287,7 +207,6 @@ const DEFAULT_OVERVIEW_WIDGETS: WidgetItem[] = [
   { id: "tableau", size: "sm", label: "Tableau interactif" },
   { id: "learning", size: "wide", label: "Espace d'apprentissage" },
   { id: "analytics", size: "sm", label: "Analytics & régularité" },
-  { id: "annals", size: "sm", label: "Annales d'examen" },
 ];
 
 const VALID_SIZES = new Set<WidgetSize>(["sm", "wide", "tall", "lg"]);
@@ -357,18 +276,6 @@ function loadSavedWidgetLayout(): WidgetItem[] {
         else finalLayout.push(entry);
         localStorage.setItem(progFlag, "1");
       }
-      const priorityFlag = "atelier_noir_overview_priority_obj_added_v1";
-      if (
-        !seen.has("priority-objective") &&
-        localStorage.getItem(priorityFlag) !== "1"
-      ) {
-        finalLayout.unshift({
-          id: "priority-objective",
-          size: "wide",
-          label: "Objectif prioritaire",
-        });
-        localStorage.setItem(priorityFlag, "1");
-      }
     } catch {
       // ignore storage errors
     }
@@ -389,21 +296,6 @@ function saveWidgetLayout(items: WidgetItem[]) {
   }
 }
 
-function loadQuickNote(): string {
-  try {
-    return localStorage.getItem(OVERVIEW_QUICK_NOTE_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function formatClock(seconds: number): string {
-  const safe = Math.max(0, Math.ceil(seconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
 export const OverviewWidgetsDashboard: React.FC<
   OverviewWidgetsDashboardProps
 > = ({
@@ -422,7 +314,6 @@ export const OverviewWidgetsDashboard: React.FC<
   onNewChatSession,
   onStartVoiceChat,
   onToggleTaskDone,
-  onLaunchSmartFocus,
 }) => {
   const actionColors = useMemo(
     () => getThemeActionColors(themePalette, themeMode),
@@ -434,7 +325,6 @@ export const OverviewWidgetsDashboard: React.FC<
     loadSavedWidgetLayout()
   );
   const [gridResetVersion, setGridResetVersion] = useState(0);
-  const [selectedFocusIndex, setSelectedFocusIndex] = useState(0);
   const [bankOpen, setBankOpen] = useState(false);
   const [pendingDeleteWidget, setPendingDeleteWidget] = useState<{
     id: string;
@@ -447,32 +337,6 @@ export const OverviewWidgetsDashboard: React.FC<
   const [bankCategory, setBankCategory] = useState<
     "all" | WidgetCatalogEntry["category"]
   >("all");
-  const [quickNote, setQuickNote] = useState<string>(() => loadQuickNote());
-
-  const handleQuickNoteChange = (val: string) => {
-    setQuickNote(val);
-    try {
-      localStorage.setItem(OVERVIEW_QUICK_NOTE_STORAGE_KEY, val);
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  // Subscribe to shared Pomodoro timer store
-  const pomodoro = useSyncExternalStore(
-    subscribePomodoroStore,
-    getPomodoroStoreSnapshot,
-    getPomodoroStoreSnapshot
-  );
-
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const isTimerRunning = pomodoro.endsAt !== null;
-
-  useEffect(() => {
-    if (!isTimerRunning) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, [isTimerRunning]);
 
   const [subjectFolders, setSubjectFolders] = useState<SubjectFolder[]>(() =>
     loadSubjects()
@@ -532,22 +396,6 @@ export const OverviewWidgetsDashboard: React.FC<
       }),
     [kanbanCards, calendarData, sessions, xp, level, xpProgressPercent]
   );
-
-  const alternatives = summary.focusPlan.alternatives;
-  const safeFocusIndex =
-    selectedFocusIndex < alternatives.length ? selectedFocusIndex : 0;
-  const activeSmartTarget: SmartFocusRecommendation =
-    alternatives[safeFocusIndex] ?? summary.focusPlan.primary;
-
-  const lengths = getLengthsForState(
-    pomodoro.focusMinutes,
-    pomodoro.breakMinutes
-  );
-  const modeTotalSeconds = lengths[pomodoro.mode] * 60;
-  const remainingSeconds = getPomodoroRemainingSeconds(pomodoro, nowMs);
-  const isTimerMidSession =
-    isTimerRunning ||
-    (remainingSeconds > 0 && remainingSeconds < modeTotalSeconds - 1);
 
   const isCustomLayout = useMemo(
     () =>
@@ -641,438 +489,59 @@ export const OverviewWidgetsDashboard: React.FC<
     [widgetItems]
   );
 
-  const totalDueFlashcards = useMemo(
-    () =>
-      flashcardDecks.reduce(
-        (sum, deck) => sum + deck.cards.filter((c) => isCardDue(c)).length,
-        0
-      ),
-    [flashcardDecks]
-  );
-
-  const primaryObjective = useMemo(() => {
-    if (totalDueFlashcards > 0) {
-      return {
-        category: "Mémorisation espacée",
-        title: `${totalDueFlashcards} flashcard${totalDueFlashcards > 1 ? "s" : ""} à réviser aujourd'hui`,
-        context: "Consolidation active FSRS",
-        ctaLabel: "Commencer la révision",
-        onLaunch: () => onOpenLearningZone("flashcards"),
-      };
-    }
-    const pendingQuiz = quizzes.find((q) => (q.attemptsCount || 0) === 0);
-    if (pendingQuiz) {
-      return {
-        category: pendingQuiz.subject,
-        title: pendingQuiz.title,
-        context: `${pendingQuiz.questions.length} questions · ${pendingQuiz.durationMinutes} min · Vérification active`,
-        ctaLabel: "Lancer le quiz",
-        onLaunch: () => onOpenLearningZone("quiz"),
-      };
-    }
-    return {
-      category: activeSmartTarget.subject,
-      title: activeSmartTarget.taskTitle,
-      context: `${activeSmartTarget.recommendedMinutes} min conseillées · ${activeSmartTarget.reasons.slice(0, 2).join(" · ") || "Priorité du jour"}`,
-      ctaLabel: "Commencer la session",
-      onLaunch: () =>
-        onLaunchSmartFocus({
-          taskId: activeSmartTarget.taskId,
-          task: activeSmartTarget.taskTitle,
-          durationMinutes: activeSmartTarget.recommendedMinutes,
-        }),
-    };
-  }, [
-    totalDueFlashcards,
-    quizzes,
-    activeSmartTarget,
-    onOpenLearningZone,
-    onLaunchSmartFocus,
-  ]);
-
   const renderWidget = (item: WidgetItem, size: WidgetSize) => {
     const isWide = size === "wide" || size === "lg";
     const isTall = size === "tall" || size === "lg";
     const isLarge = size === "lg";
 
     switch (item.id) {
-      case "priority-objective": {
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2.5 p-4 pb-6 @[340px]:p-5 @[340px]:pb-6">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="flex size-7 shrink-0 items-center justify-center rounded-lg"
-                  style={{
-                    backgroundColor: `rgba(${actionColors.edgeCss}, 0.14)`,
-                    color: actionColors.accentHex,
-                  }}
-                >
-                  <Target className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--foreground-muted)]">
-                    <span style={{ color: actionColors.accentHex }}>
-                      Objectif prioritaire
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{primaryObjective.category}</span>
-                  </div>
-                </div>
-              </div>
-            </header>
-
-            <div className="flex min-h-0 flex-1 flex-col justify-between gap-2.5">
-              <div className="min-w-0">
-                <h2 className="line-clamp-2 text-[15px] font-semibold tracking-tight text-[var(--foreground)] @[380px]:text-[17px]">
-                  {primaryObjective.title}
-                </h2>
-                <p className="mt-1 line-clamp-1 text-[11.5px] text-[var(--foreground-muted)]">
-                  {primaryObjective.context}
-                </p>
-              </div>
-
-              {(isWide || isTall) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-no-drag="true"
-                    onClick={() => onOpenLearningZone("fiches")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--foreground)] hover:border-[var(--border-strong)]"
-                  >
-                    <FileText className="size-3 text-[var(--foreground-muted)]" />
-                    <span>Fiches ({revisionSheets.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-no-drag="true"
-                    onClick={() => onOpenLearningZone("quiz")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--foreground)] hover:border-[var(--border-strong)]"
-                  >
-                    <HelpCircle className="size-3 text-[var(--foreground-muted)]" />
-                    <span>Quiz ({quizzes.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-no-drag="true"
-                    onClick={() => onOpenLearningZone("flashcards")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--foreground)] hover:border-[var(--border-strong)]"
-                  >
-                    <BookOpen className="size-3 text-[var(--foreground-muted)]" />
-                    <span>
-                      Flashcards{" "}
-                      {totalDueFlashcards > 0
-                        ? `(${totalDueFlashcards})`
-                        : `(${flashcardDecks.length})`}
-                    </span>
-                  </button>
-                  {isLarge && (
-                    <button
-                      type="button"
-                      data-no-drag="true"
-                      onClick={() => onNavigate("annals")}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--foreground)] hover:border-[var(--border-strong)]"
-                    >
-                      <Archive className="size-3 text-[var(--foreground-muted)]" />
-                      <span>Annales</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end">
-                <button
-                  type="button"
-                  data-no-drag="true"
-                  onClick={primaryObjective.onLaunch}
-                  style={{
-                    backgroundColor: actionColors.buttonBg,
-                    color: actionColors.buttonText,
-                  }}
-                  className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-semibold shadow-sm transition-opacity hover:opacity-90"
-                >
-                  <Play className="size-3.5 fill-current" />
-                  <span>{primaryObjective.ctaLabel}</span>
-                </button>
-              </div>
-            </div>
-          </section>
-        );
-      }
-
-      case "focus-timer": {
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2.5 p-4 pb-7 @[360px]:p-5 @[360px]:pb-7">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="flex size-7 shrink-0 items-center justify-center rounded-lg"
-                  style={{
-                    backgroundColor: `rgba(${actionColors.edgeCss}, 0.14)`,
-                    color: actionColors.accentHex,
-                  }}
-                >
-                  <Timer className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                    {isTimerMidSession
-                      ? "Session en cours"
-                      : "Focus intelligent"}
-                  </h2>
-                  <p className="truncate text-[11px] text-[var(--foreground-muted)]">
-                    {isTimerMidSession
-                      ? pomodoro.mode === "focus"
-                        ? "Concentration"
-                        : "Pause"
-                      : summary.focusPlan.activeFactorsSummary}
-                  </p>
-                </div>
-              </div>
-
-              {!isTimerMidSession && isWide && alternatives.length > 1 && (
-                <div className="flex shrink-0 items-center gap-1">
-                  {alternatives.slice(0, 3).map((rec, idx) => {
-                    const active = idx === safeFocusIndex;
-                    return (
-                      <button
-                        key={rec.id}
-                        type="button"
-                        onClick={() => setSelectedFocusIndex(idx)}
-                        title={rec.subject}
-                        className={`whitespace-nowrap shrink-0 cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                          active
-                            ? "bg-[var(--surface-elevated)] text-[var(--foreground)] ring-1 ring-[var(--border-strong)]"
-                            : "text-[var(--foreground-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
-                        }`}
-                      >
-                        {rec.subject.split(/[\s/&·-]/)[0]}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </header>
-
-            {isTimerMidSession ? (() => {
-              const { focusHex, breakHex } = resolveIntervalColors(
-                themePalette,
-                themeMode === "light",
-                actionColors.accentHex
-              );
-              const timerProg =
-                modeTotalSeconds > 0
-                  ? Math.max(0, Math.min(1, remainingSeconds / modeTotalSeconds))
-                  : 0;
-              return (
-              <div
-                className={`flex min-h-0 flex-1 ${
-                  isTall
-                    ? "flex-col justify-between gap-3"
-                    : "items-center justify-between gap-4"
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-3.5">
-                  <IntervalRingTimer
-                    mode={pomodoro.mode}
-                    progress={timerProg}
-                    currentRound={pomodoro.round}
-                    totalRounds={pomodoro.rounds}
-                    focusMinutes={pomodoro.focusMinutes}
-                    breakMinutes={pomodoro.breakMinutes}
-                    focusColor={focusHex}
-                    breakColor={breakHex}
-                    size={76}
-                    compact
-                    showLegend={false}
-                    trackColor="var(--surface-subtle)"
-                    className="w-16 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="font-mono text-[30px] font-semibold leading-none tracking-tight text-[var(--foreground)] tabular-nums @[420px]:text-[36px]">
-                      {formatClock(remainingSeconds)}
-                    </div>
-                    <p className="mt-1.5 truncate text-[12.5px] font-medium text-[var(--foreground-muted)]">
-                      {pomodoro.task || activeSmartTarget.taskTitle}
-                    </p>
-                    {isTall && (
-                      <p className="mt-1 text-[11px] text-[var(--foreground-faint)] tabular-nums">
-                        Objectif du jour : {summary.analytics.todayRounds} session
-                        {summary.analytics.todayRounds > 1 ? "s" : ""} ·{" "}
-                        {summary.analytics.todayMinutes} min
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      togglePomodoroRunning({ allowWithoutTask: true })
-                    }
-                    className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-transform active:scale-[0.98]"
-                    style={{
-                      backgroundColor: actionColors.buttonBg,
-                      color: actionColors.buttonText,
-                    }}
-                  >
-                    {isTimerRunning ? (
-                      <>
-                        <Pause className="size-3.5" />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="size-3.5" />
-                        Reprendre
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPomodoroConcentrationOpen(true)}
-                    className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-elevated)]"
-                  >
-                    Plein écran
-                  </button>
-                </div>
-              </div>
-              );
-            })() : (
-              <div className="flex min-h-0 flex-1 flex-col justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: activeSmartTarget.colorHex }}
-                    />
-                    <span className="truncate text-[12px] font-semibold text-[var(--foreground)]">
-                      {activeSmartTarget.subject}
-                    </span>
-                    <span className="text-[11px] text-[var(--foreground-faint)] tabular-nums">
-                      · {activeSmartTarget.recommendedMinutes} min
-                    </span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-[14px] font-semibold tracking-tight text-[var(--foreground)]">
-                    {activeSmartTarget.taskTitle}
-                  </p>
-                  <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--foreground-muted)]">
-                    {activeSmartTarget.reasons.slice(0, isLarge ? 3 : 2).join(" · ")}
-                  </p>
-                </div>
-
-                {isTall && alternatives.length > 1 && (
-                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-faint)]">
-                      Autres suggestions intelligentes
-                    </span>
-                    {alternatives.slice(0, isLarge ? 4 : 3).map((rec, idx) => (
-                      <button
-                        key={rec.id}
-                        type="button"
-                        onClick={() => setSelectedFocusIndex(idx)}
-                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11.5px] transition-colors ${
-                          idx === safeFocusIndex
-                            ? "bg-[var(--surface-elevated)] font-medium text-[var(--foreground)]"
-                            : "text-[var(--foreground-muted)] hover:bg-[var(--surface-subtle)]"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: rec.colorHex }}
-                          />
-                          <span className="truncate">{rec.subject}</span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums">
-                          {rec.recommendedMinutes}m
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-2">
-                  {isWide && (
-                    <span className="text-[11px] text-[var(--foreground-faint)] tabular-nums">
-                      {summary.analytics.todayRounds} cycle
-                      {summary.analytics.todayRounds > 1 ? "s" : ""} aujourd&apos;hui
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onLaunchSmartFocus({
-                        taskId: activeSmartTarget.taskId,
-                        task: `${activeSmartTarget.subject} · ${activeSmartTarget.taskTitle}`,
-                        durationMinutes: activeSmartTarget.recommendedMinutes,
-                      })
-                    }
-                    className="ml-auto inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold transition-transform hover:brightness-105 active:scale-[0.98]"
-                    style={{
-                      backgroundColor: actionColors.buttonBg,
-                      color: actionColors.buttonText,
-                    }}
-                  >
-                    <Play className="size-3.5 fill-current" />
-                    Lancer {activeSmartTarget.recommendedMinutes} min
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        );
-      }
-
       case "tasks": {
-        const subjectColorMap = new Map<string, string>();
+        const subjectColorMap: Record<string, string> = {};
         for (const sf of subjectFolders) {
-          subjectColorMap.set(sf.name.trim().toLowerCase(), sf.palette.accent);
+          subjectColorMap[sf.name.trim().toLowerCase()] = sf.palette.accent;
         }
         for (const ts of summary.subjects.topSubjects) {
           const key = ts.name.trim().toLowerCase();
-          if (!subjectColorMap.has(key)) {
-            subjectColorMap.set(key, ts.colorHex);
+          if (!subjectColorMap[key]) {
+            subjectColorMap[key] = ts.colorHex;
           }
         }
 
-        const taskItems: TaskItem[] = kanbanCards.map((c) => ({
-          id: c.id,
-          label: c.title,
-          done: c.columnId === "done",
-          subject: c.tag,
-          priority: c.priority,
-          status:
+        const taskSteps: VerificationTaskStep[] = kanbanCards.map((c) => {
+          const status =
             c.columnId === "done"
               ? "done"
               : c.columnId === "progress"
                 ? "progress"
-                : "backlog",
-        }));
-
-        const uniqueSubjectNames = Array.from(
-          new Set(
-            kanbanCards
-              .map((c) => c.tag?.trim())
-              .filter((v): v is string => Boolean(v && v.length > 0))
-          )
-        );
-        const subjectPills: TaskSubjectPill[] = uniqueSubjectNames.map((name) => ({
-          name,
-          color:
-            subjectColorMap.get(name.toLowerCase()) ??
-            actionColors.accentHex,
-        }));
+                : "backlog";
+          const statusLabel =
+            status === "done"
+              ? "Terminée"
+              : status === "progress"
+                ? "En cours"
+                : "À faire";
+          const subName = c.tag?.trim() || "Général";
+          return {
+            id: c.id,
+            label: c.title,
+            description: `${subName} · ${statusLabel}`,
+            subject: c.tag?.trim() || undefined,
+            colorHex:
+              subjectColorMap[subName.toLowerCase()] ?? undefined,
+            icon: status === "done" ? CheckSquare : BookOpen,
+            done: status === "done",
+            status,
+          };
+        });
 
         return (
-          <TaskProgressCard
+          <VerificationSteps
             title="Tâches"
-            tasks={taskItems}
-            subjects={subjectPills}
-            compact={size === "sm" || size === "wide"}
-            showFilters={isTall}
-            isLight={themeMode === "light"}
+            steps={taskSteps}
+            subjectColors={subjectColorMap}
             accentHex={actionColors.accentHex}
+            isLight={themeMode === "light"}
+            compact={size === "sm" || size === "wide"}
             onToggleTask={onToggleTaskDone}
             onOpenAll={() => onNavigate("tasks")}
           />
@@ -2218,236 +1687,6 @@ export const OverviewWidgetsDashboard: React.FC<
                 <ArrowUpRight className="size-3" />
               </button>
             </div>
-          </section>
-        );
-      }
-
-      case "annals": {
-        const { totalCount, savedCount, latestAnnal, recentAnnals } =
-          summary.annals;
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2 p-4 pb-7 @[240px]:p-5 @[240px]:pb-7">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <Archive className="size-4 shrink-0 text-[var(--foreground-muted)]" />
-                <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                  Annales
-                </h2>
-              </div>
-              <span className="shrink-0 text-[11px] text-[var(--foreground-muted)] tabular-nums">
-                {savedCount} favoris
-              </span>
-            </header>
-
-            {size === "sm" ? (
-              <div className="min-w-0">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[26px] font-semibold leading-none tracking-tight text-[var(--foreground)] tabular-nums">
-                    {totalCount}
-                  </span>
-                  <span className="text-[12px] text-[var(--foreground-muted)]">
-                    sujets
-                  </span>
-                </div>
-                {latestAnnal && (
-                  <p className="mt-1.5 truncate text-[11.5px] text-[var(--foreground-muted)]">
-                    {latestAnnal.subject} · {latestAnnal.year}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <ul className="no-scrollbar flex min-h-0 flex-1 flex-col justify-start divide-y divide-[var(--border-subtle)] overflow-y-auto">
-                {recentAnnals
-                  .slice(0, isLarge ? 5 : isTall ? 5 : 2)
-                  .map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0 text-[12px]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-[var(--foreground)]">
-                          {a.title}
-                        </p>
-                        <p className="truncate text-[10.5px] text-[var(--foreground-muted)]">
-                          {a.subject} · {a.level}
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-mono text-[10.5px] text-[var(--foreground-faint)] tabular-nums">
-                        {a.year}
-                      </span>
-                    </li>
-                  ))}
-              </ul>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate("annals")}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--foreground)] hover:bg-[var(--surface-elevated)]"
-              >
-                Explorer
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("annals")}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[var(--foreground-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
-              >
-                Ouvrir
-                <ArrowUpRight className="size-3" />
-              </button>
-            </div>
-          </section>
-        );
-      }
-
-      case "fiches": {
-        const { sheetsCount, recentSheets } = summary.learning;
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2 p-4 pb-7 @[240px]:p-5 @[240px]:pb-7">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <FileText className="size-4 shrink-0 text-[var(--foreground-muted)]" />
-                <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                  Fiches
-                </h2>
-              </div>
-              <span className="shrink-0 text-[11px] text-[var(--foreground-muted)] tabular-nums">
-                {sheetsCount} fiche{sheetsCount > 1 ? "s" : ""}
-              </span>
-            </header>
-
-            {recentSheets.length === 0 ? (
-              <p className="text-[12px] text-[var(--foreground-muted)]">
-                Aucune fiche enregistrée pour le moment.
-              </p>
-            ) : (
-              <ul className="no-scrollbar flex min-h-0 flex-1 flex-col justify-start divide-y divide-[var(--border-subtle)] overflow-y-auto">
-                {recentSheets
-                  .slice(0, isLarge ? 5 : isTall ? 5 : isWide ? 3 : 2)
-                  .map((sh) => (
-                    <li
-                      key={sh.id}
-                      className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenLearningZone("fiches")}
-                        className="group min-w-0 flex-1 cursor-pointer text-left"
-                      >
-                        <p className="truncate text-[12px] font-medium text-[var(--foreground)] group-hover:underline">
-                          {sh.title}
-                        </p>
-                        <p className="truncate text-[10.5px] text-[var(--foreground-muted)]">
-                          {sh.subject}
-                        </p>
-                      </button>
-                      <ArrowUpRight className="size-3 shrink-0 text-[var(--foreground-faint)]" />
-                    </li>
-                  ))}
-              </ul>
-            )}
-
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => onOpenLearningZone("fiches")}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[var(--foreground-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
-              >
-                Ouvrir les fiches
-                <ArrowUpRight className="size-3" />
-              </button>
-            </div>
-          </section>
-        );
-      }
-
-      case "quizzes": {
-        const { quizzesCount, recentQuizzes, averageQuizScore } =
-          summary.learning;
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2 p-4 pb-7 @[240px]:p-5 @[240px]:pb-7">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <HelpCircle className="size-4 shrink-0 text-[var(--foreground-muted)]" />
-                <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                  Quiz &amp; scores
-                </h2>
-              </div>
-              <span className="shrink-0 text-[11px] text-[var(--foreground-muted)] tabular-nums">
-                {averageQuizScore !== null
-                  ? `Moy. ${averageQuizScore}%`
-                  : `${quizzesCount} quiz`}
-              </span>
-            </header>
-
-            {recentQuizzes.length === 0 ? (
-              <p className="text-[12px] text-[var(--foreground-muted)]">
-                Créez un quiz depuis l&apos;espace d&apos;apprentissage.
-              </p>
-            ) : (
-              <ul className="no-scrollbar flex min-h-0 flex-1 flex-col justify-start divide-y divide-[var(--border-subtle)] overflow-y-auto">
-                {recentQuizzes
-                  .slice(0, isLarge ? 5 : isTall ? 5 : isWide ? 3 : 2)
-                  .map((qz) => (
-                    <li
-                      key={qz.id}
-                      className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0 text-[12px]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-[var(--foreground)]">
-                          {qz.title}
-                        </p>
-                        <p className="truncate text-[10.5px] text-[var(--foreground-muted)]">
-                          {qz.subject}
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--foreground)] tabular-nums">
-                        {typeof qz.bestScorePercent === "number"
-                          ? `${qz.bestScorePercent}%`
-                          : "Nouveau"}
-                      </span>
-                    </li>
-                  ))}
-              </ul>
-            )}
-
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => onOpenLearningZone("quiz")}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[var(--foreground-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]"
-              >
-                Lancer un quiz
-                <ArrowUpRight className="size-3" />
-              </button>
-            </div>
-          </section>
-        );
-      }
-
-      case "quick-notes": {
-        return (
-          <section className="@container flex h-full flex-col justify-between gap-2 p-4 pb-7 @[240px]:p-5 @[240px]:pb-7">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <StickyNote className="size-4 shrink-0 text-[var(--foreground-muted)]" />
-                <h2 className="truncate text-[13px] font-semibold text-[var(--foreground)]">
-                  Bloc-notes rapide
-                </h2>
-              </div>
-              <span className="shrink-0 font-mono text-[10.5px] text-[var(--foreground-faint)] tabular-nums">
-                {quickNote.length} car.
-              </span>
-            </header>
-
-            <textarea
-              data-no-drag="true"
-              value={quickNote}
-              onChange={(e) => handleQuickNoteChange(e.target.value)}
-              placeholder="Formule clé, rappel d'exercice, mot-clé à retenir…"
-              className="no-scrollbar min-h-0 flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-faint)] focus:border-[var(--border-strong)] focus:outline-none"
-            />
           </section>
         );
       }

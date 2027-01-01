@@ -275,7 +275,14 @@ function inferCategory(prompt: string, text: string): string {
     return "SVT";
   }
   if (
-    /molécul|smiles|titrage|chimie|acide|base|estér|alcane|alcool|distillat|semi-développ|topologiqu/.test(
+    /pythagor|thalès|thales|trigonom|cercle\s+trigo|sinus|cosinus|tangente|fonction|dériv|deriv|intégral|integral|équat|equat|vecteur|probabilit|statistiq|géométr|geometr|triangle|polynôm|polynom|logarithm|exponentiel|suite\s+numér|matrice/.test(
+      combined
+    )
+  ) {
+    return "Mathématiques";
+  }
+  if (
+    /molécul|molecul|smiles|titrage|chimie|acido[- ]basiq|couple\s+acide|base\s+conjugu|acide\s+carboxyl|solution\s+aqueuse|estér|alcane|alcool|distillat|semi-développ|topologiqu/.test(
       combined
     )
   ) {
@@ -2385,7 +2392,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           }`}
         >
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-            {/* Compact single header row with centered search bar */}
+            {/* Single header row with centered search bar aligned with title & Rubriques */}
             <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
               <div className="flex items-center gap-3">
                 <h1 className="text-xl font-bold tracking-tight whitespace-nowrap">Tableaux</h1>
@@ -2477,7 +2484,11 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                               >
                                 <TableauGalleryCard
                                   title={entry.prompt}
-                                  category={entry.category}
+                                  category={inferTableauSubGroup(
+                                    entry.category,
+                                    entry.prompt,
+                                    entry.responseText
+                                  )}
                                   zonesCount={entry.zonesCount}
                                   relativeTime={formatHistoryDate(entry.updatedAt)}
                                   pinned={true}
@@ -2522,7 +2533,11 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                   >
                     <TableauGalleryCard
                       title={entry.prompt}
-                      category={entry.category}
+                      category={inferTableauSubGroup(
+                        entry.category,
+                        entry.prompt,
+                        entry.responseText
+                      )}
                       zonesCount={entry.zonesCount}
                       relativeTime={formatHistoryDate(entry.updatedAt)}
                       pinned={false}
@@ -2568,6 +2583,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             containerRef={hubScrollRef}
             title="Rubriques"
             accentHex={accentHex}
+            className="top-7 sm:top-8"
           />
         )}
 
@@ -3037,7 +3053,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                 e.preventDefault();
                 handleSendTopic();
               }}
-              className={`pointer-events-auto flex w-full max-w-[660px] items-center gap-2 rounded-full py-1.5 pr-1.5 pl-4 transition-all ${bubbleClass}`}
+              className={`pointer-events-auto flex w-full max-w-[760px] items-center gap-2.5 rounded-full py-2 pr-2 pl-4.5 transition-all ${bubbleClass}`}
             >
               <MessageSquare
                 className="size-4 shrink-0 opacity-70"
@@ -3055,7 +3071,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                   }
                 }}
                 placeholder="Demander une formule topologique, un cercle trigonométrique, un montage ou une explication…"
-                className={`max-h-24 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[13.5px] outline-none ${
+                className={`max-h-28 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[14px] outline-none ${
                   isLight
                     ? "text-slate-900 placeholder:text-slate-400"
                     : "text-white placeholder:text-white/45"
@@ -3088,27 +3104,6 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                 ) : (
                   <Mic className="size-4" />
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTtsOpen((prev) => !prev)}
-                title="Lire à voix haute (voix humaine fluide)"
-                aria-label="Lire à voix haute"
-                aria-pressed={ttsOpen}
-                style={
-                  ttsOpen
-                    ? { backgroundColor: `${accentHex}28`, color: accentHex }
-                    : undefined
-                }
-                className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
-                  ttsOpen
-                    ? ""
-                    : isLight
-                      ? "text-slate-600 hover:bg-black/6 hover:text-slate-900"
-                      : "text-white/70 hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <Volume2 className="size-4" />
               </button>
               {isStreaming ? (
                 <button

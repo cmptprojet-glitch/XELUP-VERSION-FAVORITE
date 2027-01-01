@@ -306,11 +306,11 @@ const BACKUP_PERSONA_PROFILES: Record<
   AssistantVoiceId,
   { pitch: number; rateMult: number; gender: "female" | "male" }
 > = {
-  lyra: { pitch: 1.09, rateMult: 1.04, gender: "female" },
-  nysa: { pitch: 0.99, rateMult: 0.98, gender: "female" },
-  orion: { pitch: 0.91, rateMult: 0.96, gender: "male" },
-  solan: { pitch: 1.03, rateMult: 1.07, gender: "male" },
-  kael: { pitch: 0.77, rateMult: 1.0, gender: "male" },
+  lyra: { pitch: 0.91, rateMult: 0.98, gender: "female" },
+  nysa: { pitch: 0.85, rateMult: 0.96, gender: "female" },
+  orion: { pitch: 0.78, rateMult: 0.95, gender: "male" },
+  solan: { pitch: 0.83, rateMult: 0.99, gender: "male" },
+  kael: { pitch: 0.7, rateMult: 0.94, gender: "male" },
 };
 
 function getAvailableBrowserVoices(): Promise<SpeechSynthesisVoice[]> {
@@ -630,9 +630,14 @@ export function orchestrateVoiceSpeak(
   const lang = detectSpokenLanguage(opts.text, opts.language ?? prefs.language);
   const voiceStyle =
     opts.style || (lang === "en" ? voice.styleEn : voice.styleFr);
-  const baseRate = prefs.speakingRate && prefs.speakingRate > 1.06 ? prefs.speakingRate : 1.22;
+  const baseRate =
+    typeof prefs.speakingRate === "number" &&
+    Number.isFinite(prefs.speakingRate) &&
+    prefs.speakingRate >= 0.8
+      ? prefs.speakingRate
+      : 0.98;
   const mult = typeof opts.rateMultiplier === "number" && Number.isFinite(opts.rateMultiplier) ? opts.rateMultiplier : 1;
-  const playbackRate = Math.min(1.55, Math.max(0.85, baseRate * mult));
+  const playbackRate = Math.min(1.35, Math.max(0.8, baseRate * mult));
   const preferStream = opts.preferStream !== false;
 
   // Cancel any prior active voice playback cleanly so two voices never collide

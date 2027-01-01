@@ -600,7 +600,7 @@ export class WhiteboardEngine {
     if (tool === this.tool) return;
     this.cancelGesture();
     this.tool = tool;
-    if (tool !== "select") this.selection.clear();
+    if (tool !== "select" && tool !== "hand") this.selection.clear();
     this.updateInteraction();
     this.emitSelection();
   }
@@ -2068,12 +2068,38 @@ export class WhiteboardEngine {
       point = this.stage.getRelativePointerPosition();
     if (!screen || !point) return;
     this.stage.container().focus({ preventScroll: true });
-    if (
-      this.tool === "hand" ||
-      this.space ||
-      e.button === 1 ||
-      this.readonlyMode
-    ) {
+    if (this.space || e.button === 1 || this.readonlyMode) {
+      e.preventDefault();
+      this.pan = { pointer: screen, position: this.stage.position() };
+      this.capturePointer(e);
+      this.updateInteraction();
+      return;
+    }
+    if (this.tool === "hand") {
+      const element = this.elementFromNode(event.target);
+      if (element) {
+        e.preventDefault();
+        // Hand grabs a single element unless the user already selected multiple elements (e.g. Select All)
+        const targetIds =
+          this.selection.size > 1 && this.selection.has(element.id)
+            ? [...this.selection]
+            : [element.id];
+        this.selection = new Set(targetIds);
+        this.updateInteraction();
+        this.emitSelection();
+        this.move = {
+          start: point,
+          origins: new Map(
+            [...this.selection].map((id) => [
+              id,
+              this.nodes.get(id)!.position(),
+            ])
+          ),
+          started: false,
+        };
+        this.capturePointer(e);
+        return;
+      }
       e.preventDefault();
       this.pan = { pointer: screen, position: this.stage.position() };
       this.capturePointer(e);
@@ -2640,12 +2666,17 @@ export class WhiteboardEngine {
   }
 
   private completeDrawing(element: WhiteboardElement): void {
-    const returnToSelection = !this.toolLocked && element.type !== "pencil";
+    const cleanElement: WhiteboardElement = {
+      ...element,
+      groupId: undefined,
+      zoneId: undefined,
+    };
+    const returnToSelection = !this.toolLocked && cleanElement.type !== "pencil";
     if (returnToSelection) this.tool = "select";
     // Avoid flashing a blue bounding box around every handwritten letter
     this.selection =
-      element.type === "pencil" ? new Set() : new Set([element.id]);
-    this.commit([...this.document.elements, element]);
+      cleanElement.type === "pencil" ? new Set() : new Set([cleanElement.id]);
+    this.commit([...this.document.elements, cleanElement]);
     if (returnToSelection) this.callbacks.drawComplete?.();
   }
 

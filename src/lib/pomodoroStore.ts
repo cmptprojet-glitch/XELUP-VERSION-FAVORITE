@@ -115,7 +115,7 @@ function loadInitialPomodoroState(): PomodoroStoreState {
       if (
         typeof parsed.focusMinutes === "number" &&
         parsed.focusMinutes >= 1 &&
-        parsed.focusMinutes <= 180
+        parsed.focusMinutes <= 480
       ) {
         focusMinutes = Math.round(parsed.focusMinutes);
       }
@@ -313,7 +313,7 @@ export function applyPomodoroWizardConfig(config: {
   muted?: boolean;
   autoStart?: boolean;
 }) {
-  const focus = Math.max(1, Math.min(180, Math.round(config.focusMinutes)));
+  const focus = Math.max(1, Math.min(480, Math.round(config.focusMinutes)));
   const pause = Math.max(1, Math.min(60, Math.round(config.breakMinutes)));
   const totalRounds = Math.max(1, Math.min(12, Math.round(config.rounds)));
   const nextSeconds = focus * 60;
@@ -345,7 +345,7 @@ export function togglePomodoroMuted() {
 }
 
 export function applyPomodoroFocusDuration(nextMinutes: number) {
-  const clamped = Math.max(1, Math.min(180, Math.round(nextMinutes)));
+  const clamped = Math.max(1, Math.min(480, Math.round(nextMinutes)));
   const autoBreak = autoBreakForFocus(clamped);
   setState((prev) => {
     const running = prev.endsAt !== null;
@@ -519,7 +519,7 @@ export function activatePomodoroFromRequest(req: PomodoroActivationRequest) {
   const mins =
     typeof req.durationMinutes === "number" &&
     req.durationMinutes >= 1 &&
-    req.durationMinutes <= 180
+    req.durationMinutes <= 480
       ? Math.round(req.durationMinutes)
       : state.focusMinutes;
   const nextSeconds = mins * 60;

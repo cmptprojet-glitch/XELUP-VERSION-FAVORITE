@@ -244,6 +244,52 @@ function getDueStatus(dueDate?: string): {
   };
 }
 
+type TaskViewScope = "weekly" | "daily" | "all";
+
+function getWeekBounds(now: Date): { start: Date; end: Date } {
+  const start = new Date(now);
+  const day = start.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  start.setDate(start.getDate() + diffToMonday);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+}
+
+function matchesTaskScope(
+  card: KanbanCard,
+  scope: TaskViewScope,
+  now: Date
+): boolean {
+  if (scope === "all") return true;
+  if (!card.dueDate) {
+    // Keep undated tasks visible in Weekly view; in Daily view show active in-progress ones
+    return scope === "weekly" || card.columnId === "progress";
+  }
+  const parsed = new Date(card.dueDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return scope === "weekly";
+  }
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const endOfToday = new Date(now);
+  endOfToday.setHours(23, 59, 59, 999);
+
+  // Overdue unfinished tasks remain visible in both Daily and Weekly views
+  if (parsed < startOfToday && card.columnId !== "done") {
+    return true;
+  }
+
+  if (scope === "daily") {
+    return parsed >= startOfToday && parsed <= endOfToday;
+  }
+
+  const { start, end } = getWeekBounds(now);
+  return parsed >= start && parsed <= end;
+}
+
 export function KanbanBoard({
   columns = DEFAULT_KANBAN_COLUMNS,
   cards,
@@ -276,6 +322,7 @@ export function KanbanBoard({
   const [draftDueDate, setDraftDueDate] = React.useState("");
 
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [taskScope, setTaskScope] = React.useState<TaskViewScope>("weekly");
   const [subjectFilter, setSubjectFilter] = React.useState<string>("all");
   const [priorityFilter, setPriorityFilter] = React.useState<
     "all" | KanbanPriority
@@ -428,9 +475,14 @@ export function KanbanBoard({
     prevUrgentSigRef.current = urgentSignature;
   }, [urgentSignature]);
 
+  const scopeFilteredCards = React.useMemo(() => {
+    const now = new Date();
+    return cards.filter((c) => matchesTaskScope(c, taskScope, now));
+  }, [cards, taskScope]);
+
   const filteredCards = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return cards.filter((c) => {
+    return scopeFilteredCards.filter((c) => {
       if (subjectFilter !== "all" && (c.tag ?? "Général") !== subjectFilter) {
         return false;
       }
@@ -446,7 +498,7 @@ export function KanbanBoard({
       );
       return inTitle || inDesc || inTag || inSubs;
     });
-  }, [cards, searchQuery, subjectFilter, priorityFilter]);
+  }, [scopeFilteredCards, searchQuery, subjectFilter, priorityFilter]);
 
   const taskSearchItems = React.useMemo<ExpandingSearchItem[]>(() => {
     const colTitleMap = new Map(columns.map((col) => [col.id, col.title]));
@@ -755,7 +807,10 @@ export function KanbanBoard({
                     {title}
                   </h1>
                   <span className="font-mono text-[11px] font-medium text-[var(--foreground-muted)] tabular-nums">
-                    · {cards.length} tâche{cards.length > 1 ? "s" : ""}
+                    ·{" "}
+                    {taskScope === "all"
+                      ? `${cards.length} tâche${cards.length > 1 ? "s" : ""}`
+                      : `${scopeFilteredCards.length}/${cards.length}`}
                   </span>
                 </div>
                 {description && (
@@ -763,6 +818,40 @@ export function KanbanBoard({
                     {description}
                   </p>
                 )}
+              </div>
+
+              {/* Primary View Mode Switcher: Hebdomadaire (default) | Journalier | Toutes */}
+              <div
+                role="tablist"
+                aria-label="Affichage temporel des tâches"
+                className="inline-flex h-8 shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-0.5 text-[11px]"
+              >
+                {(
+                  [
+                    { id: "weekly", label: "Hebdomadaire" },
+                    { id: "daily", label: "Journalier" },
+                    { id: "all", label: "Toutes" },
+                  ] as const
+                ).map((tab) => {
+                  const active = taskScope === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setTaskScope(tab.id)}
+                      className={cn(
+                        "h-full cursor-pointer rounded-[9px] px-2.5 font-medium whitespace-nowrap transition-colors",
+                        active
+                          ? "bg-[var(--surface-elevated)] font-semibold text-[var(--foreground)] shadow-sm"
+                          : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Retractable Expanding Search right on header row */}

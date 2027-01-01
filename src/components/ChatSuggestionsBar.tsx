@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import {
     BookOpenCheck,
     BookOpenText,
@@ -168,6 +169,8 @@ const BAR_ENTRIES: BarEntry[] = [
     },
 ]
 
+const ACCORDION_EASE = [0.22, 1, 0.36, 1] as const
+
 interface ChatSuggestionsBarProps {
     activeSuggestionId: SuggestionId | null
     accentRgb: string
@@ -189,15 +192,10 @@ export function ChatSuggestionsBar({
 }: ChatSuggestionsBarProps) {
     const isLight = themeMode === 'light'
     const scrollerRef = useRef<HTMLDivElement>(null)
+    const contentRef = useRef<HTMLDivElement>(null)
     const [canScrollLeft, setCanScrollLeft] = useState(false)
     const [canScrollRight, setCanScrollRight] = useState(false)
-    const [openGroups, setOpenGroups] = useState<
-        Record<SuggestionGroupId, boolean>
-    >({
-        organisation: false,
-        apprentissage: false,
-        redaction: false,
-    })
+    const [openGroupId, setOpenGroupId] = useState<SuggestionGroupId | null>(null)
 
     const suggestionsById = useMemo(() => {
         const map = new Map<SuggestionId, ChatSuggestionItem>()
@@ -217,14 +215,18 @@ export function ChatSuggestionsBar({
     useEffect(() => {
         const raf = requestAnimationFrame(updateScrollEdges)
         const el = scrollerRef.current
+        const inner = contentRef.current
         if (!el) return () => cancelAnimationFrame(raf)
         const ro = new ResizeObserver(updateScrollEdges)
         ro.observe(el)
+        if (inner) ro.observe(inner)
+        const settleTimer = window.setTimeout(updateScrollEdges, 360)
         return () => {
             cancelAnimationFrame(raf)
+            window.clearTimeout(settleTimer)
             ro.disconnect()
         }
-    }, [updateScrollEdges, collapsed, openGroups])
+    }, [updateScrollEdges, collapsed, openGroupId])
 
     const scrollByStep = (direction: -1 | 1) => {
         const el = scrollerRef.current
@@ -233,10 +235,7 @@ export function ChatSuggestionsBar({
     }
 
     const toggleGroup = (groupId: SuggestionGroupId) => {
-        setOpenGroups((prev) => ({
-            ...prev,
-            [groupId]: !prev[groupId],
-        }))
+        setOpenGroupId((prev) => (prev === groupId ? null : groupId))
     }
 
     const renderSuggestionChip = (
@@ -346,104 +345,166 @@ export function ChatSuggestionsBar({
                 }}
                 className="no-scrollbar relative z-10 flex w-full flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth px-0.5 py-0.5"
             >
-                {BAR_ENTRIES.map((entry) => {
-                    if (entry.kind === 'item') {
-                        const item = suggestionsById.get(entry.id)
-                        return item ? renderSuggestionChip(item, false) : null
-                    }
+                <div
+                    ref={contentRef}
+                    className="flex flex-nowrap items-center gap-2"
+                >
+                    {BAR_ENTRIES.map((entry) => {
+                        if (entry.kind === 'item') {
+                            const item = suggestionsById.get(entry.id)
+                            return item ? renderSuggestionChip(item, false) : null
+                        }
 
-                    const isOpen = openGroups[entry.id]
-                    const hasActiveChild =
-                        activeSuggestionId !== null &&
-                        entry.itemIds.includes(activeSuggestionId)
-                    const groupItems = entry.itemIds
-                        .map((id) => suggestionsById.get(id))
-                        .filter((x): x is ChatSuggestionItem => Boolean(x))
+                        const isOpen = openGroupId === entry.id
+                        const hasActiveChild =
+                            activeSuggestionId !== null &&
+                            entry.itemIds.includes(activeSuggestionId)
+                        const groupItems = entry.itemIds
+                            .map((id) => suggestionsById.get(id))
+                            .filter((x): x is ChatSuggestionItem => Boolean(x))
 
-                    if (!isOpen) {
                         return (
-                            <button
+                            <motion.div
                                 key={entry.id}
-                                type="button"
-                                aria-expanded={false}
-                                onClick={() => toggleGroup(entry.id)}
+                                role="group"
+                                aria-label={entry.label}
                                 style={{
-                                    borderColor: hasActiveChild
-                                        ? `rgba(${accentRgb}, 0.72)`
-                                        : glowBurst
-                                          ? `rgba(${accentRgb}, 0.58)`
-                                          : `rgba(${accentRgb}, ${isLight ? 0.38 : 0.42})`,
-                                    backgroundColor: hasActiveChild
-                                        ? isLight
-                                            ? `rgba(${accentRgb}, 0.14)`
-                                            : `rgba(${accentRgb}, 0.2)`
-                                        : undefined,
+                                    borderColor: isOpen
+                                        ? `rgba(${accentRgb}, ${isLight ? 0.48 : 0.52})`
+                                        : hasActiveChild
+                                          ? `rgba(${accentRgb}, 0.72)`
+                                          : glowBurst
+                                            ? `rgba(${accentRgb}, 0.58)`
+                                            : `rgba(${accentRgb}, ${isLight ? 0.38 : 0.42})`,
+                                    backgroundColor:
+                                        !isOpen && hasActiveChild
+                                            ? isLight
+                                                ? `rgba(${accentRgb}, 0.14)`
+                                                : `rgba(${accentRgb}, 0.2)`
+                                            : undefined,
                                     boxShadow: isLight
-                                        ? hasActiveChild || glowBurst
-                                            ? `0 6px 18px -8px rgba(18,20,26,0.16), 0 0 14px -5px rgba(${accentRgb}, 0.3)`
+                                        ? isOpen || hasActiveChild || glowBurst
+                                            ? `0 6px 18px -8px rgba(18,20,26,0.14), 0 0 14px -5px rgba(${accentRgb}, 0.26)`
                                             : `0 4px 14px -8px rgba(18,20,26,0.12)`
-                                        : hasActiveChild || glowBurst
-                                          ? `0 6px 20px -8px rgba(0,0,0,0.75), 0 0 16px -5px rgba(${accentRgb}, 0.36)`
+                                        : isOpen || hasActiveChild || glowBurst
+                                          ? `0 6px 20px -8px rgba(0,0,0,0.75), 0 0 16px -5px rgba(${accentRgb}, 0.32)`
                                           : `0 4px 16px -8px rgba(0,0,0,0.7)`,
                                 }}
-                                className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold whitespace-nowrap backdrop-blur-md transition-all focus-visible:outline-none focus-visible:ring-2 ${
+                                className={`inline-flex h-8 shrink-0 flex-nowrap items-center overflow-hidden rounded-full border p-[3px] backdrop-blur-md transition-[border-color,box-shadow,background-color] duration-300 ${
                                     isLight
-                                        ? 'bg-white/95 text-[#12141a]/92 hover:bg-white hover:text-[#12141a] focus-visible:ring-black/20'
-                                        : 'bg-[#161618]/92 text-white/90 hover:bg-[#1e1e22] hover:text-white focus-visible:ring-white/25'
+                                        ? 'bg-white/95'
+                                        : isOpen
+                                          ? 'bg-[#161618]/95'
+                                          : 'bg-[#161618]/92'
                                 }`}
                             >
-                                <span
-                                    style={{
-                                        color: `rgb(${accentRgb})`,
-                                    }}
-                                    className="transition-colors"
+                                <button
+                                    type="button"
+                                    aria-expanded={isOpen}
+                                    onClick={() => toggleGroup(entry.id)}
+                                    className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 ${
+                                        isOpen
+                                            ? isLight
+                                                ? 'bg-black/[0.06] text-[#12141a] hover:bg-black/[0.1] focus-visible:ring-black/20'
+                                                : 'bg-white/[0.1] text-white hover:bg-white/[0.16] focus-visible:ring-white/25'
+                                            : isLight
+                                              ? 'text-[#12141a]/92 hover:bg-black/[0.04] hover:text-[#12141a] focus-visible:ring-black/20'
+                                              : 'text-white/90 hover:bg-white/[0.06] hover:text-white focus-visible:ring-white/25'
+                                    }`}
                                 >
-                                    {entry.icon}
-                                </span>
-                                <span>{entry.label}</span>
-                                <ChevronRight className="size-3 shrink-0 opacity-65 transition-transform duration-150" />
-                            </button>
+                                    <span
+                                        style={{ color: `rgb(${accentRgb})` }}
+                                        className="transition-colors"
+                                    >
+                                        {entry.icon}
+                                    </span>
+                                    <span>{entry.label}</span>
+                                    <motion.span
+                                        aria-hidden="true"
+                                        animate={{ rotate: isOpen ? 180 : 0 }}
+                                        transition={{
+                                            duration: 0.28,
+                                            ease: ACCORDION_EASE,
+                                        }}
+                                        className="inline-flex shrink-0 items-center justify-center opacity-70"
+                                    >
+                                        <ChevronRight className="size-3" />
+                                    </motion.span>
+                                </button>
+
+                                <AnimatePresence initial={false}>
+                                    {isOpen && (
+                                        <motion.div
+                                            key={`${entry.id}-items`}
+                                            initial={{
+                                                opacity: 0,
+                                                width: 0,
+                                                marginLeft: 0,
+                                            }}
+                                            animate={{
+                                                opacity: 1,
+                                                width: 'auto',
+                                                marginLeft: 4,
+                                            }}
+                                            exit={{
+                                                opacity: 0,
+                                                width: 0,
+                                                marginLeft: 0,
+                                            }}
+                                            transition={{
+                                                width: {
+                                                    duration: 0.34,
+                                                    ease: ACCORDION_EASE,
+                                                },
+                                                marginLeft: {
+                                                    duration: 0.28,
+                                                    ease: ACCORDION_EASE,
+                                                },
+                                                opacity: {
+                                                    duration: 0.22,
+                                                    ease: 'easeOut',
+                                                },
+                                            }}
+                                            onAnimationComplete={
+                                                updateScrollEdges
+                                            }
+                                            className="flex flex-nowrap items-center gap-1 overflow-hidden pr-0.5"
+                                        >
+                                            {groupItems.map((item, idx) => (
+                                                <motion.div
+                                                    key={item.id}
+                                                    initial={{
+                                                        opacity: 0,
+                                                        x: -6,
+                                                    }}
+                                                    animate={{
+                                                        opacity: 1,
+                                                        x: 0,
+                                                    }}
+                                                    exit={{
+                                                        opacity: 0,
+                                                        x: -4,
+                                                    }}
+                                                    transition={{
+                                                        duration: 0.22,
+                                                        delay: idx * 0.025,
+                                                        ease: ACCORDION_EASE,
+                                                    }}
+                                                    className="shrink-0"
+                                                >
+                                                    {renderSuggestionChip(
+                                                        item,
+                                                        true
+                                                    )}
+                                                </motion.div>
+                                            ))}
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </motion.div>
                         )
-                    }
-
-                    return (
-                        <div
-                            key={entry.id}
-                            role="group"
-                            aria-label={entry.label}
-                            style={{
-                                borderColor: `rgba(${accentRgb}, ${isLight ? 0.45 : 0.5})`,
-                                boxShadow: isLight
-                                    ? `0 6px 18px -8px rgba(18,20,26,0.14), 0 0 12px -6px rgba(${accentRgb}, 0.24)`
-                                    : `0 6px 20px -8px rgba(0,0,0,0.75), 0 0 14px -6px rgba(${accentRgb}, 0.3)`,
-                            }}
-                            className={`inline-flex h-8 shrink-0 flex-nowrap items-center gap-1 rounded-full border px-1 backdrop-blur-md ${
-                                isLight ? 'bg-white/95' : 'bg-[#161618]/95'
-                            }`}
-                        >
-                            <button
-                                type="button"
-                                aria-expanded={true}
-                                onClick={() => toggleGroup(entry.id)}
-                                className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 ${
-                                    isLight
-                                        ? 'bg-black/[0.06] text-[#12141a] hover:bg-black/[0.1] focus-visible:ring-black/20'
-                                        : 'bg-white/[0.1] text-white hover:bg-white/[0.16] focus-visible:ring-white/25'
-                                }`}
-                            >
-                                <span style={{ color: `rgb(${accentRgb})` }}>
-                                    {entry.icon}
-                                </span>
-                                <span>{entry.label}</span>
-                                <ChevronLeft className="size-3 shrink-0 opacity-75" />
-                            </button>
-
-                            {groupItems.map((item) =>
-                                renderSuggestionChip(item, true)
-                            )}
-                        </div>
-                    )
-                })}
+                    })}
+                </div>
             </div>
 
             {canScrollRight && (

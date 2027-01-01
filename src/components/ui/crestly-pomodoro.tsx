@@ -457,7 +457,12 @@ export default function CrestlyPomodoroTimer({
   const handleExitActiveTask = () => {
     if (!hasActiveTask && !isSessionActive) return;
     if (isSessionActive) {
-      resetPomodoroTimer();
+      const elapsedSeconds = Math.max(0, total - secs);
+      if (mode === "focus" && elapsedSeconds >= 60) {
+        finishPomodoroRound(false);
+      } else {
+        resetPomodoroTimer();
+      }
       setNow(Date.now());
       snap();
     }
@@ -510,13 +515,15 @@ export default function CrestlyPomodoroTimer({
                         ? "Focus, pause & intervalles"
                         : "Choisissez votre sonnerie"}
                   </h2>
-                  <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
-                    {wizardStep === 1
-                      ? "Sélectionnez une tâche ou une matière pour démarrer la session."
-                      : wizardStep === 2
-                        ? "Choisissez un rythme prédéfini ou réglez vos propres durées et intervalles."
-                        : "Sélectionnez le signal audio de fin de session avant de passer en plein écran."}
-                  </p>
+                  {wizardStep === 1 ? (
+                    <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
+                      Sélectionnez une tâche ou une matière pour démarrer la session.
+                    </p>
+                  ) : wizardStep === 3 ? (
+                    <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
+                      Sélectionnez le signal audio de fin de session avant de passer en plein écran.
+                    </p>
+                  ) : null}
                 </div>
                 <button
                   type="button"
@@ -818,23 +825,23 @@ export default function CrestlyPomodoroTimer({
                             <input
                               type="number"
                               min={1}
-                              max={180}
+                              max={480}
                               value={wizardFocus}
                               onChange={(e) => {
                                 const n = parseInt(e.target.value, 10);
                                 if (!Number.isNaN(n)) {
-                                  setWizardFocus(Math.max(1, Math.min(180, n)));
+                                  setWizardFocus(Math.max(1, Math.min(480, n)));
                                 }
                               }}
                               aria-label="Durée de concentration en minutes"
-                              className="w-14 bg-transparent text-center font-mono text-[22px] font-bold text-[var(--foreground)] focus:outline-none"
+                              className="w-16 bg-transparent text-center font-mono text-[22px] font-bold text-[var(--foreground)] focus:outline-none"
                             />
                             <span className="pr-1 text-[13px] font-semibold text-[var(--muted-foreground)]">
                               min
                             </span>
                             <button
                               type="button"
-                              onClick={() => setWizardFocus((v) => Math.min(180, v + 5))}
+                              onClick={() => setWizardFocus((v) => Math.min(480, v + 5))}
                               aria-label="Augmenter la durée de focus"
                               className="grid size-7 cursor-pointer place-items-center rounded-lg text-sm font-bold text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
                             >
@@ -881,13 +888,8 @@ export default function CrestlyPomodoroTimer({
                         <div className="grid size-9 place-items-center rounded-xl border border-[var(--cp-line)] bg-[var(--card)] text-[var(--cp-break-text)]">
                           <Coffee size={16} />
                         </div>
-                        <div>
-                          <div className="text-[13px] font-semibold text-[var(--foreground)]">
-                            Pauses
-                          </div>
-                          <div className="text-[11.5px] text-[var(--muted-foreground)]">
-                            Durée de récupération entre les cycles (en minutes)
-                          </div>
+                        <div className="text-[13px] font-semibold text-[var(--foreground)]">
+                          Pause
                         </div>
                       </div>
 

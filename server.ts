@@ -285,15 +285,16 @@ async function discoverGeminiModels(forceRefresh = false): Promise<DiscoveredMod
   }
 
   const now = Date.now();
+  const cacheTtlMs =
+    geminiDiscoveryCache.models.length > 0 ? GEMINI_DISCOVERY_TTL_MS : 60_000;
   if (
-    !forceRefresh &&
-    geminiDiscoveryCache.models.length > 0 &&
-    now - geminiDiscoveryCache.fetchedAt < GEMINI_DISCOVERY_TTL_MS
+    geminiDiscoveryCache.fetchedAt > 0 &&
+    now - geminiDiscoveryCache.fetchedAt < (forceRefresh ? 20_000 : cacheTtlMs)
   ) {
     return geminiDiscoveryCache.models;
   }
 
-  if (geminiDiscoveryInFlight && !forceRefresh) {
+  if (geminiDiscoveryInFlight) {
     return geminiDiscoveryInFlight;
   }
 
@@ -933,12 +934,17 @@ function isRetryableModelError(err: unknown): boolean {
   );
 }
 
-// Per-model upstream Gemini pacer + per-model & global 429 cooldown circuit breakers
+// Global + per-model upstream Gemini pacer + rolling RPM ceiling + cooldown circuit breakers
 const modelQueueTails = new Map<string, Promise<void>>();
 const lastModelCallAt = new Map<string, number>();
+let globalUpstreamQueueTail: Promise<void> = Promise.resolve();
+let lastGlobalUpstreamCallAt = 0;
+const globalUpstreamTimestamps: number[] = [];
 let upstreamCooldownUntil = 0;
 const modelCooldownUntil = new Map<string, number>();
-const UPSTREAM_MIN_GAP_MS = 140;
+const UPSTREAM_MIN_GAP_MS = 900;
+const GLOBAL_UPSTREAM_MIN_GAP_MS = 450;
+const GLOBAL_UPSTREAM_MAX_PER_MIN = 18;
 
 function supportsMinimalThinking(modelId: string): boolean {
   const low = modelId.toLowerCase();
@@ -1140,12 +1146,52 @@ async function sleepMs(ms: number): Promise<void> {
 
 async function paceUpstreamGeminiCall(model?: string): Promise<void> {
   const key = model || "__default__";
+  const globalRem = getUpstreamCooldownRemainingSec();
+  if (globalRem > 0) {
+    throw new Error(`RESOURCE_EXHAUSTED (429): Pause globale de protection active. Retry in ${globalRem}s.`);
+  }
   if (model) {
     const modelCooldown = getModelCooldownRemainingSec(model);
     if (modelCooldown > 0) {
       throw new Error(`RESOURCE_EXHAUSTED (429): Pré-protection modèle (${model}). Retry in ${modelCooldown}s.`);
     }
   }
+
+  // Enforce rolling global upstream RPM cap before firing
+  const nowCheck = Date.now();
+  while (
+    globalUpstreamTimestamps.length > 0 &&
+    nowCheck - globalUpstreamTimestamps[0] >= 60_000
+  ) {
+    globalUpstreamTimestamps.shift();
+  }
+  if (globalUpstreamTimestamps.length >= GLOBAL_UPSTREAM_MAX_PER_MIN) {
+    const retrySec = Math.max(
+      1,
+      Math.ceil((globalUpstreamTimestamps[0] + 60_000 - nowCheck) / 1000)
+    );
+    throw new Error(`RESOURCE_EXHAUSTED (429): Limite globale upstream atteinte (${GLOBAL_UPSTREAM_MAX_PER_MIN}/min). Retry in ${retrySec}s.`);
+  }
+
+  // Serialize global gap across all Gemini endpoints so chat/TTS/transcribe/OCR never burst together
+  const prevGlobal = globalUpstreamQueueTail;
+  let releaseGlobal!: () => void;
+  const mineGlobal = new Promise<void>((resolve) => {
+    releaseGlobal = resolve;
+  });
+  globalUpstreamQueueTail = prevGlobal.then(() => mineGlobal, () => mineGlobal);
+  try {
+    await prevGlobal.catch(() => undefined);
+    const gWait = GLOBAL_UPSTREAM_MIN_GAP_MS - (Date.now() - lastGlobalUpstreamCallAt);
+    if (gWait > 0) {
+      await sleepMs(gWait);
+    }
+    lastGlobalUpstreamCallAt = Date.now();
+  } finally {
+    releaseGlobal();
+  }
+
+  // Serialize per-model gap
   const prev = modelQueueTails.get(key) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -1159,7 +1205,9 @@ async function paceUpstreamGeminiCall(model?: string): Promise<void> {
     if (gapWait > 0) {
       await sleepMs(gapWait);
     }
-    lastModelCallAt.set(key, Date.now());
+    const callTs = Date.now();
+    lastModelCallAt.set(key, callTs);
+    globalUpstreamTimestamps.push(callTs);
   } finally {
     release();
     if (modelQueueTails.get(key) === mine) {
@@ -1607,42 +1655,57 @@ async function createServer() {
     });
   };
 
-  // Preventive sliding-window pre-limiters (progressive pacing + safe headroom above normal user flows)
+  // Preventive per-environment sliding-window pre-limiters (aligned safely under Gemini RPM limits)
   const WINDOW_MS = 60_000;
-  const GLOBAL_API_PRELIMIT = 84;
-  const READ_API_PRELIMIT = 56;
-  const AI_API_PRELIMIT = 30;
-  const TRANSCRIBE_API_PRELIMIT = 26;
-  const TTS_API_PRELIMIT = 15;
+  const GLOBAL_API_PRELIMIT = 45;
+  const READ_API_PRELIMIT = 30;
+  const AI_API_PRELIMIT = 14;
+  const TRANSCRIBE_API_PRELIMIT = 6;
+  const TTS_API_PRELIMIT = 6;
   const AI_MAX_CONCURRENT_PER_IP = 2;
-  const TRANSCRIBE_MAX_CONCURRENT_PER_IP = 2;
+  const TRANSCRIBE_MAX_CONCURRENT_PER_IP = 1;
   const TTS_MAX_CONCURRENT_PER_IP = 1;
-  const WS_MAX_CONCURRENT_PER_IP = 2;
+  const WS_MAX_CONCURRENT_PER_IP = 1;
 
-  const AI_ROUTES = new Set([
-    "/api/chat",
-    "/api/flashcards/generate",
-    "/api/annals/similar",
-    "/api/annals/rubric",
-    "/api/tasks/auto",
-    "/api/learning/fiche/generate",
-    "/api/learning/quiz/generate",
-    "/api/learning/feynman-check",
-    "/api/documents/summarize",
-    "/api/scanner/transcribe",
-    "/api/handwriting/process",
-    "/api/media/analyze",
-    "/api/voice-summary",
-    "/api/tableau/narrate",
-    "/api/tableau/answer",
-    "/api/explain",
-  ]);
+  type ServerEnvBucket = "chat" | "studio" | "tableau" | "vision" | "tools";
+  const ENV_BUCKET_CONFIG: Record<
+    ServerEnvBucket,
+    { max: number; maxConcurrent: number; label: string }
+  > = {
+    chat: { max: 10, maxConcurrent: 1, label: "chat" },
+    studio: { max: 5, maxConcurrent: 1, label: "studio (fiches/quiz/flashcards)" },
+    tableau: { max: 6, maxConcurrent: 1, label: "tableau" },
+    vision: { max: 5, maxConcurrent: 1, label: "scan & analyse média" },
+    tools: { max: 6, maxConcurrent: 1, label: "outils IA" },
+  };
+
+  const ROUTE_TO_ENV_BUCKET: Record<string, ServerEnvBucket> = {
+    "/api/chat": "chat",
+    "/api/flashcards/generate": "studio",
+    "/api/learning/fiche/generate": "studio",
+    "/api/learning/quiz/generate": "studio",
+    "/api/learning/feynman-check": "studio",
+    "/api/tableau/narrate": "tableau",
+    "/api/tableau/answer": "tableau",
+    "/api/scanner/transcribe": "vision",
+    "/api/handwriting/process": "vision",
+    "/api/media/analyze": "vision",
+    "/api/documents/summarize": "vision",
+    "/api/explain": "tools",
+    "/api/voice-summary": "tools",
+    "/api/tasks/auto": "tools",
+    "/api/annals/similar": "tools",
+    "/api/annals/rubric": "tools",
+  };
+
+  const AI_ROUTES = new Set(Object.keys(ROUTE_TO_ENV_BUCKET));
 
   const TRANSCRIBE_ROUTES = new Set(["/api/transcribe"]);
   const TTS_ROUTES = new Set(["/api/tts", "/api/tts-stream"]);
 
   const rateBuckets = new Map<string, number[]>();
   const activeAiByIp = new Map<string, number>();
+  const activeEnvByIp = new Map<string, number>();
   const activeTranscribeByIp = new Map<string, number>();
   const activeTtsByIp = new Map<string, number>();
   const activeWsByIp = new Map<string, number>();
@@ -1786,24 +1849,53 @@ async function createServer() {
       return next();
     }
 
-    // 3) All AI endpoints: per-model availability check + gentle concurrency queue + sliding window
+    // 3) All AI endpoints: per-environment caps + global cooldown + gentle concurrency queue + sliding window
     if (AI_ROUTES.has(apiPath)) {
+      const globalRem = getUpstreamCooldownRemainingSec();
       const allChatExhausted = areChatModelsAllInCooldown();
-      if (allChatExhausted > 0) {
-        res.setHeader("Retry-After", String(allChatExhausted));
+      const protectSec = Math.max(globalRem, allChatExhausted);
+      if (protectSec > 0) {
+        res.setHeader("Retry-After", String(protectSec));
         return res.status(429).json({
-          error: `Pause de protection active suite à une limite de requêtes. Réessayez dans ${allChatExhausted}s.`,
-          retryAfterSeconds: allChatExhausted,
+          error: `Pause de protection active suite à une limite de requêtes. Réessayez dans ${protectSec}s.`,
+          retryAfterSeconds: protectSec,
         });
       }
 
-      const slotReady = await waitForSlot(activeAiByIp, ip, AI_MAX_CONCURRENT_PER_IP, 14_000);
+      const envBucket = ROUTE_TO_ENV_BUCKET[apiPath];
+      const envCfg = ENV_BUCKET_CONFIG[envBucket];
+      const envActiveKey = `${envBucket}:${ip}`;
+
+      const envSlotReady = await waitForSlot(
+        activeEnvByIp,
+        envActiveKey,
+        envCfg.maxConcurrent,
+        5_000
+      );
+      if (!envSlotReady) {
+        res.setHeader("Retry-After", "4");
+        return res.status(429).json({
+          error: `Une requête est déjà en cours dans ${envCfg.label}. Patientez la fin de la réponse.`,
+          retryAfterSeconds: 4,
+        });
+      }
+
+      const slotReady = await waitForSlot(activeAiByIp, ip, AI_MAX_CONCURRENT_PER_IP, 6_000);
       if (!slotReady) {
-        res.setHeader("Retry-After", "3");
+        res.setHeader("Retry-After", "4");
         return res.status(429).json({
           error:
             "Une autre analyse IA est déjà en cours. Patientez la fin de la réponse.",
-          retryAfterSeconds: 3,
+          retryAfterSeconds: 4,
+        });
+      }
+
+      const envCheck = checkBucket(`env:${envBucket}:${ip}`, envCfg.max, Date.now());
+      if (!envCheck.allowed) {
+        res.setHeader("Retry-After", String(envCheck.retryAfterSec));
+        return res.status(429).json({
+          error: `Limite de requêtes atteinte pour ${envCfg.label} (${envCfg.max}/min). Patientez ${envCheck.retryAfterSec}s.`,
+          retryAfterSeconds: envCheck.retryAfterSec,
         });
       }
 
@@ -1819,12 +1911,16 @@ async function createServer() {
         });
       }
 
+      activeEnvByIp.set(envActiveKey, (activeEnvByIp.get(envActiveKey) ?? 0) + 1);
       const active = activeAiByIp.get(ip) ?? 0;
       activeAiByIp.set(ip, active + 1);
       let released = false;
       const release = () => {
         if (released) return;
         released = true;
+        const envCur = (activeEnvByIp.get(envActiveKey) ?? 1) - 1;
+        if (envCur <= 0) activeEnvByIp.delete(envActiveKey);
+        else activeEnvByIp.set(envActiveKey, envCur);
         const cur = (activeAiByIp.get(ip) ?? 1) - 1;
         if (cur <= 0) activeAiByIp.delete(ip);
         else activeAiByIp.set(ip, cur);
@@ -3691,7 +3787,7 @@ function buildWorkspaceContextSummary(ctx?: WorkspaceContextPayload): string {
         thinkingLevel?: "minimal" | "low";
       }> = [
         { client: audioAi, model: "gemini-3.5-transcribe" },
-        ...dynamicTextFallbacks.slice(0, 2).map((m) => ({
+        ...dynamicTextFallbacks.slice(0, 1).map((m) => ({
           client: ai,
           model: m,
           thinkingLevel: pickThinkingLevelString(m, "minimal") as "minimal" | "low",
@@ -5221,9 +5317,9 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
     try {
       const {
         text = "",
-        voice = "Zephyr",
+        voice = "Charon",
         language = "fr-FR",
-        style = "Parle en français avec une voix humaine chaleureuse, fluide, posée et naturelle, comme un vrai professeur bienveillant en conversation réelle. Enchaîne les phrases avec des respirations douces et une intonation vivante, sans jamais parler de façon saccadée ou robotique.",
+        style = "Parle en français avec une voix d'adulte mûre, au timbre grave, profond, chaleureux et sincèrement amical. Jamais enfantine ni aiguë. Débit calme, naturel et fluide, pauses douces et intonations bienveillantes.",
         title = "note-audio",
       } = req.body as {
         text?: string;
@@ -5242,7 +5338,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         return;
       }
 
-      const safeVoice = TTS_ALLOWED_VOICES.has(voice) ? voice : "Zephyr";
+      const safeVoice = TTS_ALLOWED_VOICES.has(voice) ? voice : "Charon";
       const safeLang = language === "en-US" || language === "en" ? "en-US" : "fr-FR";
       const safeFileBase =
         String(title || "note-audio")
@@ -5266,7 +5362,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       }
 
       const safeStyle = String(style || "").trim().slice(0, 420);
-      const ttsCacheKey = `${safeVoice}::${safeLang}::${spokenText}`;
+      const ttsCacheKey = `v2::${safeVoice}::${safeLang}::${spokenText}`;
       const cachedTts = ttsAudioMemoryCache.get(ttsCacheKey);
       if (cachedTts) {
         ttsAudioMemoryCache.delete(ttsCacheKey);
@@ -5358,13 +5454,13 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             hitQuota = true;
             const retrySec = markTtsModelQuotaCooldown(ttsModel, err);
             maxRetrySec = Math.max(maxRetrySec, retrySec);
-            // If daily quota exhausted on lite, skip stalling on flagship too
+            // Break immediately on ANY TTS 429 so we never double-hit Gemini quota
             if (/requests per day/i.test(errText)) {
               for (const m of TTS_MODELS_FAST_FIRST) {
                 ttsCooldownUntil.set(m, Date.now() + retrySec * 1000);
               }
-              break;
             }
+            break;
           } else if (/timed out|timeout|trop long/i.test(errText)) {
             hitQuota = true;
             ttsCooldownUntil.set(ttsModel, Date.now() + 120 * 1000);
@@ -5481,14 +5577,14 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
         return;
       }
 
-      const safeVoice = TTS_ALLOWED_VOICES.has(voice) ? voice : "Zephyr";
+      const safeVoice = TTS_ALLOWED_VOICES.has(voice) ? voice : "Charon";
       const safeLang =
         language === "en-US" || language === "en" ? "en-US" : "fr-FR";
       const safeStyle =
         String(style || "").trim().slice(0, 440) ||
         (safeLang === "en-US"
-          ? "Relaxed, courteous, genuinely enthusiastic human voice with slightly brisk pace, lively pitch variation, natural breath pauses, and tonic stress on key words."
-          : "Style oral relâché, courtois et franchement enthousiaste, débit légèrement rapide et limpide, hauteur tonale variée, petites pauses naturelles pour respirer et accents toniques sur les mots-clés.");
+          ? "Mature, deep, warm, and friendly adult voice with a calm steady pace, rich lower resonance, natural breath pauses, and supportive tone. Never childish or high-pitched."
+          : "Voix d'adulte mûre, grave, profonde, posée et chaleureusement amicale. Jamais enfantine ni aiguë. Débit calme et limpide, pauses naturelles pour respirer et ton bienveillant.");
 
       const audioAi = getLiveAiClient();
       await paceUpstreamGeminiCall("gemini-3.8-flash-lite-tts");
@@ -6475,6 +6571,48 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       ".wasm": "application/wasm",
     };
 
+    let lazyVitePromise: Promise<{
+      middlewares: express.RequestHandler;
+    } | null> | null = null;
+    const getLazyVite = () => {
+      if (process.env.NODE_ENV === "production") {
+        return Promise.resolve(null);
+      }
+      if (!lazyVitePromise) {
+        lazyVitePromise = (async () => {
+          try {
+            const { createServer: createViteServer } = await import("vite");
+            return await createViteServer({
+              server: { middlewareMode: true },
+              appType: "spa",
+            });
+          } catch {
+            return null;
+          }
+        })();
+      }
+      return lazyVitePromise;
+    };
+
+    const fallbackWithoutDist = async (
+      req: Request,
+      res: Response,
+      next: express.NextFunction
+    ) => {
+      const vite = await getLazyVite();
+      if (vite) {
+        return vite.middlewares(req, res, next);
+      }
+      if (!res.headersSent) {
+        res.setHeader("Retry-After", "1");
+        res.setHeader("Cache-Control", "no-store");
+        res
+          .status(503)
+          .type("text/plain")
+          .send("Application en cours de mise à jour, veuillez réessayer.");
+      }
+    };
+
     const sendCompressedIfAvailable = (
       req: Request,
       res: Response,
@@ -6505,7 +6643,11 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
             res.status(200).end();
             return true;
           }
-          res.sendFile(fullPath);
+          res.sendFile(fullPath, (err) => {
+            if (err && !res.headersSent) {
+              res.status(404).end();
+            }
+          });
           return true;
         }
 
@@ -6533,6 +6675,10 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
     app.use((req: Request, res: Response, next) => {
       if (req.method !== "GET" && req.method !== "HEAD") return next();
       if (req.path.startsWith("/api/")) return next();
+      if (!fs.existsSync(distIndexPath)) {
+        void fallbackWithoutDist(req, res, next);
+        return;
+      }
 
       const relPath =
         req.path === "/" ? "index.html" : req.path.replace(/^\/+/, "");
@@ -6571,7 +6717,7 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
     }
 
     // Valid Express 4 SPA fallback (replaces invalid Express 5 "/{*path}" syntax!)
-    app.get("*", (req: Request, res: Response) => {
+    app.get("*", (req: Request, res: Response, next) => {
       if (req.path.startsWith("/api/")) {
         return res.status(404).json({ error: "Route API introuvable." });
       }
@@ -6579,9 +6725,17 @@ Génère un exercice **original et isomorphe** (même structure conceptuelle, no
       if (path.extname(req.path) && !req.path.endsWith(".html")) {
         return res.status(404).end();
       }
+      if (!fs.existsSync(distIndexPath)) {
+        void fallbackWithoutDist(req, res, next);
+        return;
+      }
       if (!sendCompressedIfAvailable(req, res, distIndexPath, ".html", false)) {
         res.setHeader("Cache-Control", "no-store");
-        res.sendFile(distIndexPath);
+        res.sendFile(distIndexPath, (err) => {
+          if (err && !res.headersSent) {
+            void fallbackWithoutDist(req, res, next);
+          }
+        });
       }
     });
   } else {

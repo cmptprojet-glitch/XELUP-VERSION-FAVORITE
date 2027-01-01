@@ -14,7 +14,7 @@ export interface CachedVoiceAudio {
   savedAt: number;
 }
 
-const DB_NAME = "edulia_voice_audio_cache_v1";
+const DB_NAME = "edulia_voice_audio_cache_v2";
 const STORE_NAME = "audio";
 const MAX_CACHE_ENTRIES = 45;
 

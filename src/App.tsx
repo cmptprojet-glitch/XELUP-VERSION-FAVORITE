@@ -3180,12 +3180,13 @@ export default function App() {
       const startRollingFallback = (mimeType: string) => {
         if (rollingTimerRef.current !== null) return;
         let rollingAttempts = 0;
-        const MAX_ROLLING_PREVIEWS = 6;
+        const MAX_ROLLING_PREVIEWS = 2;
         rollingTimerRef.current = window.setInterval(async () => {
           if (
             rollingBusyRef.current ||
             audioChunksRef.current.length === 0 ||
             srHasWords ||
+            wsReady ||
             rollingAttempts >= MAX_ROLLING_PREVIEWS
           ) {
             if (rollingAttempts >= MAX_ROLLING_PREVIEWS && rollingTimerRef.current !== null) {
@@ -3200,7 +3201,7 @@ export default function App() {
             const snapBlob = new Blob(audioChunksRef.current, {
               type: mimeType,
             });
-            if (snapBlob.size > 2400) {
+            if (snapBlob.size > 4800) {
               const partial = await requestBatchTranscription(
                 snapBlob,
                 mimeType
@@ -3224,7 +3225,7 @@ export default function App() {
               rollingTimerRef.current = null;
             }
           }
-        }, 12000);
+        }, 20000);
       };
 
       const recorder = supportedType
@@ -4881,8 +4882,10 @@ export default function App() {
   }
 
   const handlePomodoroRound = useCallback((round: PomodoroRound) => {
-    if (round.mode === "focus" && round.completed && round.minutes > 0) {
-      setXp((prev) => prev + 30);
+    if (round.mode === "focus" && round.minutes > 0) {
+      // XP strictly proportional to actual elapsed focus time (30 XP per 25 min => 1.2 XP/min)
+      const earnedXp = Math.max(1, Math.round((round.minutes / 25) * 30));
+      setXp((prev) => prev + earnedXp);
     }
   }, []);
 

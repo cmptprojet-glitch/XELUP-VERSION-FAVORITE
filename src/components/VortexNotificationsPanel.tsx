@@ -106,51 +106,60 @@ function resolveVisualTheme(
   accentHex: string | undefined
 ): ResolvedTheme {
   const isMono = themePresetId === "monochrome";
+  const cssBg =
+    typeof window !== "undefined"
+      ? getComputedStyle(document.documentElement)
+          .getPropertyValue("--background")
+          .trim()
+      : "";
+  const resolvedLightBg = isLight && cssBg ? cssBg : "#f5f5f2";
+  const resolvedDarkBg = !isLight && cssBg ? cssBg : "#000000";
+
   if (isLight) {
     return {
       isLight: true,
       isMono,
-      shellBg: "#ffffff",
+      shellBg: resolvedLightBg,
       titleColor: "#12141a",
       mutedColor: "rgba(18, 20, 26, 0.58)",
-      cardTop: isMono ? "#f4f4f5" : "#fbfbfc",
-      cardBottom: isMono ? "#e8e8eb" : "#f1f2f5",
-      cardTopRead: isMono ? "#f7f7f8" : "#f6f7f9",
-      cardBottomRead: isMono ? "#efefef" : "#eceef2",
-      cardBorder: "rgba(18, 20, 26, 0.11)",
+      cardTop: "#ffffff",
+      cardBottom: isMono ? "#f4f4f5" : "#f7f8fa",
+      cardTopRead: "#fafaf8",
+      cardBottomRead: "#f2f2ef",
+      cardBorder: "rgba(18, 20, 26, 0.1)",
       cardBorderRead: "rgba(18, 20, 26, 0.06)",
       cardTitle: "#12141a",
       cardBody: "rgba(18, 20, 26, 0.66)",
       cardMeta: "rgba(18, 20, 26, 0.5)",
       accentHex: isMono ? "#12141a" : accentHex || "#12141a",
-      coreBg: "#f4f4f5",
+      coreBg: resolvedLightBg,
       coreRing: "rgba(18, 20, 26, 0.55)",
       sparkFallback: isMono ? [40, 40, 46] : hexToRgb(accentHex || "#52525b"),
-      glowAlpha: isMono ? 0.14 : 0.22,
-      glowEmptyAlpha: isMono ? 0.09 : 0.14,
+      glowAlpha: isMono ? 0.08 : 0.14,
+      glowEmptyAlpha: isMono ? 0.05 : 0.09,
     };
   }
   return {
     isLight: false,
     isMono,
-    shellBg: isMono ? "#09090b" : "#070709",
+    shellBg: resolvedDarkBg,
     titleColor: "#ffffff",
     mutedColor: "rgba(255, 255, 255, 0.58)",
-    cardTop: isMono ? "#222226" : "#27272d",
-    cardBottom: isMono ? "#111113" : "#15151a",
-    cardTopRead: isMono ? "#18181b" : "#1d1d22",
-    cardBottomRead: isMono ? "#0e0e10" : "#111115",
-    cardBorder: isMono ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.14)",
+    cardTop: isMono ? "#141416" : "#151519",
+    cardBottom: isMono ? "#0a0a0c" : "#0b0b0e",
+    cardTopRead: "#0e0e10",
+    cardBottomRead: "#08080a",
+    cardBorder: "rgba(255,255,255,0.12)",
     cardBorderRead: "rgba(255,255,255,0.07)",
     cardTitle: "#ffffff",
     cardBody: "rgba(255,255,255,0.68)",
     cardMeta: "rgba(255,255,255,0.52)",
     accentHex: isMono ? "#ffffff" : accentHex || "#ededef",
-    coreBg: "#050506",
+    coreBg: resolvedDarkBg,
     coreRing: "rgba(255,255,255,0.72)",
     sparkFallback: isMono ? [230, 230, 236] : hexToRgb(accentHex || "#d4d4d8"),
-    glowAlpha: isMono ? 0.18 : 0.65,
-    glowEmptyAlpha: isMono ? 0.1 : 0.34,
+    glowAlpha: isMono ? 0.12 : 0.22,
+    glowEmptyAlpha: isMono ? 0.07 : 0.12,
   };
 }
 
@@ -527,7 +536,7 @@ function rollInto(el: RollingEl, a: string, b: string, p: number) {
   });
 }
 
-const STYLE_ID = "vortex-notifications-styles-v2";
+const STYLE_ID = "vortex-notifications-styles-v3";
 const SCOPED_CSS = `
 .vx-shell {
   position: relative;
@@ -538,19 +547,19 @@ const SCOPED_CSS = `
   font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
 }
 .vx-shell-dark {
-  background: #070709;
+  background: var(--background, #000000);
   color: #fff;
   box-shadow:
-    0 1px 0 0 rgba(255,255,255,0.12) inset,
+    0 1px 0 0 rgba(255,255,255,0.1) inset,
     0 0 0 1px rgba(255,255,255,0.12),
     0 24px 64px -18px rgba(0, 0, 0, 0.88);
 }
 .vx-shell-light {
-  background: #ffffff;
+  background: var(--background, #f5f5f2);
   color: #12141a;
   box-shadow:
     0 0 0 1px rgba(18,20,26,0.1),
-    0 22px 54px -18px rgba(18, 20, 26, 0.28);
+    0 22px 54px -18px rgba(18, 20, 26, 0.24);
 }
 .vx-title {
   position: absolute;
@@ -1105,29 +1114,8 @@ export const VortexNotificationsPanel: React.FC<VortexNotificationsPanelProps> =
       >
         <b style={{ color: theme.titleColor }}>Tout est lu</b>
         <span style={{ color: theme.mutedColor }}>
-          {items.length > 0
-            ? `${items.length} notification${items.length > 1 ? "s" : ""} balayée${items.length > 1 ? "s" : ""}`
-            : "Aucune alerte en attente"}
+          Aucune nouvelle notification
         </span>
-        {items.length > 0 && (
-          <em
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              onRestoreList?.();
-              setMode("idle");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onRestoreList?.();
-                setMode("idle");
-              }
-            }}
-          >
-            Réafficher la liste
-          </em>
-        )}
       </div>
 
       {/* Bottom glass pill "Tout lire" */}

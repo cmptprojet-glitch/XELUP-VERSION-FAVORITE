@@ -990,11 +990,29 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
     if (!desktopOpen && !mobileOpen) return;
 
     let timeoutId: number | null = null;
-    const resetTimer = () => {
+    let isPointerInsideSidebar = false;
+    let isNotifOpen =
+      typeof document !== "undefined" &&
+      Boolean(document.querySelector('[data-notif-popover="true"]'));
+
+    const clearCollapseTimer = () => {
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
+        timeoutId = null;
       }
+    };
+
+    const scheduleCollapse = () => {
+      clearCollapseTimer();
+      if (isPointerInsideSidebar || isNotifOpen) return;
       timeoutId = window.setTimeout(() => {
+        if (
+          isPointerInsideSidebar ||
+          isNotifOpen ||
+          Boolean(document.querySelector('[data-notif-popover="true"]'))
+        ) {
+          return;
+        }
         if (mobileOpen) {
           onCloseMobile();
         } else if (!collapsed) {
@@ -1003,35 +1021,93 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
       }, 6000);
     };
 
-    resetTimer();
+    const onPointerEnter = () => {
+      isPointerInsideSidebar = true;
+      clearCollapseTimer();
+    };
+
+    const onPointerLeave = () => {
+      isPointerInsideSidebar = false;
+      scheduleCollapse();
+    };
+
+    const onInteractInside = () => {
+      isPointerInsideSidebar = true;
+      clearCollapseTimer();
+    };
+
+    const onNotifOpenChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ open?: boolean }>).detail;
+      isNotifOpen = Boolean(detail?.open);
+      if (isNotifOpen) {
+        clearCollapseTimer();
+      } else {
+        scheduleCollapse();
+      }
+    };
+
+    const onGlobalPointerDown = (ev: PointerEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) return;
+      const inDesktop = desktopAsideRef.current?.contains(target) ?? false;
+      const inMobile = mobileDrawerRef.current?.contains(target) ?? false;
+      const inNotif =
+        target instanceof Element &&
+        Boolean(target.closest('[data-notif-popover="true"]'));
+      if (inDesktop || inMobile || inNotif) {
+        clearCollapseTimer();
+        return;
+      }
+      if (!isPointerInsideSidebar && !isNotifOpen) {
+        scheduleCollapse();
+      }
+    };
 
     const targets: HTMLElement[] = [];
     if (desktopAsideRef.current) targets.push(desktopAsideRef.current);
     if (mobileDrawerRef.current) targets.push(mobileDrawerRef.current);
 
-    const events: Array<keyof HTMLElementEventMap> = [
-      "pointermove",
-      "pointerdown",
-      "wheel",
-      "keydown",
-      "touchstart",
-      "focusin",
-    ];
     for (const el of targets) {
-      for (const ev of events) {
-        el.addEventListener(ev, resetTimer, { passive: true });
-      }
+      el.addEventListener("pointerenter", onPointerEnter, { passive: true });
+      el.addEventListener("pointerleave", onPointerLeave, { passive: true });
+      el.addEventListener("pointermove", onInteractInside, { passive: true });
+      el.addEventListener("pointerdown", onInteractInside, { passive: true });
+      el.addEventListener("wheel", onInteractInside, { passive: true });
+      el.addEventListener("focusin", onInteractInside, { passive: true });
     }
 
-    return () => {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-      for (const el of targets) {
-        for (const ev of events) {
-          el.removeEventListener(ev, resetTimer);
+    // Check if cursor is already inside on mount/expand
+    if (
+      targets.some((el) => {
+        try {
+          return el.matches(":hover");
+        } catch {
+          return false;
         }
+      })
+    ) {
+      isPointerInsideSidebar = true;
+    } else {
+      scheduleCollapse();
+    }
+
+    window.addEventListener("xelup-notif-open-change", onNotifOpenChange);
+    document.addEventListener("pointerdown", onGlobalPointerDown, {
+      passive: true,
+    });
+
+    return () => {
+      clearCollapseTimer();
+      for (const el of targets) {
+        el.removeEventListener("pointerenter", onPointerEnter);
+        el.removeEventListener("pointerleave", onPointerLeave);
+        el.removeEventListener("pointermove", onInteractInside);
+        el.removeEventListener("pointerdown", onInteractInside);
+        el.removeEventListener("wheel", onInteractInside);
+        el.removeEventListener("focusin", onInteractInside);
       }
+      window.removeEventListener("xelup-notif-open-change", onNotifOpenChange);
+      document.removeEventListener("pointerdown", onGlobalPointerDown);
     };
   }, [collapsed, mobileOpen, sanctuaryHidden, onToggleCollapse, onCloseMobile]);
 

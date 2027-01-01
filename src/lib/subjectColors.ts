@@ -55,22 +55,22 @@ const KNOWN_SUBJECT_COLORS: Array<{
     pattern: /physiq|m[ée]caniq|optiq|[ée]lectri|thermodyn|onde|quant|newton|force/i,
     token: {
       label: "Physique",
-      hex: "#60a5fa",
-      lightHex: "#1d4ed8",
-      rgb: "96, 165, 250",
-      softBg: "rgba(96, 165, 250, 0.14)",
-      border: "rgba(96, 165, 250, 0.36)",
+      hex: "#a78bfa",
+      lightHex: "#6d28d9",
+      rgb: "167, 139, 250",
+      softBg: "rgba(167, 139, 250, 0.14)",
+      border: "rgba(167, 139, 250, 0.36)",
     },
   },
   {
-    pattern: /chimi|mol[ée]cul|smiles|titrage|acide|base|est[ée]r|alcane|alcool|r[ée]action|atome/i,
+    pattern: /chimi|mol[ée]cul|smiles|titrage|acido[- ]basiq|est[ée]r|alcane|alcool|r[ée]action|atome/i,
     token: {
       label: "Chimie",
-      hex: "#2dd4bf",
-      lightHex: "#0f766e",
-      rgb: "45, 212, 191",
-      softBg: "rgba(45, 212, 191, 0.14)",
-      border: "rgba(45, 212, 191, 0.36)",
+      hex: "#a78bfa",
+      lightHex: "#6d28d9",
+      rgb: "167, 139, 250",
+      softBg: "rgba(167, 139, 250, 0.14)",
+      border: "rgba(167, 139, 250, 0.36)",
     },
   },
   {
@@ -270,7 +270,7 @@ export function inferTableauSubject(
   if (/math|alg[èe]br|g[ée]om|analys|probab|stat|calcul|int[ée]gr|d[ée]riv|fonction|suite|vecteur/.test(combined)) {
     return "Mathématiques";
   }
-  if (/chimi|mol[ée]cul|smiles|titrage|acide|base|est[ée]r|alcane|alcool|r[ée]action|enthalp/.test(combined)) {
+  if (/chimi|mol[ée]cul|smiles|titrage|acido[- ]basiq|acide\s+carboxyl|couple\s+acide|est[ée]r|alcane|alcool|r[ée]action|enthalp/.test(combined)) {
     return "Chimie";
   }
   if (/physiq|m[ée]caniq|optiq|[ée]lectri|thermodyn|onde|quant|newton|force|circuit|cin[ée]matiq/.test(combined)) {

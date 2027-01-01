@@ -18,44 +18,31 @@ export interface TableauCardSwatch {
   glowRgb: [number, number, number];
 }
 
+function darkenHex(hex: string, factor = 0.45): string {
+  const clean = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "#0f172a";
+  const r = Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * factor));
+  const g = Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * factor));
+  const b = Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * factor));
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
 export function getSubjectSwatch(category: string): TableauCardSwatch {
   const key = category.toLowerCase();
-  if (key.includes("chimie")) {
-    return { hex: "#FF8A5C", deep: "#a33b16", glowRgb: [255, 138, 92] };
-  }
-  if (key.includes("physique") || key.includes("phys")) {
-    return { hex: "#8A7CFF", deep: "#3626a0", glowRgb: [138, 124, 255] };
+  if (key.includes("chimie") || key.includes("physique") || key.includes("phys")) {
+    return { hex: "#a78bfa", deep: "#4c1d95", glowRgb: [167, 139, 250] };
   }
   if (key.includes("math")) {
-    return { hex: "#7CF5D2", deep: "#1f7f6c", glowRgb: [124, 245, 210] };
-  }
-  if (key.includes("svt") || key.includes("bio")) {
-    return { hex: "#6EE7B7", deep: "#065f46", glowRgb: [110, 231, 183] };
-  }
-  if (key.includes("philo")) {
-    return { hex: "#FBBF24", deep: "#854d0e", glowRgb: [251, 191, 36] };
-  }
-  if (
-    key.includes("hist") ||
-    key.includes("géo") ||
-    key.includes("geo") ||
-    key.includes("lettre") ||
-    key.includes("fran") ||
-    key.includes("litt")
-  ) {
-    return { hex: "#F472B6", deep: "#831843", glowRgb: [244, 114, 182] };
-  }
-  if (key.includes("lang") || key.includes("angl") || key.includes("espa")) {
-    return { hex: "#38BDF8", deep: "#075985", glowRgb: [56, 189, 248] };
+    return { hex: "#38bdf8", deep: "#0369a1", glowRgb: [56, 189, 248] };
   }
   const token = getSubjectColor(category);
   const parts = token.rgb.split(",").map((n) => parseInt(n.trim(), 10));
   const glowRgb: [number, number, number] = [
-    parts[0] || 124,
-    parts[1] || 245,
-    parts[2] || 210,
+    parts[0] || 56,
+    parts[1] || 189,
+    parts[2] || 248,
   ];
-  return { hex: token.hex, deep: token.lightHex, glowRgb };
+  return { hex: token.hex, deep: darkenHex(token.hex, 0.46), glowRgb };
 }
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -129,12 +116,12 @@ const buttonShadow = (
 
 const GRAIN_URL = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")`;
 
-const SCOPED_STYLE_ID = "copy-hex-tableau-card-styles-v2";
+const SCOPED_STYLE_ID = "copy-hex-tableau-card-styles-v3";
 const SCOPED_CSS = `
 .tgc-card {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1.02;
+  aspect-ratio: 1 / 0.86;
   border-radius: 22px;
   background: linear-gradient(180deg, #141414, #0a0a0a);
   box-shadow:
@@ -158,7 +145,7 @@ const SCOPED_CSS = `
   left: 8px;
   right: 8px;
   top: 8px;
-  height: 59%;
+  height: 67%;
   border-radius: 16px;
   overflow: hidden;
   isolation: isolate;
@@ -202,7 +189,7 @@ const SCOPED_CSS = `
   position: absolute;
   left: 14px;
   right: 14px;
-  top: calc(59% + 14px);
+  top: calc(67% + 12px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -221,12 +208,12 @@ const SCOPED_CSS = `
   position: absolute;
   left: 14px;
   right: 54px;
-  bottom: 13px;
-  height: 36px;
+  bottom: 10px;
+  height: 32px;
   display: flex;
   align-items: center;
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(14.5px, 1.35vw, 19px);
+  font-size: clamp(14.5px, 1.35vw, 18.5px);
   font-weight: 600;
   letter-spacing: -0.025em;
   white-space: nowrap;
@@ -241,7 +228,7 @@ const SCOPED_CSS = `
 .tgc-pin-hint {
   position: absolute;
   right: 56px;
-  bottom: 20px;
+  bottom: 16px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -265,7 +252,7 @@ const SCOPED_CSS = `
 .tgc-btn {
   position: absolute;
   right: 12px;
-  bottom: 13px;
+  bottom: 10px;
   width: 36px;
   height: 36px;
   border-radius: 12px;

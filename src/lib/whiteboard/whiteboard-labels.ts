@@ -4,7 +4,7 @@ export const WHITEBOARD_LABELS = {
     viewOnly: "Lecture seule",
     annotate: "Annoter",
     tools: {
-      hand: "Main",
+      hand: "Main (déplacer un élément)",
       select: "Sélection",
       rectangle: "Rectangle",
       triangle: "Triangle",
@@ -85,7 +85,7 @@ export const WHITEBOARD_LABELS = {
     viewOnly: "View only",
     annotate: "Annotate",
     tools: {
-      hand: "Hand",
+      hand: "Hand (move element)",
       select: "Select",
       rectangle: "Rectangle",
       triangle: "Triangle",

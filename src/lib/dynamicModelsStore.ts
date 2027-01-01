@@ -144,16 +144,23 @@ export function useDynamicModels(): DynamicModelsSnapshot {
   );
 }
 
+let lastForcedRefreshAt = 0;
+
 export async function refreshDynamicModels(
   force = false
 ): Promise<DynamicModelsSnapshot> {
   if (typeof window === "undefined") return currentSnapshot;
-  if (inflightRefresh && !force) {
+  if (inflightRefresh) {
     return inflightRefresh;
   }
 
-  if (force) {
+  const now = Date.now();
+  const effectiveForce = force && now - lastForcedRefreshAt >= 15_000;
+  if (effectiveForce) {
+    lastForcedRefreshAt = now;
     invalidateCachedPrefix("/api/models");
+  } else if (force && currentSnapshot.initialized) {
+    return currentSnapshot;
   }
 
   setSnapshot({ loading: true, error: null });
