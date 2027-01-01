@@ -23,6 +23,7 @@ export class AppErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error("Application runtime error:", error, info.componentStack);
+    window.dispatchEvent(new CustomEvent("xelup-app-crash", { detail: error }));
   }
 
   private handleReload = () => {

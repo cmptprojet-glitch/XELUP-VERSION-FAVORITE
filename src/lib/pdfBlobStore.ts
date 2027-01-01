@@ -1,3 +1,5 @@
+import { downloadFile, removeFile, uploadFile } from "../cloud/files.ts";
+
 const DB_NAME = "xelup_pdf_store_v1";
 const STORE_NAME = "course_binaries";
 
@@ -23,6 +25,11 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 export async function saveCourseBinary(id: string, dataUrl: string): Promise<void> {
+  await saveLocalBinary(id, dataUrl);
+  await uploadFile(id, dataUrl);
+}
+
+async function saveLocalBinary(id: string, dataUrl: string): Promise<void> {
   const db = await openDb();
   if (!db) return;
   return new Promise((resolve) => {
@@ -38,6 +45,14 @@ export async function saveCourseBinary(id: string, dataUrl: string): Promise<voi
 }
 
 export async function loadCourseBinary(id: string): Promise<string | null> {
+  const local = await loadLocalBinary(id);
+  if (local) return local;
+  const remote = await downloadFile(id);
+  if (remote) await saveLocalBinary(id, remote);
+  return remote;
+}
+
+export async function loadLocalBinary(id: string): Promise<string | null> {
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -54,6 +69,7 @@ export async function loadCourseBinary(id: string): Promise<string | null> {
 }
 
 export async function deleteCourseBinary(id: string): Promise<void> {
+  void removeFile(id);
   const db = await openDb();
   if (!db) return;
   return new Promise((resolve) => {
