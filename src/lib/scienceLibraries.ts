@@ -414,7 +414,7 @@ export function renderSafeKatexHtml(
   const opts = {
     displayMode,
     strict: false as const,
-    trust: true,
+    trust: false,
     macros: SCIENCE_KATEX_MACROS,
   };
 
