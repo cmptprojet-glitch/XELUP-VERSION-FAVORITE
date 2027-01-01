@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { rememberMistakes } from "../lib/mistakes.ts";
+import { checkAnswer } from "../lib/answerCheck.ts";
 import { apiFetch } from "../lib/requestGuard";
 import {
   AlertTriangle,
@@ -102,6 +104,24 @@ function slugAnchor(prefix: string, label: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")}`;
+}
+
+/** Question et réponse d'un quiz sous forme de carte recto verso. */
+function questionForCard(q: QuizQuestionItem): string {
+  const type = normalizeExerciseType(q.type);
+  if (type === "true_false") return `Vrai ou faux ? ${q.prompt}`;
+  if (type === "cloze") return q.prompt.replace(/\{\{[^}]+\}\}/g, "…");
+  return q.prompt;
+}
+
+function answerForCard(q: QuizQuestionItem): string {
+  const type = normalizeExerciseType(q.type);
+  if (type === "qcm" && typeof q.correctIndex === "number") return q.options?.[q.correctIndex] ?? q.correctAnswer;
+  if (type === "true_false" && typeof q.isTrue === "boolean") return q.isTrue ? "Vrai" : "Faux";
+  if (type === "ordering" && q.orderItems?.length) return q.orderItems.map((item, i) => `${i + 1}. ${item}`).join("\n");
+  if (type === "matching" && q.pairs?.length) return q.pairs.map((p) => `${p.left} : ${p.right}`).join("\n");
+  const blanks = type === "cloze" ? parseClozeSegments(q.prompt).filter((s) => s.type === "blank") : [];
+  return blanks.length ? blanks.map((s) => s.value).join(" ; ") : q.correctAnswer;
 }
 
 function formatQuizDate(ts: number): string {
@@ -271,6 +291,7 @@ export function QuizStudio({
   const [currentCorrect, setCurrentCorrect] = useState(false);
   const [scoreCount, setScoreCount] = useState(0);
   const [quizFinished, setQuizFinished] = useState(false);
+  const [rememberedCount, setRememberedCount] = useState(0);
 
   // Metacognitive Confidence, Diagnostic Feedback Tabs & Illusion Tracking
   const academicPrefs = useAcademicPreferences();
@@ -600,9 +621,7 @@ export function QuizStudio({
           );
         }
         return targets.every(
-          (target, idx) =>
-            normalizeAnswerText(clozeAnswers[idx] ?? "") ===
-            normalizeAnswerText(target)
+          (target, idx) => checkAnswer(clozeAnswers[idx] ?? "", target) === "right"
         );
       }
       case "ordering": {
@@ -626,15 +645,8 @@ export function QuizStudio({
       case "code_formula":
       case "advanced_study":
       case "qa":
-      default: {
-        const given = normalizeAnswerText(selectedChoice);
-        const expected = normalizeAnswerText(currentQuestion.correctAnswer);
-        return (
-          given === expected ||
-          (expected.length >= 4 &&
-            (given.includes(expected) || expected.includes(given)))
-        );
-      }
+      default:
+        return checkAnswer(selectedChoice, currentQuestion.correctAnswer) === "right";
     }
   };
 
@@ -675,6 +687,21 @@ export function QuizStudio({
         (scoreCount / Math.max(activeQuiz.questions.length, 1)) * 100
       );
       setQuizFinished(true);
+      // Les erreurs, et les bonnes réponses données au hasard, reviendront en révision.
+      setRememberedCount(
+        rememberMistakes(
+          resultsLog
+            .filter((r) => !r.isCorrect || r.confidence === "guess")
+            .map((r) => activeQuiz.questions[r.questionIndex])
+            .filter(Boolean)
+            .map((q) => ({
+              subject: activeQuiz.subject,
+              question: questionForCard(q),
+              answer: answerForCard(q),
+              explanation: q.explanation,
+            }))
+        )
+      );
       setQuizzes((prev) =>
         prev.map((q) =>
           q.id === activeQuiz.id
@@ -1134,6 +1161,14 @@ export function QuizStudio({
                       </div>
                     </div>
                   </div>
+
+                  {rememberedCount > 0 && (
+                    <p className="max-w-md text-sm leading-relaxed text-[var(--foreground)]">
+                      {rememberedCount === 1
+                        ? "Cette question a rejoint tes cartes « Mes erreurs ». Elle reviendra au bon moment."
+                        : `Ces ${rememberedCount} questions ont rejoint tes cartes « Mes erreurs ». Elles reviendront au bon moment.`}
+                    </p>
+                  )}
 
                   {illusionsCount > 0 && (
                     <p className="max-w-md text-xs leading-relaxed text-[var(--foreground-muted)]">
@@ -1668,7 +1703,9 @@ export function QuizStudio({
                             "Bonne réponse !"
                           ) : (
                             <>
-                              Réponse attendue :{" "}
+                              {checkAnswer(selectedChoice, currentQuestion.correctAnswer) === "unsure"
+                                ? "À toi de comparer. Réponse attendue :"
+                                : "Réponse attendue :"}{" "}
                               <ScientificMarkdown
                                 inline
                                 content={currentQuestion.correctAnswer}

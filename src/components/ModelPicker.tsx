@@ -1128,12 +1128,12 @@ function ModelPicker({
                                         setActive(0)
                                         setHoverIndex(-1)
                                     }}
-                                    placeholder="Search models"
+                                    placeholder="Chercher un modèle"
                                     role="combobox"
                                     aria-expanded={open}
                                     aria-controls={listId}
                                     aria-activedescendant={current ? `${id}-option-${active}` : undefined}
-                                    aria-label="Search models"
+                                    aria-label="Chercher un modèle"
                                     className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-black outline-none placeholder:text-black/35 dark:text-white dark:placeholder:text-white/35"
                                 />
                             </div>

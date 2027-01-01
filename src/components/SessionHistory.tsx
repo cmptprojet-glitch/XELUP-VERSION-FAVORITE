@@ -743,7 +743,9 @@ export const SessionHistory: React.FC<SessionHistoryProps> = ({
         className="flex h-9 max-w-[260px] cursor-pointer items-center gap-2 rounded-full border bg-[var(--surface-elevated)]/95 pr-2.5 pl-3 text-[13px] font-medium whitespace-nowrap text-[var(--foreground)] shadow-lg backdrop-blur-md transition-colors hover:bg-[var(--surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
       >
         <History className="size-3.5 shrink-0" style={{ color: accentHex }} />
-        <span className="truncate">Historique des discussions</span>
+        <span className="truncate">
+          Historique<span className="hidden sm:inline"> des discussions</span>
+        </span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-[var(--foreground-muted)]" />
       </button>
 

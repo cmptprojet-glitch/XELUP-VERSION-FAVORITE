@@ -527,7 +527,7 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
     },
     {
       id: "analytics",
-      label: "Analytics",
+      label: "Progrès",
       tipNote: "Statistiques d'étude",
       stepIndex: 8,
     },
@@ -699,6 +699,8 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
                 <button
                   key={row.id}
                   type="button"
+                  aria-label={isRail ? row.label : undefined}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => selectItem(row.id, isMobileDrawer)}
                   onMouseEnter={(e) =>
                     showRailTooltip(e, row.label, row.tipNote)

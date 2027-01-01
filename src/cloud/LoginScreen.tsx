@@ -1,36 +1,40 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  getEmailState,
+  continueWith,
+  getHealth,
   requestPasswordReset,
   resetPassword,
+  sendEmailCode,
   signIn,
   signUp,
+  verifyCode,
   type CloudUser,
-  type EmailState,
+  type CodeMethod,
+  type Health,
 } from "./auth.ts";
 import { getLinkNotice, type ResetLink } from "./emailLink.ts";
+import { SERVICE_NAMES, ServiceLogo, type ServiceId } from "./ServiceLogo.tsx";
+import { Button, Field, Message } from "./ui.tsx";
 
 export interface NewProfile {
   firstName: string;
   lastName: string;
 }
 
-const inputClass =
-  "mt-1 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2.5 text-base text-[var(--foreground)] outline-none focus:border-[#ff8a4c]";
+const linkClass =
+  "cursor-pointer rounded-lg py-2 text-[var(--foreground-muted)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline disabled:opacity-60";
 
-const linkClass = "cursor-pointer py-2 underline underline-offset-4";
-
-type Mode = "signIn" | "signUp" | "forgot" | "reset";
+type Mode = "signIn" | "signUp" | "forgot" | "reset" | "code";
 
 const TEXTS: Record<Mode, { title: string; intro: string; button: string }> = {
   signIn: {
-    title: "Se connecter à XELUP",
+    title: "Content de te revoir",
     intro: "Tes cours, tes tâches et ta progression te suivent sur tous tes appareils.",
     button: "Me connecter",
   },
   signUp: {
-    title: "Créer un compte XELUP",
-    intro: "Tes cours, tes tâches et ta progression te suivent sur tous tes appareils.",
+    title: "Créer ton espace",
+    intro: "Cours, fiches, cartes et quiz au même endroit. C'est gratuit.",
     button: "Créer mon compte",
   },
   forgot: {
@@ -43,6 +47,13 @@ const TEXTS: Record<Mode, { title: string; intro: string; button: string }> = {
     intro: "Une fois changé, tes autres appareils devront se reconnecter.",
     button: "Changer et me connecter",
   },
+  code: { title: "Vérification en deux étapes", intro: "", button: "Valider" },
+};
+
+const CODE_INTRO: Record<CodeMethod, string> = {
+  totp: "Écris le code à 6 chiffres affiché dans ton application d'authentification.",
+  otp: "Écris le code que tu viens de recevoir par e-mail. Il fonctionne 10 minutes.",
+  backup: "Écris l'un de tes codes de secours. Chacun ne sert qu'une fois.",
 };
 
 export function LoginScreen({
@@ -53,14 +64,19 @@ export function LoginScreen({
   onDone: (user: CloudUser, profile: NewProfile | null) => Promise<string | null>;
 }) {
   const [mode, setMode] = useState<Mode>(reset ? "reset" : "signIn");
-  const [emailState, setEmailState] = useState<EmailState>("off");
+  const [health, setHealth] = useState<Health | null>(null);
   const [info, setInfo] = useState<string | null>(getLinkNotice);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [method, setMethod] = useState<CodeMethod>("totp");
+  const [methods, setMethods] = useState<string[]>([]);
+
+  const emailState = health?.email ?? "off";
+  const services = (health?.providers ?? []).filter((p) => p.ready).map((p) => p.id);
   const creating = mode === "signUp";
   const choosing = creating || mode === "reset";
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => void getEmailState().then(setEmailState), []);
+  useEffect(() => void getHealth().then(setHealth), []);
 
   const go = (next: Mode) => {
     setMode(next);
@@ -68,15 +84,29 @@ export function LoginScreen({
     setInfo(null);
   };
 
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
+  const attempt = async (name: string, action: () => Promise<void>) => {
+    setError(null);
+    setInfo(null);
+    setBusy(name);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Une erreur est survenue.");
+    }
+    setBusy(null);
+  };
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const get = (name: string) => String(form.get(name) ?? "").trim();
     const password = String(form.get("password") ?? "");
-    setError(null);
-    setInfo(null);
-    setBusy(true);
-    try {
+    void attempt("form", async () => {
+      if (mode === "code") {
+        const user = await verifyCode(method, get("code"), form.get("trust") === "on");
+        setError(await onDone(user, null));
+        return;
+      }
       if (mode === "forgot") {
         await requestPasswordReset(get("email"));
         setInfo(
@@ -84,101 +114,161 @@ export function LoginScreen({
             ? "Demande reçue. L'envoi est encore en essai : seul le propriétaire de XELUP peut recevoir cet e-mail."
             : "Si un compte existe avec cette adresse, tu vas recevoir un lien valable une heure. Regarde aussi dans les indésirables."
         );
-        setBusy(false);
         return;
       }
       const profile = creating ? { firstName: get("firstName"), lastName: get("lastName") } : null;
-      const user = profile
-        ? await signUp(`${profile.firstName} ${profile.lastName}`, get("email"), password)
+      const result = profile
+        ? await signUp(`${profile.firstName} ${profile.lastName}`.trim(), get("email"), password)
         : mode === "reset" && reset
           ? await resetPassword(reset.token, reset.email, password)
           : await signIn(get("email"), password);
-      setError(await onDone(user, profile));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Une erreur est survenue.");
-    }
-    setBusy(false);
+      if ("user" in result) {
+        setError(await onDone(result.user, profile));
+        return;
+      }
+      setMethods(result.methods);
+      setMethod(result.methods.includes("totp") ? "totp" : "otp");
+      if (!result.methods.includes("totp")) await sendEmailCode();
+      go("code");
+    });
   };
 
+  const social = (id: ServiceId) => attempt(id, () => continueWith(id));
+
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[var(--background)] p-5 text-[var(--foreground)]">
-      <div className="w-full max-w-sm">
-        <h1 className="text-2xl font-semibold">
-          {TEXTS[mode].title}
-        </h1>
-        <p className="mt-1.5 text-sm text-[var(--foreground-muted)]">
-          {TEXTS[mode].intro}
+    <main className="relative flex h-dvh justify-center overflow-y-auto bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
+      <div aria-hidden="true" className="xelup-glow pointer-events-none fixed inset-x-0 top-0 h-80" />
+      <div key={mode} className="xelup-in relative my-auto w-full max-w-sm">
+        <p className="flex items-center gap-2.5 text-sm font-semibold tracking-wide">
+          <span aria-hidden="true" className="size-3.5 rounded-full bg-[#ff8a4c] shadow-[0_0_18px_rgba(255,138,76,0.7)]" />
+          XELUP
         </p>
-        <form onSubmit={submit} className="mt-6 space-y-4 text-sm font-medium">
-          {creating && (
-            <div className="grid grid-cols-2 gap-3">
-              <label>
-                Prénom
-                <input name="firstName" required maxLength={60} autoComplete="given-name" className={inputClass} />
-              </label>
-              <label>
-                Nom
-                <input name="lastName" required maxLength={60} autoComplete="family-name" className={inputClass} />
-              </label>
+        <h1 className="mt-7 text-2xl font-semibold tracking-tight">{TEXTS[mode].title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--foreground-muted)]">
+          {mode === "code" ? CODE_INTRO[method] : TEXTS[mode].intro}
+        </p>
+
+        {(mode === "signIn" || creating) && services.length > 0 && (
+          <div className="mt-7">
+            <div className={services.length > 2 ? "grid grid-cols-2 gap-2.5" : "grid gap-2.5"}>
+              {services.map((id) => (
+                <Button key={id} busy={busy === id} disabled={busy !== null} onClick={() => void social(id)}>
+                  <ServiceLogo id={id} />
+                  {services.length > 2 ? SERVICE_NAMES[id] : `Continuer avec ${SERVICE_NAMES[id]}`}
+                </Button>
+              ))}
             </div>
-          )}
-          <label className="block">
-            E-mail
-            <input
-              key={mode === "reset" ? "fixed" : "free"}
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              readOnly={mode === "reset"}
-              defaultValue={mode === "reset" ? reset?.email : undefined}
-              className={inputClass}
-            />
-          </label>
-          {mode !== "forgot" && <label className="block">
-            {mode === "reset" ? "Nouveau mot de passe" : "Mot de passe"}
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={choosing ? 10 : 1}
-              autoComplete={choosing ? "new-password" : "current-password"}
-              aria-describedby={choosing ? "password-help" : undefined}
-              className={inputClass}
-            />
-          </label>}
-          {choosing && (
-            <p id="password-help" className="text-xs font-normal text-[var(--foreground-muted)]">
-              10 caractères au moins.
-              {creating &&
-                emailState !== "on" &&
-                " Garde-le bien : il n'est pas encore possible de le réinitialiser par e-mail."}
+            <p className="mt-6 flex items-center gap-3 text-xs text-[var(--foreground-muted)] before:h-px before:flex-1 before:bg-[var(--border-subtle)] after:h-px after:flex-1 after:bg-[var(--border-subtle)]">
+              ou avec ton e-mail
             </p>
+          </div>
+        )}
+
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          {mode === "code" ? (
+            <>
+              <Field
+                key={method}
+                label={method === "backup" ? "Code de secours" : "Code"}
+                name="code"
+                required
+                autoFocus
+                autoComplete="one-time-code"
+                inputMode={method === "backup" ? "text" : "numeric"}
+                maxLength={method === "backup" ? 20 : 7}
+              />
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--foreground-muted)]">
+                <input name="trust" type="checkbox" className="size-4 accent-[#ff8a4c]" />
+                Ne plus demander sur cet appareil pendant 30 jours
+              </label>
+            </>
+          ) : (
+            <>
+              {creating && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Prénom" name="firstName" required maxLength={60} autoComplete="given-name" />
+                  <Field label="Nom" name="lastName" maxLength={60} autoComplete="family-name" />
+                </div>
+              )}
+              <Field
+                key={mode === "reset" ? "fixed" : "free"}
+                label="E-mail"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                readOnly={mode === "reset"}
+                defaultValue={mode === "reset" ? reset?.email : undefined}
+              />
+              {mode !== "forgot" && (
+                <Field
+                  label={mode === "reset" ? "Nouveau mot de passe" : "Mot de passe"}
+                  name="password"
+                  type="password"
+                  required
+                  minLength={choosing ? 10 : 1}
+                  autoComplete={choosing ? "new-password" : "current-password"}
+                  hint={
+                    choosing &&
+                    `10 caractères au moins. Une petite phrase est facile à retenir.${
+                      creating && emailState !== "on" ? " Garde-le bien : on ne peut pas encore le réinitialiser par e-mail." : ""
+                    }`
+                  }
+                />
+              )}
+            </>
           )}
-          {info && (
-            <p role="status" className="rounded-xl border border-[var(--border-strong)] px-3 py-2 font-normal">
-              {info}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 font-normal">
-              {error}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full cursor-pointer rounded-xl bg-[#ff8a4c] px-4 py-3 text-base font-semibold text-black disabled:cursor-wait disabled:opacity-60"
-          >
-            {busy ? "Un instant…" : TEXTS[mode].button}
-          </button>
+          {info && <Message tone="info">{info}</Message>}
+          {error && <Message tone="error">{error}</Message>}
+          <Button type="submit" tone="main" busy={busy === "form"} disabled={busy !== null} className="min-h-12 w-full text-base">
+            {TEXTS[mode].button}
+          </Button>
         </form>
+
         <div className="mt-5 flex flex-wrap gap-x-6 text-sm">
-          <button type="button" disabled={busy} onClick={() => go(mode === "signIn" ? "signUp" : "signIn")} className={linkClass}>
-            {mode === "signIn" ? "Créer un compte" : creating ? "J'ai déjà un compte" : "Revenir à la connexion"}
-          </button>
+          {mode === "code" ? (
+            <>
+              {method !== "backup" && (
+                <button type="button" disabled={busy !== null} onClick={() => setMethod("backup")} className={linkClass}>
+                  Utiliser un code de secours
+                </button>
+              )}
+              {method !== "otp" && methods.includes("otp") && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  className={linkClass}
+                  onClick={() =>
+                    void attempt("mail", async () => {
+                      await sendEmailCode();
+                      setMethod("otp");
+                    })
+                  }
+                >
+                  Recevoir un code par e-mail
+                </button>
+              )}
+              {method !== "totp" && methods.includes("totp") && (
+                <button type="button" disabled={busy !== null} onClick={() => setMethod("totp")} className={linkClass}>
+                  Utiliser mon application
+                </button>
+              )}
+              <button type="button" disabled={busy !== null} onClick={() => go("signIn")} className={linkClass}>
+                Revenir à la connexion
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => go(mode === "signIn" ? "signUp" : "signIn")}
+              className={linkClass}
+            >
+              {mode === "signIn" ? "Créer un compte" : creating ? "J'ai déjà un compte" : "Revenir à la connexion"}
+            </button>
+          )}
           {(mode === "signIn" || mode === "reset") && emailState !== "off" && (
-            <button type="button" disabled={busy} onClick={() => go("forgot")} className={linkClass}>
+            <button type="button" disabled={busy !== null} onClick={() => go("forgot")} className={linkClass}>
               {mode === "reset" ? "Demander un nouveau lien" : "Mot de passe oublié ?"}
             </button>
           )}

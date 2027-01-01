@@ -1,4 +1,9 @@
 import { IS_CLOUD } from "./cloud/net";
+import { loadProfileIdentity } from "./lib/profileIdentity.ts";
+import { weakPoints } from "./lib/mistakes.ts";
+import { ChatWelcome, LearnModeToggle, loadLearnMode, saveLearnMode, type LearnMode } from "./components/ChatWelcome.tsx";
+import { AssistantNote } from "./cloud/AssistantNote.tsx";
+import { SHOW_EXAMPLES } from "./lib/examples.ts";
 import { silentStream, speechNeedsWholeMic } from "./lib/browserSpeech";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, isSameDay, parse } from "date-fns";
@@ -157,21 +162,17 @@ import {
 } from "./lib/assistantVoiceStore";
 import { ScheduleNotificationsHost } from "./components/ScheduleNotificationsHost";
 import { dataUrlToBlobUrl } from "./lib/pdfBlobStore";
-import { apiFetch, cachedFetchJson } from "./lib/requestGuard";
+import { apiFetch, } from "./lib/requestGuard";
 import {
   PDF_DISCUSSIONS_UPDATED_EVENT,
   deletePdfDiscussion,
   loadPdfDiscussions,
   type PdfDiscussionThread,
 } from "./types/pdfChatHistory";
-import {
-  type ScheduleSlot,
-} from "./components/StudyWorkspaceModals";
 import { ProfileSettingsPage } from "./components/ProfileSettingsPage";
 import {
   SubjectsManager,
   addCourseDocumentToSubject,
-  loadSubjects,
   type SubjectFolder,
 } from "./components/SubjectsManager";
 import { CourseDesignCard } from "./components/ui/course-design-cards";
@@ -303,7 +304,6 @@ const VALID_THINK_LEVELS = new Set<ThinkLevelId>([
 const STORAGE_KEY = "atelier_noir_sessions_v1";
 const XP_STORAGE_KEY = "atelier_noir_xp_v1";
 const KANBAN_STORAGE_KEY = "atelier_noir_kanban_v1";
-const SCHEDULE_STORAGE_KEY = "atelier_noir_schedule_v1";
 const SIDEBAR_THEME_STORAGE_KEY = "atelier_noir_sidebar_theme_v1";
 const SUBJECTS_STORAGE_KEY = "atelier_noir_subjects_chapters_v2";
 const DEFAULT_SESSION_TITLE = "Nouvelle discussion";
@@ -313,39 +313,13 @@ function loadStoredSubjectsCount(): number {
     const raw = localStorage.getItem(SUBJECTS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.length;
-      }
+      if (Array.isArray(parsed)) return parsed.length;
     }
   } catch {
     // ignore
   }
-  return 7;
+  return SHOW_EXAMPLES ? 7 : 0;
 }
-
-const DEFAULT_SCHEDULE: ScheduleSlot[] = [
-  {
-    id: "sch-1",
-    day: "Lun",
-    time: "18:00",
-    subject: "Mathématiques",
-    topic: "Suites numériques & récurrence",
-  },
-  {
-    id: "sch-2",
-    day: "Mer",
-    time: "17:30",
-    subject: "Physique-Chimie",
-    topic: "Acides, bases & titrages pH-métriques",
-  },
-  {
-    id: "sch-3",
-    day: "Sam",
-    time: "10:00",
-    subject: "Biologie · SVT",
-    topic: "Génétique & mitose/méiose",
-  },
-];
 
 function loadStoredXp(): number {
   try {
@@ -357,7 +331,7 @@ function loadStoredXp(): number {
   } catch {
     // ignore
   }
-  return 65;
+  return 0;
 }
 
 function loadStoredKanbanCards(): KanbanCard[] {
@@ -374,20 +348,7 @@ function loadStoredKanbanCards(): KanbanCard[] {
   } catch {
     // ignore
   }
-  return DEFAULT_KANBAN_CARDS;
-}
-
-function loadStoredSchedule(): ScheduleSlot[] {
-  try {
-    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as ScheduleSlot[];
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_SCHEDULE;
+  return SHOW_EXAMPLES ? DEFAULT_KANBAN_CARDS : [];
 }
 
 function loadStoredSidebarTheme(): SidebarThemeConfig {
@@ -446,6 +407,8 @@ function buildClientWorkspaceContext(cards: KanbanCard[]) {
 
   return {
     todayIso: format(new Date(), "yyyy-MM-dd"),
+    level: loadProfileIdentity().role,
+    weakPoints: weakPoints(),
     subjects: subjectsPayload,
     tasks: cards.map((c) => ({
       title: c.title,
@@ -1676,9 +1639,6 @@ export default function App() {
   const [kanbanCards, setKanbanCards] = useState<KanbanCard[]>(() =>
     loadStoredKanbanCards()
   );
-  const [scheduleSlots] = useState<ScheduleSlot[]>(() =>
-    loadStoredSchedule()
-  );
   const [sidebarTheme, setSidebarTheme] = useState<SidebarThemeConfig>(() =>
     loadStoredSidebarTheme()
   );
@@ -1716,6 +1676,13 @@ export default function App() {
       ),
     };
   });
+  const [learnMode, setLearnMode] = useState<LearnMode>(loadLearnMode);
+  const learnModeRef = useRef(learnMode);
+  const changeLearnMode = (mode: LearnMode) => {
+    learnModeRef.current = mode;
+    setLearnMode(mode);
+    saveLearnMode(mode);
+  };
   const [flashcardsAiOpen, setFlashcardsAiOpen] = useState(false);
   const [flashcardsAiPreset, setFlashcardsAiPreset] =
     useState<FlashcardsAiPreset | null>(null);
@@ -1768,9 +1735,6 @@ export default function App() {
   );
   const [selectedPdfHistoryThread, setSelectedPdfHistoryThread] =
     useState<PdfDiscussionThread | null>(null);
-  const [autoTaskDraft, setAutoTaskDraft] = useState("");
-  const [autoTaskLoading, setAutoTaskLoading] = useState(false);
-  const [autoTaskError, setAutoTaskError] = useState<string | null>(null);
   const [sharedSnapshots, setSharedSnapshots] = useState<
     SharedResponseSnapshot[]
   >([]);
@@ -1917,13 +1881,6 @@ export default function App() {
     }
   }, [kanbanCards]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(scheduleSlots));
-    } catch {
-      // ignore
-    }
-  }, [scheduleSlots]);
 
   useEffect(() => {
     try {
@@ -2190,21 +2147,6 @@ export default function App() {
     };
     window.addEventListener("popstate", syncUrlShare);
     return () => window.removeEventListener("popstate", syncUrlShare);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void cachedFetchJson<{ shares?: SharedResponseSnapshot[] }>(
-      "/api/shares",
-      60_000
-    ).then((data) => {
-      if (active && data && Array.isArray(data.shares)) {
-        setSharedSnapshots(data.shares);
-      }
-    });
-    return () => {
-      active = false;
-    };
   }, []);
 
   function updateSession(
@@ -3792,7 +3734,6 @@ export default function App() {
 
   function handleSelectSuggestion(item: ChatSuggestionItem) {
     if (item.id === "flashcards") {
-      setAutoTaskError(null);
       setQuizAiOpen(false);
       setFicheAiOpen(false);
       setSummaryAiOpen(false);
@@ -3809,7 +3750,6 @@ export default function App() {
     }
 
     if (item.id === "quiz") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setFicheAiOpen(false);
       setSummaryAiOpen(false);
@@ -3826,7 +3766,6 @@ export default function App() {
     }
 
     if (item.id === "creer-fiche") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setQuizAiOpen(false);
       setSummaryAiOpen(false);
@@ -3843,7 +3782,6 @@ export default function App() {
     }
 
     if (item.id === "fiche") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setQuizAiOpen(false);
       setFicheAiOpen(false);
@@ -3865,7 +3803,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setSlotWizardOpen(false);
       setTimerWizardOpen(false);
-      setAutoTaskError(null);
       setTaskWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "preparer-tache" : null);
@@ -3881,7 +3818,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setTaskWizardOpen(false);
       setTimerWizardOpen(false);
-      setAutoTaskError(null);
       setSlotWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "planifier-seance" : null);
@@ -3897,7 +3833,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setTaskWizardOpen(false);
       setSlotWizardOpen(false);
-      setAutoTaskError(null);
       setTimerWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "lancer-timer" : null);
@@ -3939,130 +3874,6 @@ export default function App() {
         el.setSelectionRange(nextInput.length, nextInput.length);
       }
     });
-  }
-
-  async function handleAutoCreateTasks(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (!activeSession || autoTaskLoading) return;
-    const instruction = autoTaskDraft.trim() || input.trim();
-    const recentMsgs = activeSession.messages
-      .slice(-4)
-      .filter((m) => m.text.trim().length > 0)
-      .map((m) => `${m.role === "user" ? "Élève" : "Assistant"}: ${m.text.slice(0, 320)}`)
-      .join("\n");
-
-    if (!instruction && !recentMsgs) {
-      setAutoTaskError("Indiquez ce qu'il faut planifier ou réviser.");
-      return;
-    }
-
-    setAutoTaskLoading(true);
-    setAutoTaskError(null);
-
-    try {
-      const subjects = loadSubjects().map((s) => s.name);
-      const response = await apiFetch("/api/tasks/auto", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instruction,
-          recentContext: recentMsgs,
-          subjects,
-        }),
-      });
-      const data = (await response.json()) as {
-        tasks?: Array<{
-          title: string;
-          subject: string;
-          description?: string;
-          priority?: string;
-          dueDate?: string;
-          subtasks?: string[];
-        }>;
-        error?: string;
-      };
-
-      if (!response.ok || !Array.isArray(data.tasks) || data.tasks.length === 0) {
-        throw new Error(
-          data.error || "Aucune tâche n'a pu être créée automatiquement."
-        );
-      }
-
-      const now = Date.now();
-      const createdCards: KanbanCard[] = data.tasks.map((t, idx) => {
-        const cleanPriority =
-          t.priority === "high" || t.priority === "low" || t.priority === "medium"
-            ? t.priority
-            : "medium";
-        return {
-          id: `auto-task-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-          title: t.title,
-          description: t.description,
-          columnId: "backlog",
-          priority: cleanPriority,
-          tag: t.subject,
-          dueDate: t.dueDate,
-          subtasks: Array.isArray(t.subtasks)
-            ? t.subtasks
-                .filter((st) => typeof st === "string" && st.trim().length > 0)
-                .map((st, sIdx) => ({
-                  id: `sub-${now}-${idx}-${sIdx}`,
-                  title: st.trim(),
-                  done: false,
-                }))
-            : undefined,
-        };
-      });
-
-      setKanbanCards((prev) => [...createdCards, ...prev]);
-      setXp((prev) => prev + 15);
-
-      const actionTasks = createdCards.map((c) => ({
-        title: c.title,
-        subject: c.tag || "Révisions",
-        description: c.description,
-        priority: c.priority,
-        columnId: "backlog" as const,
-        dueDate: c.dueDate,
-      }));
-
-      const summaryList = createdCards
-        .map(
-          (c) =>
-            `- **${c.title}**${c.tag ? ` (${c.tag})` : ""}${
-              c.dueDate ? ` · échéance ${c.dueDate}` : ""
-            }`
-        )
-        .join("\n");
-
-      const confirmMsg: ChatMessage = {
-        id: `auto-msg-${now}`,
-        role: "assistant",
-        text: `${createdCards.length} tâche${
-          createdCards.length > 1 ? "s ont été créées" : " a été créée"
-        } automatiquement dans votre tableau :\n${summaryList}`,
-        statusState: "done",
-        actions: [{ kind: "create_tasks", tasks: actionTasks }],
-        createdAt: now,
-      };
-
-      updateSession(activeSession.id, (s) => ({
-        ...s,
-        messages: [...s.messages, confirmMsg],
-        updatedAt: now,
-      }));
-
-      setAutoTaskDraft("");
-      setActiveSuggestionId(null);
-    } catch (err) {
-      setAutoTaskError(
-        err instanceof Error
-          ? err.message
-          : "Impossible de créer la tâche automatiquement."
-      );
-    } finally {
-      setAutoTaskLoading(false);
-    }
   }
 
   function handleGenerateAiFlashcardsFromConfig(cfg: FlashcardsAiConfigPayload) {
@@ -5044,6 +4855,7 @@ export default function App() {
           voiceAssistant: Boolean(options?.speakReply),
           prompt: trimmed,
           history: priorHistory,
+          learnMode,
           workspaceContext: buildClientWorkspaceContext(kanbanCards),
           markerSettings: options?.markerSettingsOverride ?? markerSettings,
           attachments: currentAttachments.map((a) => ({
@@ -5450,6 +5262,7 @@ export default function App() {
           thinkingLevel: currentSession.thinkingLevel ?? "balanced",
           prompt: userMsg.text,
           history: priorHistory,
+          learnMode: learnModeRef.current,
           workspaceContext: buildClientWorkspaceContext(kanbanCardsRef.current),
           markerSettings,
           attachments: (userMsg.attachments ?? []).map((a) => ({
@@ -5814,18 +5627,6 @@ export default function App() {
           : "breathing";
   const isOrbButtonActive = orbButtonState !== "breathing";
 
-  if (activeSharePageId) {
-    const cached =
-      sharedSnapshots.find((item) => item.id === activeSharePageId) ?? null;
-    return (
-      <SharedResponsePage
-        shareId={activeSharePageId}
-        initialSnapshot={cached}
-        onBackToApp={handleBackFromSharePage}
-      />
-    );
-  }
-
   const isLight = themeMode === "light";
   const themeActionColors = useMemo(
     () => getThemeActionColors(themePalette, themeMode),
@@ -5848,6 +5649,18 @@ export default function App() {
     return () =>
       window.removeEventListener(OPEN_IN_TABLEAU_EVENT, onOpenInTableau);
   }, []);
+
+  if (activeSharePageId) {
+    const cached =
+      sharedSnapshots.find((item) => item.id === activeSharePageId) ?? null;
+    return (
+      <SharedResponsePage
+        shareId={activeSharePageId}
+        initialSnapshot={cached}
+        onBackToApp={handleBackFromSharePage}
+      />
+    );
+  }
 
   return (
     <main className="relative flex h-screen w-full overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
@@ -5922,7 +5735,9 @@ export default function App() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="flex h-full w-full min-w-0 flex-1 flex-col items-center"
+          className={`flex h-full w-full min-w-0 flex-1 flex-col items-center ${
+            activePage === "chat" ? "" : "max-md:pt-14"
+          }`}
         >
       {activePage === "tableau" ? (
         <TableauWorkspace
@@ -6125,6 +5940,22 @@ export default function App() {
             ref={chatScrollRef}
             className="no-scrollbar h-full w-full overflow-y-auto px-4 pt-20 pb-56 sm:px-8"
           >
+            {messages.length === 0 && (
+              <ChatWelcome
+                firstName={loadProfileIdentity().firstName}
+                dueCards={flashcardsCounts.due}
+                accentHex={themeActionColors.accentHex}
+                onStart={(text, mode) => {
+                  changeLearnMode(mode);
+                  setInput(text);
+                  textareaRef.current?.focus();
+                }}
+                onReview={() => {
+                  setLearningZoneRequest({ id: Date.now(), zone: "flashcards" });
+                  setActivePage("flashcards");
+                }}
+              />
+            )}
             {messages.length > 0 && (
               <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
                 {messages.map((msg) => (
@@ -6159,7 +5990,7 @@ export default function App() {
           </div>
 
           {/* Floating Transparent Composer Dock at Bottom */}
-          <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 bg-transparent px-4 pt-2 pb-6 sm:px-8">
+          <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 bg-transparent px-4 pt-2 pb-3 sm:px-8">
             <div className="relative mx-auto w-full max-w-4xl">
               {activeSession?.archived && (
                 <div className="pointer-events-auto mb-3 flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]/95 px-4 py-2.5 text-xs text-[var(--foreground-muted)] backdrop-blur-md">
@@ -6363,7 +6194,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => removeAttachment(file.id)}
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={`Retirer ${file.name}`}
                         className={`absolute top-1.5 right-1.5 cursor-pointer rounded-full p-0.5 transition-colors ${
                           isLight
                             ? "text-[#12141a]/50 hover:bg-black/10 hover:text-[#12141a]"
@@ -6459,12 +6290,14 @@ export default function App() {
                   }
                 }}
                 onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  // Au clavier, Entrée envoie. Sur un écran tactile, elle va à la ligne.
+                  const sends = e.ctrlKey || e.metaKey || (!e.shiftKey && matchMedia("(pointer: fine)").matches);
+                  if (e.key === "Enter" && sends && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void handleSubmit();
                   }
                 }}
-                placeholder="Poser une question… (Entrée : ligne · Ctrl + Entrée : envoyer)"
+                placeholder="Écris ta question…"
                 aria-label="Zone de saisie du message"
                 className={`no-scrollbar relative z-10 min-h-[48px] w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 focus:outline-none ${
                   isLight
@@ -6487,8 +6320,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  aria-label="Upload files"
-                  title="Upload files"
+                  aria-label="Joindre un fichier"
+                  title="Joindre un fichier"
                   className={`flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                     isLight
                       ? "text-[#12141a]/70 hover:bg-black/[0.06] hover:text-[#12141a] focus-visible:ring-black/20"
@@ -6504,6 +6337,12 @@ export default function App() {
                   onChange={handleModelChange}
                   thinkingLevel={selectedThinkingLevel}
                   onThinkingLevelChange={handleThinkingLevelChange}
+                />
+
+                <LearnModeToggle
+                  mode={learnMode}
+                  accentHex={themeActionColors.accentHex}
+                  onChange={changeLearnMode}
                 />
 
                 <button
@@ -6574,8 +6413,8 @@ export default function App() {
                   }
                   aria-label={
                     isRecording && voiceCaptureMode === "dictation"
-                      ? "Stop voice recording"
-                      : "Start voice input"
+                      ? "Arrêter la dictée"
+                      : "Dicter un message"
                   }
                   title={
                     isRecording && voiceCaptureMode === "dictation"
@@ -6675,8 +6514,8 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={!canSend}
-                    aria-label="Envoyer le message (Ctrl + Entrée)"
-                    title="Envoyer (Ctrl + Entrée)"
+                    aria-label="Envoyer le message"
+                    title="Envoyer"
                     className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-30 ${
                       isLight
                         ? "bg-[#12141a] text-white hover:opacity-85"
@@ -6689,6 +6528,7 @@ export default function App() {
               </div>
             </div>
           </form>
+              <AssistantNote refresh={isSending} />
             </div>
           </div>
         </div>

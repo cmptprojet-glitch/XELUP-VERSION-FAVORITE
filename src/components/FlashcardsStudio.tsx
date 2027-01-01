@@ -1118,8 +1118,13 @@ export function FlashcardsStudio({
       }
     }
 
+    // Une carte ratée revient en fin de séance, deux fois au plus, jusqu'à être retrouvée.
+    const queue =
+      !isCorrect && nextLapsesMap[currentCard.id] <= 2
+        ? [...studySession.queue, updatedCard]
+        : studySession.queue;
     const nextIdx = studySession.index + 1;
-    if (nextIdx >= studySession.queue.length) {
+    if (nextIdx >= queue.length) {
       setStudySession({
         ...studySession,
         lapsesByCardId: nextLapsesMap,
@@ -1131,6 +1136,7 @@ export function FlashcardsStudio({
       setStudySession({
         ...studySession,
         lapsesByCardId: nextLapsesMap,
+        queue,
         index: nextIdx,
         revealed: false,
         hintRevealed: false,

@@ -31,6 +31,26 @@ export function isScheduleNotificationsEnabled(): boolean {
   }
 }
 
+const QUIET_HOURS_KEY = "atelier_noir_notifications_prefs_v1";
+
+/** « Ne pas déranger » : vrai pendant les heures choisies dans le profil, minuit compris. */
+export function isQuietTime(now = new Date()): boolean {
+  try {
+    const prefs = JSON.parse(window.localStorage.getItem(QUIET_HOURS_KEY) ?? "{}") as {
+      dndEnabled?: boolean;
+      dndStart?: string;
+      dndEnd?: string;
+    };
+    if (!prefs.dndEnabled || !prefs.dndStart || !prefs.dndEnd) return false;
+    const time = format(now, "HH:mm");
+    return prefs.dndStart <= prefs.dndEnd
+      ? time >= prefs.dndStart && time < prefs.dndEnd
+      : time >= prefs.dndStart || time < prefs.dndEnd;
+  } catch {
+    return false;
+  }
+}
+
 export function setScheduleNotificationsEnabled(enabled: boolean): void {
   if (typeof window === "undefined") return;
   try {
@@ -126,6 +146,7 @@ export const ScheduleNotificationsHost: React.FC<
 
     const checkUpcoming = () => {
       const now = new Date();
+      if (isQuietTime(now)) return;
       const nowMs = now.getTime();
       const sentMap = loadSentNotifKeys();
       let mapChanged = false;

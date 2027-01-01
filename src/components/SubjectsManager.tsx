@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import {
   ArrowLeft,
   ArrowRight,
@@ -911,9 +912,9 @@ export function loadSubjects(): SubjectFolder[] {
       localStorage.getItem(STRUCTURED_SUBJECTS_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         const normalized = normalizeLoadedSubjects(parsed as SubjectFolder[]);
-        if (!alreadyMigrated) {
+        if (SHOW_EXAMPLES && !alreadyMigrated) {
           const defaultSubMap = new Map(DEFAULT_SUBJECTS.map((s) => [s.id, s]));
           const upgraded = annotateSubjectsSummaries(
             normalized.map((sub) => {
@@ -970,7 +971,9 @@ export function loadSubjects(): SubjectFolder[] {
   } catch {
     // ignore storage errors
   }
-  return annotateSubjectsSummaries(normalizeLoadedSubjects(DEFAULT_SUBJECTS));
+  return SHOW_EXAMPLES
+    ? annotateSubjectsSummaries(normalizeLoadedSubjects(DEFAULT_SUBJECTS))
+    : [];
 }
 
 function persistSubjectsSafe(subjects: SubjectFolder[]) {

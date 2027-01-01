@@ -1,3 +1,4 @@
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import {
   autoAnnotateQuizDeck,
   autoAnnotateRevisionSheet,
@@ -824,8 +825,8 @@ export function loadRevisionSheets(): RevisionSheet[] {
     const alreadyMigrated = localStorage.getItem(STRUCTURED_LEARNING_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw) as RevisionSheet[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        if (!alreadyMigrated) {
+      if (Array.isArray(parsed)) {
+        if (SHOW_EXAMPLES && !alreadyMigrated) {
           const upgraded = mergeSeedItemsById(parsed, annotatedDefaults).map(
             (s) => autoAnnotateRevisionSheet(scrubCornellFromSheet(s), true)
           );
@@ -841,7 +842,7 @@ export function loadRevisionSheets(): RevisionSheet[] {
   } catch {
     // ignore
   }
-  return annotatedDefaults;
+  return SHOW_EXAMPLES ? annotatedDefaults : [];
 }
 
 export function saveRevisionSheets(sheets: RevisionSheet[]) {
@@ -866,8 +867,8 @@ export function loadQuizzes(): QuizDeck[] {
     const alreadyMigrated = localStorage.getItem(STRUCTURED_LEARNING_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw) as QuizDeck[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const source = alreadyMigrated
+      if (Array.isArray(parsed)) {
+        const source = alreadyMigrated || !SHOW_EXAMPLES
           ? parsed
           : mergeSeedItemsById(parsed, annotatedDefaults).map((q) =>
               autoAnnotateQuizDeck(q, true)
@@ -890,7 +891,7 @@ export function loadQuizzes(): QuizDeck[] {
   } catch {
     // ignore
   }
-  return annotatedDefaults;
+  return SHOW_EXAMPLES ? annotatedDefaults : [];
 }
 
 export function saveQuizzes(quizzes: QuizDeck[]) {

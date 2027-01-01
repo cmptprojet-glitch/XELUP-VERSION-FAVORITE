@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SHOW_EXAMPLES } from "../../lib/examples.ts";
 import {
   add,
   eachDayOfInterval,
@@ -357,7 +358,7 @@ export function hydrateCalendarEvents(fallback?: CalendarData[]): CalendarData[]
         day: string;
         events: CalendarEvent[];
       }>;
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed.map((entry) => ({
           day: parse(entry.day, "yyyy-MM-dd", new Date()),
           events: entry.events.map((ev) => ({
@@ -370,7 +371,7 @@ export function hydrateCalendarEvents(fallback?: CalendarData[]): CalendarData[]
   } catch {
     // ignore storage errors
   }
-  return fallback ?? buildDefaultCalendarEvents();
+  return fallback ?? (SHOW_EXAMPLES ? buildDefaultCalendarEvents() : []);
 }
 
 export interface ManagerEvent {

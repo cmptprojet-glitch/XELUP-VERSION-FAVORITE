@@ -107,17 +107,4 @@ export async function bootCloud(root: HTMLElement) {
   reportErrors();
   void retryPendingFiles(loadLocalBinary);
   window.addEventListener("online", () => void retryPendingFiles(loadLocalBinary));
-  window.addEventListener("xelup-delete-account", async () => {
-    const res = await cloudFetch("/api/account", { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) {
-      window.dispatchEvent(
-        new CustomEvent("xelup-cloud-file-error", {
-          detail: "Le compte en ligne n'a pas pu être supprimé. Réessaie dans un instant.",
-        })
-      );
-      return;
-    }
-    clearLocalData();
-    location.reload();
-  });
 }

@@ -14,12 +14,12 @@ export const PROFILE_STORAGE_KEY = "atelier_noir_profile_identity_v1";
 export const PROFILE_UPDATED_EVENT = "xelup-profile-updated";
 
 export const DEFAULT_PROFILE_IDENTITY: StoredProfileIdentity = {
-  firstName: "Mouhamadou",
-  lastName: "Ndoye",
-  displayName: "Mouhamadou Ndoye",
+  firstName: "",
+  lastName: "",
+  displayName: "",
   avatarUrl: "",
-  email: "ndoyemouhamadou56@gmail.com",
-  role: "Terminale · Sciences",
+  email: "",
+  role: "Élève",
   language: "Français (FR)",
   timezone: "Europe/Paris (UTC+1)",
   showOnlineStatus: true,
@@ -106,7 +106,7 @@ export function saveProfileIdentity(next: StoredProfileIdentity): void {
 
 export function getProfileFullName(profile: StoredProfileIdentity): string {
   const combined = `${profile.firstName} ${profile.lastName}`.trim();
-  return combined || profile.displayName || "Mouhamadou Ndoye";
+  return combined || profile.displayName || "Mon profil";
 }
 
 export function getProfileInitials(profile: StoredProfileIdentity): string {
@@ -115,7 +115,7 @@ export function getProfileInitials(profile: StoredProfileIdentity): string {
   const combined = `${f}${l}`.toUpperCase();
   if (combined) return combined;
   const parts = profile.displayName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "MN";
+  if (parts.length === 0) return "X";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
