@@ -88,6 +88,36 @@ const ICONS = {
   task: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
 };
 
+/**
+ * Turns a task due date ("2027-01-02T05:18") into something readable.
+ * Notifications used to show the raw ISO string.
+ */
+function formatDueLabel(dueDate: string | undefined, today: Date): string {
+  if (!dueDate) return "";
+  const parsed = new Date(dueDate);
+  if (Number.isNaN(parsed.getTime())) return "";
+
+  const hasTime = dueDate.includes("T");
+  const time = hasTime
+    ? parsed.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    : "";
+  const dayDiff = Math.round(
+    (startOfToday(parsed).getTime() - today.getTime()) / 86400000
+  );
+
+  if (dayDiff === 0) return time ? `Aujourd'hui · ${time}` : "Aujourd'hui";
+  if (dayDiff === 1) return time ? `Demain · ${time}` : "Demain";
+  if (dayDiff === -1) return time ? `Hier · ${time}` : "Hier";
+
+  const date = parsed.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    ...(Math.abs(dayDiff) > 300 ? { year: "numeric" } : {}),
+  });
+  if (dayDiff < 0) return time ? `Retard · ${date} · ${time}` : `Retard · ${date}`;
+  return time ? `${date} · ${time}` : date;
+}
+
 export const WorkspaceNotificationsButton: React.FC<
   WorkspaceNotificationsButtonProps
 > = ({
@@ -172,14 +202,15 @@ export const WorkspaceNotificationsButton: React.FC<
     for (const card of urgentTasks) {
       if (card.priority === "high" || card.dueDate) {
         const high = card.priority === "high";
+        const due = formatDueLabel(card.dueDate, today);
         list.push({
           id: `task-${card.id}-${card.priority}`,
           category: "task",
           appLabel: "Tâches",
-          timeLabel: card.dueDate || "À faire",
+          timeLabel: due || "À faire",
           title: card.title,
           subtitle: `${high ? "Priorité haute" : "Tâche active"}${
-            card.dueDate ? ` · ${card.dueDate}` : ""
+            due ? ` · ${due}` : ""
           }`,
           targetNav: "tasks",
           hue: high ? ["#ff4f9a", "#7a1645"] : ["#9b6bff", "#3b1d8f"],

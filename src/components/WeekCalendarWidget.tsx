@@ -107,10 +107,21 @@ export const WeekCalendarWidget: React.FC<WeekCalendarWidgetProps> = ({
       .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
   }, [events, selectedDate]);
 
+  // A week can straddle two months (e.g. 28 Dec – 3 Jan): naming only the
+  // middle day's month made the header read "Décembre 2026" on 1 January.
   const monthLabel = useMemo(() => {
-    const mid = addDays(weekStart, 3);
-    const raw = format(mid, "MMMM yyyy", { locale: fr });
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
+    const cap = (raw: string) => raw.charAt(0).toUpperCase() + raw.slice(1);
+    const weekEnd = addDays(weekStart, 6);
+    const sameMonth =
+      weekStart.getMonth() === weekEnd.getMonth() &&
+      weekStart.getFullYear() === weekEnd.getFullYear();
+
+    if (sameMonth) return cap(format(weekStart, "MMMM yyyy", { locale: fr }));
+
+    const sameYear = weekStart.getFullYear() === weekEnd.getFullYear();
+    const left = format(weekStart, sameYear ? "MMM" : "MMM yyyy", { locale: fr });
+    const right = format(weekEnd, "MMM yyyy", { locale: fr });
+    return `${cap(left)} – ${cap(right)}`;
   }, [weekStart]);
 
   const effectiveAccent = accentHex && accentHex.startsWith("#")

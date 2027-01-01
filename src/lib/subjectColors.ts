@@ -5,6 +5,12 @@
  * (including Monochrome).
  */
 
+import {
+  decideSubject,
+  GENERIC_SUBJECT,
+  SCORABLE_SUBJECTS,
+} from "./subjectScoring";
+
 export interface SubjectColorToken {
   label: string;
   hex: string;
@@ -258,54 +264,31 @@ export function getSubjectColor(subjectName: string): SubjectColorToken {
   return { ...pick, label: clean };
 }
 
-/** Infers a clean subject rubrique name from a tableau category/prompt/response. */
+/**
+ * Infers a clean subject rubrique name for a tableau.
+ *
+ * The subject stored with the tableau wins when it names a real subject: it
+ * was set once, by the user or by the model, and must not be overridden by
+ * vocabulary found in the body. Only when it is missing or generic does the
+ * weighted scorer decide, and only when it is confident.
+ */
 export function inferTableauSubject(
   category: string,
   prompt = "",
   text = ""
 ): string {
   const cat = (category || "").trim();
-  const combined = `${cat} ${prompt} ${text}`.toLowerCase();
+  const isGeneric = !cat || /^(g[\u00e9e]n[\u00e9e]ral|tableau|sciences?|autre|notes?)$/i.test(cat);
 
-  if (/math|alg[èe]br|g[ée]om|analys|probab|stat|calcul|int[ée]gr|d[ée]riv|fonction|suite|vecteur/.test(combined)) {
-    return "Mathématiques";
-  }
-  if (/chimi|mol[ée]cul|smiles|titrage|acido[- ]basiq|acide\s+carboxyl|couple\s+acide|est[ée]r|alcane|alcool|r[ée]action|enthalp/.test(combined)) {
-    return "Chimie";
-  }
-  if (/physiq|m[ée]caniq|optiq|[ée]lectri|thermodyn|onde|quant|newton|force|circuit|cin[ée]matiq/.test(combined)) {
-    return "Physique";
-  }
-  if (/\bsvt\b|biolog|g[ée]olog|cellul|g[ée]n[ée]tiq|adn|immun|neuro/.test(combined)) {
-    return "SVT";
-  }
-  if (/philosoph|philo|kant|platon|aristote|descartes|nietzsche|moral|conscienc/.test(combined)) {
-    return "Philosophie";
-  }
-  if (/histoire[- ]g[ée]o/.test(combined)) {
-    return "Histoire-Géographie";
-  }
-  if (/histoire|guerre|si[èe]cle|r[ée]volution/.test(combined)) {
-    return "Histoire";
-  }
-  if (/g[ée]ograph|climat|mondialis|territoire/.test(combined)) {
-    return "Géographie";
-  }
-  if (/fran[çc]ais|litt[ée]rat|roman|po[ée]sie|lettres|humanit/.test(combined)) {
-    return "Français";
-  }
-  if (/anglais|english/.test(combined)) {
-    return "Anglais";
-  }
-  if (/\bnsi\b|info|algo|python|code|num[ée]riq/.test(combined)) {
-    return "NSI";
-  }
-  if (/\bses\b|[ée]conom|sociolog/.test(combined)) {
-    return "SES";
-  }
-  // If user or AI assigned a custom meaningful category, preserve it cleanly as its own rubrique!
-  if (cat && !/^(g[ée]n[ée]ral|tableau|sciences?|autre|note)$/i.test(cat)) {
+  if (!isGeneric) {
+    const known = SCORABLE_SUBJECTS.find(
+      (s) => s.toLowerCase() === cat.toLowerCase()
+    );
+    if (known) return known;
+    if (/^physique[- ]chimie$/i.test(cat)) return "Physique-Chimie";
+    // A custom but meaningful category stays its own rubrique.
     return cat.charAt(0).toUpperCase() + cat.slice(1);
   }
-  return "Physique";
+
+  return decideSubject(prompt, text) ?? GENERIC_SUBJECT;
 }

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { TableauGalleryCard, getSubjectSwatch } from "./TableauGalleryCard";
 import { inferTableauSubject } from "../lib/subjectColors";
+import { decideSubject, GENERIC_SUBJECT } from "../lib/subjectScoring";
 import { PagedCarousel } from "./ui/paged-carousel";
 import { CollapsibleRailToc, type RailTocItem } from "./RailToc";
 import { ThinkingOrb } from "thinking-orbs";
@@ -261,41 +262,13 @@ function slugBoardAnchor(prefix: string, raw: string): string {
     .replace(/^-|-$/g, "")}`;
 }
 
+/**
+ * Subject stored with a new tableau. Uses the same weighted scorer as the
+ * rubriques, and stays generic when no subject wins clearly, so a wrong
+ * subject is never written into the history.
+ */
 function inferCategory(prompt: string, text: string): string {
-  const combined = `${prompt} ${text}`.toLowerCase();
-  if (/philo|kant|platon|aristote|descartes|nietzsche|conscience|liberté|morale|dissertation philosoph/.test(combined)) {
-    return "Philosophie";
-  }
-  if (/histoire|géographie|geographie|guerre|siècle|siecle|révolution|revolution|empire|mondialisation/.test(combined)) {
-    return "Histoire-Géo";
-  }
-  if (/littérat|litterat|roman|poésie|poesie|théâtre|theatre|molière|hugo|baudelaire|français|francais|commentaire composé/.test(combined)) {
-    return "Lettres";
-  }
-  if (/anglais|espagnol|allemand|grammaire|vocabulaire|english|español/.test(combined)) {
-    return "Langues";
-  }
-  if (/cellule|adn|mitose|génétiqu|genetiqu|svt|biologi|écosyst|ecosyst|immun/.test(combined)) {
-    return "SVT";
-  }
-  if (
-    /pythagor|thalès|thales|trigonom|cercle\s+trigo|sinus|cosinus|tangente|fonction|dériv|deriv|intégral|integral|équat|equat|vecteur|probabilit|statistiq|géométr|geometr|triangle|polynôm|polynom|logarithm|exponentiel|suite\s+numér|matrice/.test(
-      combined
-    )
-  ) {
-    return "Mathématiques";
-  }
-  if (
-    /molécul|molecul|smiles|titrage|chimie|acido[- ]basiq|couple\s+acide|base\s+conjugu|acide\s+carboxyl|solution\s+aqueuse|estér|alcane|alcool|distillat|semi-développ|topologiqu/.test(
-      combined
-    )
-  ) {
-    return "Chimie";
-  }
-  if (/force|circuit|lentille|optique|vitesse|électri|mécani|physiqu|tension/.test(combined)) {
-    return "Physique";
-  }
-  return "Mathématiques";
+  return decideSubject(prompt, text) ?? GENERIC_SUBJECT;
 }
 
 
