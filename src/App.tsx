@@ -6070,6 +6070,7 @@ export default function App() {
               })
             );
           }}
+          onAwardXp={handleAwardXp}
           onLaunchSmartFocus={(payload) => {
             const req: PomodoroActivationRequest = {
               id: Date.now(),

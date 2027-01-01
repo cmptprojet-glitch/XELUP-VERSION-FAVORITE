@@ -721,6 +721,7 @@ export type CollapsibleRailTocProps = {
   title?: string
   accentHex?: string
   defaultOpen?: boolean
+  headerLeading?: React.ReactNode
   className?: string
 }
 
@@ -732,11 +733,12 @@ export function CollapsibleRailToc({
   title = "Matières",
   accentHex,
   defaultOpen = false,
+  headerLeading,
   className,
 }: CollapsibleRailTocProps) {
   const [open, setOpen] = React.useState(defaultOpen)
 
-  if (items.length === 0) return null
+  if (items.length === 0 && !headerLeading) return null
 
   return (
     <div
@@ -745,28 +747,33 @@ export function CollapsibleRailToc({
         className,
       )}
     >
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        aria-label={
-          open
-            ? `Réduire la barre ${title}`
-            : `Déplier la barre ${title}`
-        }
-        className="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 text-[12px] font-semibold text-[var(--foreground)] shadow-md backdrop-blur-md transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
-      >
-        {open ? (
-          <ChevronRight className="size-3.5 text-[var(--foreground-faint)]" />
-        ) : (
-          <ChevronLeft className="size-3.5 text-[var(--foreground-faint)]" />
+      <div className="pointer-events-auto flex items-center gap-2">
+        {headerLeading}
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            aria-label={
+              open
+                ? `Réduire la barre ${title}`
+                : `Déplier la barre ${title}`
+            }
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 text-[12px] font-semibold text-[var(--foreground)] shadow-md backdrop-blur-md transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
+          >
+            {open ? (
+              <ChevronRight className="size-3.5 text-[var(--foreground-faint)]" />
+            ) : (
+              <ChevronLeft className="size-3.5 text-[var(--foreground-faint)]" />
+            )}
+            <ListTree
+              className="size-3.5 shrink-0"
+              style={accentHex ? { color: accentHex } : undefined}
+            />
+            <span className="whitespace-nowrap">{title}</span>
+          </button>
         )}
-        <ListTree
-          className="size-3.5 shrink-0"
-          style={accentHex ? { color: accentHex } : undefined}
-        />
-        <span className="whitespace-nowrap">{title}</span>
-      </button>
+      </div>
 
       <AnimatePresence initial={false}>
         {open && (
