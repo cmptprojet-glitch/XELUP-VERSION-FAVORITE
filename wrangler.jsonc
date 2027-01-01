@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "xelup",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-cloudflare.mjs" },
+  "assets": {
+    "directory": "./dist-cloud",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "xelup-db",
+      "database_id": "990df41d-593e-4aee-b79a-c2809c5222d5",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Fichiers de cours. R2 demande une souscription : KV est utilisé en attendant.
+  "kv_namespaces": [{ "binding": "FILES", "id": "8320c5c6369f45e19eff4b887f549458" }],
+  "triggers": { "crons": ["17 3 * * *"] },
+  "observability": { "enabled": true },
+  "upload_source_maps": true,
+  // L'assistant IA est éteint. Secret attendu : BETTER_AUTH_SECRET.
+  "vars": { "AI_ENABLED": "false" },
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] }
+}

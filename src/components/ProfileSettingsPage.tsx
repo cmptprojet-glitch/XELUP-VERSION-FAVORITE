@@ -1,5 +1,7 @@
 "use client";
 
+import { CloudAccountCard } from "../cloud/CloudStatus.tsx";
+import { IS_CLOUD } from "../cloud/net.ts";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -1526,6 +1528,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
     setDeleteDialogOpen(false);
     setDeleteConfirmText("");
     setAccountDeletedNotice(true);
+    window.dispatchEvent(new Event("xelup-delete-account"));
     window.setTimeout(() => setAccountDeletedNotice(false), 3500);
   };
 
@@ -2149,6 +2152,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                   Compte &amp; Profil
                 </h3>
               </div>
+              {IS_CLOUD && <CloudAccountCard />}
 
               {/* Sub: Profil & Avatar (incl. Adresse e-mail) */}
               {(activeSubId === "profil" ||
