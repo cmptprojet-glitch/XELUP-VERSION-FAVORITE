@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { DEFAULT_PROFILE_IDENTITY, PROFILE_STORAGE_KEY } from "../lib/profileIdentity.ts";
 import { loadLocalBinary } from "../lib/pdfBlobStore.ts";
 import { getUser, type CloudUser } from "./auth.ts";
+import { takeEmailLink, type ResetLink } from "./emailLink.ts";
 import { retryPendingFiles } from "./files.ts";
 import { LoginScreen, type NewProfile } from "./LoginScreen.tsx";
 import { cloudFetch } from "./net.ts";
@@ -68,11 +69,12 @@ function reportErrors() {
   });
 }
 
-function askLogin(root: HTMLElement): Promise<void> {
+function askLogin(root: HTMLElement, reset: ResetLink | null): Promise<void> {
   return new Promise((resolve) => {
     const view = createRoot(root);
     view.render(
       <LoginScreen
+        reset={reset}
         onDone={async (user, profile) => {
           const problem = await openAccount(user, profile);
           if (!problem) {
@@ -88,9 +90,10 @@ function askLogin(root: HTMLElement): Promise<void> {
 
 /** Connecte l'utilisateur et charge ses données. L'application démarre seulement après. */
 export async function bootCloud(root: HTMLElement) {
+  const reset = takeEmailLink();
   let ready = false;
   try {
-    const user = await getUser();
+    const user = reset ? null : await getUser();
     ready = Boolean(user) && (await openAccount(user!, null)) === null;
   } catch {
     // Serveur injoignable : on continue hors ligne avec les données de l'appareil.
@@ -99,7 +102,7 @@ export async function bootCloud(root: HTMLElement) {
       ready = true;
     }
   }
-  if (!ready) await askLogin(root);
+  if (!ready) await askLogin(root, reset);
 
   reportErrors();
   void retryPendingFiles(loadLocalBinary);

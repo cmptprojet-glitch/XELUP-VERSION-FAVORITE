@@ -26,6 +26,11 @@
   "observability": { "enabled": true },
   "upload_source_maps": true,
   // L'assistant IA est éteint. Secret attendu : BETTER_AUTH_SECRET.
-  "vars": { "AI_ENABLED": "false" },
+  // E-mails : ajouter le secret RESEND_API_KEY dans Cloudflare. Sans lui, rien n'est envoyé.
+  // EMAIL_FROM reste à l'expéditeur d'essai tant qu'aucun domaine n'est vérifié chez Resend.
+  "vars": { "AI_ENABLED": "false", "EMAIL_FROM": "XELUP <onboarding@resend.dev>" },
+  // Aperçus des demandes de modification : ils affichent l'écran de connexion, mais n'ont
+  // volontairement ni base, ni fichiers, ni clé, pour ne jamais toucher aux vraies données.
+  "previews": { "vars": { "AI_ENABLED": "false" } },
   "secrets": { "required": ["BETTER_AUTH_SECRET"] }
 }

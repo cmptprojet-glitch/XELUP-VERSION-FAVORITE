@@ -1,4 +1,5 @@
 import { getAuth, type Env } from "./auth";
+import { emailState } from "./email";
 
 const MAX_VALUE_BYTES = 1_900_000; // D1 refuse les lignes de plus de 2 Mo
 const MAX_KEYS = 300;
@@ -173,7 +174,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   const path = url.pathname;
   const aiEnabled = env.AI_ENABLED === "true";
 
-  if (path === "/api/health") return json({ ok: true, aiEnabled });
+  if (path === "/api/health") return json({ ok: true, aiEnabled, email: emailState(env) });
   if (path.startsWith("/api/auth/")) return getAuth(env, url.origin).handler(request);
 
   // Une page d'un autre site ne doit pas pouvoir agir au nom de l'utilisateur.

@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { signOut } from "./auth.ts";
+import { getEmailState, getUser, sendVerification, signOut, type EmailState } from "./auth.ts";
+import { getLinkNotice } from "./emailLink.ts";
 import { clearLocalData, flush, getNotice, readMeta, resolveConflict, subscribeNotice } from "./sync.ts";
 
 const buttonClass =
@@ -8,7 +9,7 @@ const buttonClass =
 /** Messages de sauvegarde, affichés seulement quand il y a quelque chose à faire ou à savoir. */
 export function CloudNotices() {
   const notice = useSyncExternalStore(subscribeNotice, getNotice);
-  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(getLinkNotice);
   const [hidden, setHidden] = useState<unknown>(null);
 
   useEffect(() => {
@@ -59,6 +60,29 @@ export function CloudAccountCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [emailState, setEmailState] = useState<EmailState>("off");
+  const [unverified, setUnverified] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    void getEmailState().then(setEmailState);
+    getUser()
+      .then((user) => setUnverified(user && !user.emailVerified ? user.email : null))
+      .catch(() => {});
+  }, []);
+
+  const verify = async (email: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await sendVerification(email);
+      setSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Envoi impossible pour le moment.");
+    }
+    setBusy(false);
+  };
+
   const leave = async () => {
     setBusy(true);
     setError(null);
@@ -83,9 +107,23 @@ export function CloudAccountCard() {
           </p>
         </div>
         <button className={buttonClass} disabled={busy} onClick={() => void leave()}>
-          {busy ? "Sauvegarde…" : "Se déconnecter"}
+          {busy ? "Un instant…" : "Se déconnecter"}
         </button>
       </div>
+      {unverified && emailState !== "off" && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <p role="status">
+            {sent
+              ? `E-mail demandé pour ${unverified}. Regarde aussi dans les indésirables.`
+              : "Ton adresse e-mail n'est pas encore confirmée."}
+          </p>
+          {!sent && (
+            <button className={buttonClass} disabled={busy} onClick={() => void verify(unverified)}>
+              Recevoir l&apos;e-mail de confirmation
+            </button>
+          )}
+        </div>
+      )}
       {error && <p role="alert" className="mt-2 text-xs text-red-500">{error}</p>}
     </section>
   );
