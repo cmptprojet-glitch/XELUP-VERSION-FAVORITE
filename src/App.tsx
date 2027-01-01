@@ -1,3 +1,5 @@
+import { IS_CLOUD } from "./cloud/net";
+import { silentStream, speechNeedsWholeMic } from "./lib/browserSpeech";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, isSameDay, parse } from "date-fns";
 import {
@@ -3068,7 +3070,11 @@ export default function App() {
     updateLiveDisplay("");
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Sur téléphone, la dictée du navigateur a besoin du micro pour elle seule.
+      const speechOnly = speechNeedsWholeMic();
+      const stream = speechOnly
+        ? silentStream()
+        : await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
       const preferredTypes = [
@@ -3144,15 +3150,18 @@ export default function App() {
             const allFinal = joinTranscriptSegments(srAccumulatedFinal, sessionFinal);
             const combined = joinTranscriptSegments(allFinal, interimPart);
             if (combined) {
+              if (speechOnly) audioLevelRef.current = 0.3 + Math.random() * 0.4;
               srHasWords = true;
               speechDetectedRef.current = true;
               lastSpeechAtRef.current = Date.now();
               updateLiveDisplay(combined);
             }
           };
-          rec.onerror = () => {
-            // Live WS / rolling fallback handle errors silently
-          };
+          rec.onerror = ((ev?: { error?: string }) => {
+            if (speechOnly && /not-allowed/.test(ev?.error ?? "")) {
+              setVoiceError("Accès au micro refusé. Autorise le micro dans les réglages du navigateur.");
+            }
+          }) as () => void;
           rec.onend = () => {
             if (sessionFinal) {
               srAccumulatedFinal = joinTranscriptSegments(srAccumulatedFinal, sessionFinal);
@@ -3234,10 +3243,13 @@ export default function App() {
       const resolvedMime = recorder.mimeType || supportedType || "audio/webm";
 
       // Connect real-time WebSocket transcription bridge
+      // Le pont en direct n'existe que dans la version AI Studio.
       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
       const wsUrl = `${wsProto}://${window.location.host}/api/live-transcribe`;
-      const ws = new WebSocket(wsUrl);
+      const ws = IS_CLOUD ? null : new WebSocket(wsUrl);
       liveWsRef.current = ws;
+      if (!ws) wsFallback = true;
+      if (ws) {
 
       ws.onmessage = (evt) => {
         try {
@@ -3332,6 +3344,7 @@ export default function App() {
           startRollingFallback(resolvedMime);
         }
       };
+      }
 
       // Capture 16kHz PCM + real-time RMS amplitude (64ms frames)
       try {
@@ -3369,7 +3382,7 @@ export default function App() {
               lastSpeechAtRef.current = Date.now();
             }
 
-            if (!wsFallback) {
+            if (ws && !wsFallback) {
               const b64 = encodePcm16kBase64(channel, audioCtx.sampleRate);
               if (ws.readyState === WebSocket.OPEN && wsReady) {
                 ws.send(JSON.stringify({ audio: b64 }));
@@ -3458,9 +3471,9 @@ export default function App() {
             finishDictationTransition(liveText, capturedMode);
             return;
           }
-        } else if (liveWsRef.current) {
+        } else {
           try {
-            liveWsRef.current.close();
+            liveWsRef.current?.close();
           } catch {
             // ignore
           }
@@ -3501,7 +3514,10 @@ export default function App() {
           return;
         }
 
-        if (blob.size > 0) {
+        if (speechOnly && !liveTranscriptRef.current.trim()) {
+          setVoiceError((prev) => prev ?? "Je n'ai rien entendu. Réessaie en parlant près du micro.");
+        }
+        if (blob.size > 0 && !speechOnly) {
           await transcribeAudioBlob(blob, resolvedMime, capturedMode);
         } else {
           setLiveTranscriptText("");

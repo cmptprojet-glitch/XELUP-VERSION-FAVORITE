@@ -35,6 +35,7 @@ import { PagedCarousel } from "./ui/paged-carousel";
 import { CollapsibleRailToc, type RailTocItem } from "./RailToc";
 import { ThinkingOrb } from "thinking-orbs";
 import { splitIntoTwoLineChunks } from "../lib/whiteboard/whiteboard-ink-engine";
+import { scanDocument } from "../lib/scanDocument";
 import { apiFetch } from "../lib/requestGuard";
 import {
   requestTableauNarration,
@@ -868,34 +869,19 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
             ? cropUrl.split(",")[1]
             : cropUrl
           : null;
-        const res = await apiFetch("/api/handwriting/process", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pages: [{ mimeType: "image/png", base64 }],
-            mode,
-            source: "whiteboard",
-            complexity: "diagrams",
-            subjectDomain: "all",
-            documentType:
-              bundle && bundle.pencilCount > 0
-                ? "handwritten_notes"
-                : "diagrams_tables",
-            titleHint: bundle?.scannedUserOnly
-              ? "Écriture manuscrite du tableau"
-              : promptTitle,
-            handwritingCrop: cropBase64
-              ? { mimeType: "image/png", base64: cropBase64 }
-              : null,
-            elementsSummary: bundle?.elementsSummary || "",
-            scannedUserOnly: Boolean(bundle?.scannedUserOnly),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error || "Impossible d'analyser le tableau.");
-        }
-        setHwResult(data as HandwritingResult);
+        const data = (await scanDocument(
+          [{ mimeType: "image/png", base64: cropBase64 || base64 }],
+          {
+            route: "/api/handwriting/process",
+            body: {
+              mode: mode,
+              source: "whiteboard",
+              titleHint: bundle?.scannedUserOnly ? "Écriture manuscrite du tableau" : promptTitle,
+              elementsSummary: bundle?.elementsSummary || "",
+            },
+          }
+        )) as unknown as HandwritingResult;
+        setHwResult(data);
       } catch (err) {
         setHwError(
           err instanceof Error
@@ -942,35 +928,19 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           ? cropUrl.split(",")[1]
           : cropUrl
         : null;
-      const res = await apiFetch("/api/handwriting/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pages: [{ mimeType: "image/png", base64 }],
-          mode: "transcribe",
-          source: "whiteboard",
-          complexity: "diagrams",
-          subjectDomain: "all",
-          documentType:
-            bundle && bundle.pencilCount > 0
-              ? "handwritten_notes"
-              : "diagrams_tables",
-          titleHint: bundle?.scannedUserOnly
-            ? "Écriture manuscrite du tableau"
-            : promptTitle,
-          handwritingCrop: cropBase64
-            ? { mimeType: "image/png", base64: cropBase64 }
-            : null,
-          elementsSummary: bundle?.elementsSummary || "",
-          scannedUserOnly: Boolean(bundle?.scannedUserOnly),
-          fastMode: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || "Lecture impossible.");
-      }
-      const typed = data as HandwritingResult;
+      const data = (await scanDocument(
+          [{ mimeType: "image/png", base64: cropBase64 || base64 }],
+          {
+            route: "/api/handwriting/process",
+            body: {
+              mode: "transcribe",
+              source: "whiteboard",
+              titleHint: bundle?.scannedUserOnly ? "Écriture manuscrite du tableau" : promptTitle,
+              elementsSummary: bundle?.elementsSummary || "",
+            },
+          }
+        )) as unknown as HandwritingResult;
+      const typed = data;
       setHwResult(typed);
       const clean = (typed.plainTranscription || typed.markdownContent || "")
         .replace(/^#+\s*/gm, "")

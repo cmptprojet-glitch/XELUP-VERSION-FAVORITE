@@ -450,9 +450,12 @@ const SCAN_SCHEMA = S.obj({
   errorsAndTips: S.arr(S.str(), 6),
 });
 
-async function readPages(env: Env, userId: string, images: string[], text: string, hints: string) {
+const CORRECT_TASK = `Corrige ce travail d'élève. plainTranscription : ce qu'il a écrit, fidèlement. markdownContent : la correction, question par question (ce qui est juste, l'erreur précise et sa cause, la démarche complète refaite et vérifiée). errorsAndTips : une phrase par erreur, avec le réflexe à prendre. traps : ce qu'il faut retravailler. Bienveillant et exact. N'invente pas d'énoncé.`;
+
+async function readPages(env: Env, userId: string, images: string[], text: string, hints: string, correct = false) {
   const out = await generate(env, userId, {
-    task: `Transcris fidèlement ce document d'élève, puis aide à le réviser. Ne corrige pas en silence : note les erreurs repérées dans errorsAndTips. Écris [illisible] quand tu ne peux pas lire. N'invente aucun contenu.`,
+    think: correct,
+    task: correct ? CORRECT_TASK : `Transcris fidèlement ce document d'élève, puis aide à le réviser. Ne corrige pas en silence : note les erreurs repérées dans errorsAndTips. Écris [illisible] quand tu ne peux pas lire. N'invente aucun contenu.`,
     text: `${hints}\n${text ? `Texte déjà lu sur l'appareil, à relire et corriger avec prudence :\n${text}` : ""}`.trim() || "Transcris ce document.",
     images,
     schema: SCAN_SCHEMA,
@@ -627,7 +630,7 @@ const ROUTES: Record<string, Handler> = {
     mode: str(b.mode, 40),
   }),
   "/api/handwriting/process": async (env, userId, b) => ({
-    ...(await readPages(env, userId, pagesOf(b), "", lines({ Consigne: text(b, "prompt", 2_000) || text(b, "instructions", 2_000), Énoncé: text(b, "statement", 4_000) }))),
+    ...(await readPages(env, userId, pagesOf(b), text(b, "localText", 20_000), lines({ Consigne: text(b, "prompt", 2_000) || text(b, "titleHint", 300), "Éléments du tableau": text(b, "elementsSummary", 3_000), Énoncé: text(b, "statement", 4_000) }), b.correct === true)),
     mode: str(b.mode, 40),
   }),
 };

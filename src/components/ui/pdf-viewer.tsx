@@ -159,6 +159,23 @@ function blobToDataUrlSync(blob: Blob): Promise<string | null> {
   });
 }
 
+/** Texte déjà présent dans le PDF, page par page (vide pour une page scannée). */
+export async function extractPdfPagesText(buffer: ArrayBuffer, maxPages = 30): Promise<string[]> {
+  const engine = await loadSharedPdfEngine();
+  const doc = await engine
+    .openDocumentBuffer({ id: `text-pdf-${crypto.randomUUID()}`, content: buffer })
+    .toPromise();
+  try {
+    const pages: string[] = [];
+    for (let i = 0; i < Math.min(maxPages, doc.pageCount); i++) {
+      pages.push((await engine.extractText(doc, [i]).toPromise()).trim());
+    }
+    return pages;
+  } finally {
+    await engine.closeDocument(doc).toPromise().catch(() => false);
+  }
+}
+
 export async function renderPdfPagesToDataUrls(
   buffer: ArrayBuffer,
   maxPages = 10

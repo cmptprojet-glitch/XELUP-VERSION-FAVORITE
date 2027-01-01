@@ -1,4 +1,4 @@
-import { apiFetch } from "./requestGuard";
+import { scanDocument } from "./scanDocument.ts";
 
 export interface ExerciseCorrectionResult {
   transcription: string;
@@ -27,40 +27,32 @@ export async function correctExerciseFile(
 ): Promise<ExerciseCorrectionResult> {
   const base64 = await fileToBase64(file);
   const mimeType = file.type || "image/jpeg";
-  const res = await apiFetch("/api/handwriting/process", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      pages: [{ mimeType, base64, name: file.name }],
+  const data = (await scanDocument([{ mimeType, base64, name: file.name }], {
+    route: "/api/handwriting/process",
+    body: {
       mode: "analyze",
+      correct: true,
       source: "scanner",
-      complexity: "complex",
-      documentType: "exercise_correction",
-      subjectDomain: "all",
       titleHint: options?.contextTitle
         ? `Correction — ${options.contextTitle} (${options.subject || "Général"})`
         : `Correction — ${file.name}`,
-    }),
-  });
-
-  if (!res.ok) {
-    let msg = "Impossible de corriger cet exercice pour le moment.";
-    try {
-      const err = (await res.json()) as { error?: string };
-      if (err?.error) msg = err.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
-  }
-
-  const data = (await res.json()) as {
+    },
+  })) as {
     title?: string;
     plainTranscription?: string;
     markdownContent?: string;
     summary?: string;
     errorsAndTips?: string[];
+    local?: boolean;
   };
+
+  if (data.local) {
+    return {
+      transcription: (data.plainTranscription || "").trim(),
+      correctionMarkdown: `**La correction a besoin de l'assistant, indisponible pour le moment.** Voici le texte lu sur ton appareil :\n\n${data.markdownContent ?? ""}`,
+      errorsFound: [],
+    };
+  }
 
   const transcription = (data.plainTranscription || "").trim();
   const tipsBlock =
