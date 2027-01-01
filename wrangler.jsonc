@@ -25,10 +25,13 @@
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true },
   "upload_source_maps": true,
-  // L'assistant IA est éteint. Secret attendu : BETTER_AUTH_SECRET.
-  // E-mails : ajouter le secret RESEND_API_KEY dans Cloudflare. Sans lui, rien n'est envoyé.
-  // EMAIL_FROM reste à l'expéditeur d'essai tant qu'aucun domaine n'est vérifié chez Resend.
-  "vars": { "AI_ENABLED": "false", "EMAIL_FROM": "XELUP <onboarding@resend.dev>" },
+  // Modèle ouvert hébergé par Cloudflare. AI_DAILY_NEURONS borne la dépense quotidienne de toute
+  // l'application : l'offre gratuite en donne 10 000 par jour. AI_ENABLED = "false" éteint tout.
+  "ai": { "binding": "AI" },
+  // Secrets à ajouter dans Cloudflare quand ils existent ; chaque fonction s'allume alors seule.
+  // Voir docs/CONFIGURATION.md. EMAIL_FROM reste à l'expéditeur d'essai tant qu'aucun domaine
+  // n'est vérifié chez Resend.
+  "vars": { "AI_ENABLED": "true", "AI_DAILY_NEURONS": "9000", "EMAIL_FROM": "XELUP <onboarding@resend.dev>" },
   // Aperçus des demandes de modification : ils affichent l'écran de connexion, mais n'ont
   // volontairement ni base, ni fichiers, ni clé, pour ne jamais toucher aux vraies données.
   "previews": { "vars": { "AI_ENABLED": "false" } },
