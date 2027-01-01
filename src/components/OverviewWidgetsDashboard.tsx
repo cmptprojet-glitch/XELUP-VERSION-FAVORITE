@@ -66,7 +66,7 @@ import {
   resolveCardColorClassFromSubjects,
   type FlashcardDeck,
 } from "../types/flashcards";
-import { getSubjectColor } from "../lib/subjectColors";
+import { getSubjectColor, inferTableauSubject } from "../lib/subjectColors";
 import {
   loadQuizzes,
   loadRevisionSheets,
@@ -106,6 +106,7 @@ export interface OverviewWidgetsDashboardProps {
   onNewChatSession: () => void;
   onStartVoiceChat?: () => void;
   onToggleTaskDone: (cardId: string) => void;
+  onAwardXp?: (amount: number) => void;
   onLaunchSmartFocus: (payload: {
     taskId?: string;
     task: string;
@@ -314,6 +315,7 @@ export const OverviewWidgetsDashboard: React.FC<
   onNewChatSession,
   onStartVoiceChat,
   onToggleTaskDone,
+  onAwardXp,
 }) => {
   const actionColors = useMemo(
     () => getThemeActionColors(themePalette, themeMode),
@@ -348,6 +350,7 @@ export const OverviewWidgetsDashboard: React.FC<
     loadRevisionSheets()
   );
   const [quizzes, setQuizzes] = useState<QuizDeck[]>(() => loadQuizzes());
+  const [tableauRev, setTableauRev] = useState(0);
   const [learningTab, setLearningTab] = useState<LearningZoneId>("flashcards");
   const [learningSubjectFilter, setLearningSubjectFilter] =
     useState<string>("Toutes");
@@ -367,15 +370,27 @@ export const OverviewWidgetsDashboard: React.FC<
       setRevisionSheets(loadRevisionSheets());
       setQuizzes(loadQuizzes());
     };
+    const syncTableaux = () => setTableauRev((v) => v + 1);
+    const handleStorage = (e: StorageEvent) => {
+      syncSubjects();
+      syncLearning();
+      if (
+        e.key === null ||
+        e.key === "edulia_tableau_history_v1" ||
+        e.key === "edulia_tableau_workspace_v1"
+      ) {
+        syncTableaux();
+      }
+    };
     window.addEventListener("xelup-subjects-updated", syncSubjects);
     window.addEventListener("xelup-learning-updated", syncLearning);
-    window.addEventListener("storage", syncSubjects);
-    window.addEventListener("storage", syncLearning);
+    window.addEventListener("xelup-tableau-updated", syncTableaux);
+    window.addEventListener("storage", handleStorage);
     return () => {
       window.removeEventListener("xelup-subjects-updated", syncSubjects);
       window.removeEventListener("xelup-learning-updated", syncLearning);
-      window.removeEventListener("storage", syncSubjects);
-      window.removeEventListener("storage", syncLearning);
+      window.removeEventListener("xelup-tableau-updated", syncTableaux);
+      window.removeEventListener("storage", handleStorage);
     };
   }, []);
 
@@ -543,6 +558,7 @@ export const OverviewWidgetsDashboard: React.FC<
             isLight={themeMode === "light"}
             compact={size === "sm" || size === "wide"}
             onToggleTask={onToggleTaskDone}
+            onAwardXp={onAwardXp}
             onOpenAll={() => onNavigate("tasks")}
           />
         );
@@ -886,6 +902,7 @@ export const OverviewWidgetsDashboard: React.FC<
             const parsed = JSON.parse(histRaw) as Array<{
               id?: string;
               prompt?: string;
+              responseText?: string;
               category?: string;
               zonesCount?: number;
               updatedAt?: number;
@@ -895,10 +912,15 @@ export const OverviewWidgetsDashboard: React.FC<
               for (let i = 0; i < parsed.length; i += 1) {
                 const item = parsed[i];
                 if (!item || typeof item !== "object") continue;
+                const cleanPrompt = item.prompt?.trim() || "Tableau sans titre";
                 boards.push({
                   id: item.id || `tbl-${i}`,
-                  title: item.prompt?.trim() || "Tableau sans titre",
-                  category: item.category?.trim() || "Mathématiques",
+                  title: cleanPrompt,
+                  category: inferTableauSubject(
+                    item.category?.trim() || "",
+                    cleanPrompt,
+                    item.responseText || ""
+                  ),
                   zonesCount:
                     typeof item.zonesCount === "number" && item.zonesCount > 0
                       ? item.zonesCount
@@ -914,13 +936,19 @@ export const OverviewWidgetsDashboard: React.FC<
             if (activeRaw) {
               const parsed = JSON.parse(activeRaw) as {
                 prompt?: string;
+                responseText?: string;
                 category?: string;
               };
               if (parsed.prompt?.trim()) {
+                const cleanPrompt = parsed.prompt.trim();
                 boards.push({
                   id: "active-board",
-                  title: parsed.prompt.trim(),
-                  category: parsed.category?.trim() || "Mathématiques",
+                  title: cleanPrompt,
+                  category: inferTableauSubject(
+                    parsed.category?.trim() || "",
+                    cleanPrompt,
+                    parsed.responseText || ""
+                  ),
                   zonesCount: 1,
                   updatedAt: Date.now(),
                   pinned: false,
@@ -950,7 +978,9 @@ export const OverviewWidgetsDashboard: React.FC<
         });
 
         const isMultiCol = isWide || isLarge;
-        const visibleSlots = isMultiCol ? 3 : 1;
+        const gridCols = isMultiCol ? 3 : 1;
+        const gridRows = isLarge ? 2 : 1;
+        const visibleSlots = gridCols * gridRows;
         const boardPages: StoredBoardPreview[][] = [];
         for (let i = 0; i < boards.length; i += visibleSlots) {
           boardPages.push(boards.slice(i, i + visibleSlots));
@@ -983,22 +1013,22 @@ export const OverviewWidgetsDashboard: React.FC<
             <div className="flex min-h-0 w-full min-w-0 flex-1 items-center justify-center">
               <PagedCarousel
                 pageCount={boardPages.length}
-                resetKey={`tableaux-${size}-${boards.length}`}
+                resetKey={`tableaux-${size}-${boards.length}-${tableauRev}`}
                 ariaLabel="Tableaux blancs"
-                minHeight={isLarge ? 168 : 96}
+                minHeight={isLarge ? 220 : 96}
                 renderPage={(pageIdx, viewport) => {
                   const page = boardPages[pageIdx] ?? [];
-                  const colGap = isMultiCol ? 8 : 0;
+                  const colGap = gridCols > 1 ? 8 : 0;
+                  const rowGap = gridRows > 1 ? 8 : 0;
                   const slotW =
-                    (viewport.width - colGap * (visibleSlots - 1)) / visibleSlots;
+                    (viewport.width - colGap * (gridCols - 1)) / gridCols;
+                  const slotH =
+                    (viewport.height - rowGap * (gridRows - 1)) / gridRows;
                   const rawCardW = 148;
                   const rawCardH = 152;
-                  const maxScaleW = Math.max(0.32, (slotW - 6) / rawCardW);
-                  const maxScaleH = Math.max(
-                    0.32,
-                    (viewport.height - 6) / rawCardH
-                  );
-                  const capScale = isLarge ? 1.05 : isTall ? 1.0 : isWide ? 0.86 : 0.92;
+                  const maxScaleW = Math.max(0.32, (slotW - 4) / rawCardW);
+                  const maxScaleH = Math.max(0.32, (slotH - 4) / rawCardH);
+                  const capScale = isLarge ? 0.96 : isTall ? 1.0 : isWide ? 0.86 : 0.92;
                   const cardScale = Math.min(maxScaleW, maxScaleH, capScale);
                   const scaledW = Math.floor(rawCardW * cardScale);
                   const scaledH = Math.floor(rawCardH * cardScale);
@@ -1006,7 +1036,11 @@ export const OverviewWidgetsDashboard: React.FC<
                   return (
                     <div
                       className={`grid h-full w-full min-w-0 items-center ${
-                        isMultiCol ? "grid-cols-3 gap-2" : "grid-cols-1"
+                        isLarge
+                          ? "grid-cols-3 grid-rows-2 gap-2"
+                          : isMultiCol
+                            ? "grid-cols-3 gap-2"
+                            : "grid-cols-1"
                       }`}
                     >
                       {page.map((board) => {
@@ -1044,10 +1078,10 @@ export const OverviewWidgetsDashboard: React.FC<
                                   }}
                                 >
                                   <div
-                                    className="absolute inset-0 opacity-20"
+                                    className="absolute inset-0 opacity-22"
                                     style={{
                                       backgroundImage:
-                                        "linear-gradient(to right, rgba(255,255,255,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.35) 1px, transparent 1px)",
+                                        "linear-gradient(to right, rgba(255,255,255,0.38) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.38) 1px, transparent 1px)",
                                       backgroundSize: "18px 18px",
                                     }}
                                   />

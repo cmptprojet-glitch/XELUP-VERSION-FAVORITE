@@ -23,6 +23,7 @@ import {
   ScanSearch,
   Search,
   Square as StopSquare,
+  Trash2,
   Type,
   Volume2,
   X,
@@ -108,6 +109,7 @@ export interface TableauHistoryEntry {
   zonesCount: number;
   category: string;
   pinned?: boolean;
+  deletedAt?: number;
 }
 
 interface TableauWorkspaceProps {
@@ -122,6 +124,8 @@ interface TableauWorkspaceProps {
 
 const STORAGE_KEY = "edulia_tableau_workspace_v1";
 const HISTORY_STORAGE_KEY = "edulia_tableau_history_v1";
+const TRASH_STORAGE_KEY = "edulia_tableau_trash_v1";
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_HISTORY_ITEMS = 50;
 
 const DEFAULT_TABLEAU_RESPONSE = `### Théorème de Pythagore
@@ -363,6 +367,34 @@ function loadInitialHistory(): TableauHistoryEntry[] {
   }
 }
 
+function loadInitialTrash(): TableauHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(TRASH_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (item): item is TableauHistoryEntry =>
+        !!item &&
+        typeof item === "object" &&
+        typeof (item as TableauHistoryEntry).id === "string" &&
+        typeof (item as TableauHistoryEntry).prompt === "string" &&
+        typeof (item as TableauHistoryEntry).responseText === "string" &&
+        typeof (item as TableauHistoryEntry).deletedAt === "number" &&
+        now - ((item as TableauHistoryEntry).deletedAt ?? 0) < TRASH_RETENTION_MS
+    );
+  } catch {
+    return [];
+  }
+}
+
+function daysLeftInTrash(deletedAt?: number): number {
+  if (!deletedAt) return 30;
+  const remainingMs = TRASH_RETENTION_MS - (Date.now() - deletedAt);
+  return Math.max(0, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+}
+
 export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   seed,
   modelId,
@@ -406,6 +438,15 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
   const [history, setHistory] = useState<TableauHistoryEntry[]>(() =>
     loadInitialHistory()
   );
+  const [trash, setTrash] = useState<TableauHistoryEntry[]>(() =>
+    loadInitialTrash()
+  );
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashToast, setTrashToast] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const trashToastTimerRef = useRef<number | null>(null);
   const [viewMode, setViewMode] = useState<"hub" | "board">(() =>
     seed ? "board" : "hub"
   );
@@ -683,14 +724,36 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     []
   );
 
-  // Persist history safely
+  // Persist history safely and notify Overview widget
   useEffect(() => {
     try {
       localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+      window.dispatchEvent(new Event("xelup-tableau-updated"));
     } catch {
       // ignore storage quota errors
     }
   }, [history]);
+
+  // Persist trash (auto-purging anything older than 30 days)
+  useEffect(() => {
+    try {
+      const now = Date.now();
+      const valid = trash.filter(
+        (item) => now - (item.deletedAt ?? now) < TRASH_RETENTION_MS
+      );
+      localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(valid));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [trash]);
+
+  useEffect(() => {
+    return () => {
+      if (trashToastTimerRef.current !== null) {
+        window.clearTimeout(trashToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Compile raw response into 1..N logical boards, then ALWAYS merge into ONE unified boxed canvas
   const compiled = useMemo(() => {
@@ -1066,6 +1129,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           editedDoc: editedUnifiedDoc,
         })
       );
+      window.dispatchEvent(new Event("xelup-tableau-updated"));
     } catch {
       // ignore quota
     }
@@ -1099,6 +1163,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           editedDoc: docToSave,
         })
       );
+      window.dispatchEvent(new Event("xelup-tableau-updated"));
     } catch {
       // ignore quota
     }
@@ -1157,6 +1222,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     setViewMode("board");
     try {
       localStorage.removeItem(STORAGE_KEY);
+      window.dispatchEvent(new Event("xelup-tableau-updated"));
     } catch {
       // ignore
     }
@@ -1818,7 +1884,53 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
 
   const handleDeleteHistory = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setHistory((prev) => prev.filter((item) => item.id !== id));
+    setHistory((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        const trashedEntry: TableauHistoryEntry = {
+          ...target,
+          pinned: false,
+          deletedAt: Date.now(),
+        };
+        setTrash((tPrev) => [
+          trashedEntry,
+          ...tPrev.filter((it) => it.id !== id),
+        ]);
+        setTrashToast({ id: target.id, title: target.prompt });
+        if (trashToastTimerRef.current !== null) {
+          window.clearTimeout(trashToastTimerRef.current);
+        }
+        trashToastTimerRef.current = window.setTimeout(() => {
+          setTrashToast(null);
+          trashToastTimerRef.current = null;
+        }, 4500);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const handleRestoreFromTrash = (id: string) => {
+    setTrash((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        const { deletedAt: _ignored, ...restored } = target;
+        void _ignored;
+        setHistory((hPrev) => [
+          { ...restored, updatedAt: Date.now() },
+          ...hPrev.filter((it) => it.id !== id),
+        ].slice(0, MAX_HISTORY_ITEMS));
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+    setTrashToast((curr) => (curr?.id === id ? null : curr));
+  };
+
+  const handlePermanentDeleteTrash = (id: string) => {
+    setTrash((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleEmptyTrash = () => {
+    setTrash([]);
   };
 
   const handleTogglePinHistory = (id: string) => {
@@ -2468,7 +2580,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                       pageCount={pinnedPages}
                       resetKey={`pinned-${historySearch}-${pinnedEntries.length}`}
                       ariaLabel="Tableaux épinglés"
-                      minHeight={344}
+                      minHeight={260}
                       renderPage={(pageIdx) => {
                         const slice = pinnedEntries.slice(pageIdx * 3, pageIdx * 3 + 3);
                         return (
@@ -2492,6 +2604,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                                   zonesCount={entry.zonesCount}
                                   relativeTime={formatHistoryDate(entry.updatedAt)}
                                   pinned={true}
+                                  isLight={isLight}
                                   editedDoc={entry.editedDoc}
                                   responseText={entry.responseText}
                                   onOpen={() => handleRestoreHistory(entry)}
@@ -2541,6 +2654,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                       zonesCount={entry.zonesCount}
                       relativeTime={formatHistoryDate(entry.updatedAt)}
                       pinned={false}
+                      isLight={isLight}
                       editedDoc={entry.editedDoc}
                       responseText={entry.responseText}
                       onOpen={() => handleRestoreHistory(entry)}
@@ -2576,16 +2690,230 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Exact same floating translucent right RailToc bubble as Matières & Cours */}
-        {tableauRailTocItems.length > 0 && (
-          <CollapsibleRailToc
-            items={tableauRailTocItems}
-            containerRef={hubScrollRef}
-            title="Rubriques"
-            accentHex={accentHex}
-            className="top-7 sm:top-8"
-          />
-        )}
+        {/* Exact same floating translucent right RailToc bubble as Matières & Cours, with Corbeille beside Rubriques */}
+        <CollapsibleRailToc
+          items={tableauRailTocItems}
+          containerRef={hubScrollRef}
+          title="Rubriques"
+          accentHex={accentHex}
+          className="top-7 sm:top-8"
+          headerLeading={
+            <button
+              type="button"
+              onClick={() => setTrashOpen(true)}
+              aria-label={`Ouvrir la corbeille (${trash.length})`}
+              title="Corbeille (conservation 30 jours)"
+              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-semibold shadow-md backdrop-blur-md transition-colors ${
+                trashOpen
+                  ? "border-rose-400/50 bg-rose-500/15 text-rose-400"
+                  : "border-[var(--border-subtle)] bg-[var(--surface)]/80 text-[var(--foreground)] hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
+              }`}
+            >
+              <Trash2 className="size-3.5 shrink-0" />
+              <span className="whitespace-nowrap">Corbeille</span>
+              {trash.length > 0 && (
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-500/20 px-1 text-[10px] font-bold text-rose-400 tabular-nums">
+                  {trash.length}
+                </span>
+              )}
+            </button>
+          }
+        />
+
+        {/* Mobile/tablet Corbeille button when desktop rail is hidden */}
+        <button
+          type="button"
+          onClick={() => setTrashOpen(true)}
+          aria-label={`Ouvrir la corbeille (${trash.length})`}
+          className="fixed right-4 bottom-5 z-30 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/90 px-3 text-xs font-semibold text-[var(--foreground)] shadow-lg backdrop-blur-md lg:hidden"
+        >
+          <Trash2 className="size-3.5" />
+          <span>Corbeille</span>
+          {trash.length > 0 && (
+            <span className="rounded-full bg-rose-500/20 px-1.5 text-[10px] font-bold text-rose-400 tabular-nums">
+              {trash.length}
+            </span>
+          )}
+        </button>
+
+        {/* Corbeille drawer/modal (30-day retention, restore or permanently delete) */}
+        <AnimatePresence>
+          {trashOpen && (
+            <motion.div
+              key="tableau-trash-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setTrashOpen(false)}
+              className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            >
+              <motion.div
+                key="tableau-trash-dialog"
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Corbeille des tableaux"
+                className={`flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border shadow-2xl ${
+                  isLight
+                    ? "border-black/10 bg-white text-slate-900"
+                    : "border-white/12 bg-[#111216] text-white"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-rose-500/15 text-rose-400">
+                      <Trash2 className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold tracking-tight">
+                        Corbeille
+                      </h2>
+                      <p className="text-[11px] text-[var(--foreground-muted)]">
+                        Suppression automatique après 30 jours
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {trash.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleEmptyTrash}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 text-[11px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
+                      >
+                        Vider
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTrashOpen(false)}
+                      aria-label="Fermer la corbeille"
+                      className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="no-scrollbar flex-1 overflow-y-auto p-4">
+                  {trash.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                      <Trash2 className="size-8 opacity-25" />
+                      <p className="text-sm font-medium text-[var(--foreground-muted)]">
+                        La corbeille est vide
+                      </p>
+                      <p className="text-xs text-[var(--foreground-faint)]">
+                        Les tableaux supprimés restent récupérables pendant 30 jours.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="flex flex-col gap-2.5">
+                      {trash.map((entry) => {
+                        const sub = inferTableauSubGroup(
+                          entry.category,
+                          entry.prompt,
+                          entry.responseText
+                        );
+                        const swatch = getSubjectSwatch(sub);
+                        const leftDays = daysLeftInTrash(entry.deletedAt);
+                        return (
+                          <li
+                            key={entry.id}
+                            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 ${
+                              isLight
+                                ? "border-black/8 bg-slate-50"
+                                : "border-white/10 bg-white/[0.04]"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div
+                                className="relative h-11 w-14 shrink-0 overflow-hidden rounded-lg"
+                                style={{
+                                  background: `linear-gradient(145deg, ${swatch.hex}dd, ${swatch.deep})`,
+                                }}
+                              >
+                                <div
+                                  className="absolute inset-0 opacity-25"
+                                  style={{
+                                    backgroundImage:
+                                      "linear-gradient(to right, rgba(255,255,255,0.4) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.4) 1px, transparent 1px)",
+                                    backgroundSize: "10px 10px",
+                                  }}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] font-semibold">
+                                  {entry.prompt}
+                                </p>
+                                <p className="truncate text-[11px] text-[var(--foreground-muted)]">
+                                  {sub} · Suppression dans {leftDays} j
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreFromTrash(entry.id)}
+                                title="Restaurer ce tableau"
+                                className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition-colors ${
+                                  isLight
+                                    ? "border-black/10 bg-white text-slate-800 hover:bg-slate-100"
+                                    : "border-white/12 bg-white/8 text-white hover:bg-white/15"
+                                }`}
+                              >
+                                <RotateCcw className="size-3" />
+                                Restaurer
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePermanentDeleteTrash(entry.id)}
+                                title="Supprimer définitivement"
+                                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/12 px-2.5 text-[11px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/25"
+                              >
+                                <Trash2 className="size-3" />
+                                Supprimer
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Non-blocking undo toast when moving a tableau to trash */}
+        <AnimatePresence>
+          {trashToast && (
+            <motion.div
+              key="tableau-trash-toast"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              transition={{ duration: 0.2 }}
+              className="fixed bottom-5 left-1/2 z-[160] flex -translate-x-1/2 items-center gap-3 rounded-full border border-white/15 bg-[#121318]/95 px-4 py-2 text-xs text-white shadow-2xl backdrop-blur-md"
+            >
+              <Trash2 className="size-3.5 text-rose-400" />
+              <span className="max-w-[220px] truncate">
+                « {trashToast.title} » placé dans la corbeille
+              </span>
+              <button
+                type="button"
+                onClick={() => handleRestoreFromTrash(trashToast.id)}
+                className="cursor-pointer font-semibold text-sky-400 hover:text-sky-300"
+              >
+                Annuler
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {loadingOverlay}
       </section>

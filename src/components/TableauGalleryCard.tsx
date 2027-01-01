@@ -90,42 +90,63 @@ const M = {
   TOTAL: 1.98,
 } as const;
 
-const TEXT_RGB: [number, number, number] = [238, 241, 240];
-const flyColor = ([r, g, b]: [number, number, number], q: number) =>
-  `rgb(${Math.round(lerp(TEXT_RGB[0], r, q))},${Math.round(
-    lerp(TEXT_RGB[1], g, q)
-  )},${Math.round(lerp(TEXT_RGB[2], b, q))})`;
+const DARK_TEXT_RGB: [number, number, number] = [238, 241, 240];
+const LIGHT_TEXT_RGB: [number, number, number] = [15, 23, 42];
+const flyColor = (
+  [r, g, b]: [number, number, number],
+  q: number,
+  isLight: boolean
+) => {
+  const base = isLight ? LIGHT_TEXT_RGB : DARK_TEXT_RGB;
+  return `rgb(${Math.round(lerp(base[0], r, q))},${Math.round(
+    lerp(base[1], g, q)
+  )},${Math.round(lerp(base[2], b, q))})`;
+};
 
-const buttonFill = ([r, g, b]: [number, number, number], open: number) =>
-  `linear-gradient(180deg,rgba(${r},${g},${b},${(0.06 + 0.2 * open).toFixed(
-    3
-  )}),rgba(${r},${g},${b},${(0.03 + 0.1 * open).toFixed(3)}))`;
+const buttonFill = (
+  [r, g, b]: [number, number, number],
+  open: number,
+  isLight: boolean
+) =>
+  isLight
+    ? `linear-gradient(180deg,rgba(${r},${g},${b},${(0.14 + 0.22 * open).toFixed(
+        3
+      )}),rgba(${r},${g},${b},${(0.08 + 0.14 * open).toFixed(3)}))`
+    : `linear-gradient(180deg,rgba(${r},${g},${b},${(0.08 + 0.2 * open).toFixed(
+        3
+      )}),rgba(${r},${g},${b},${(0.04 + 0.1 * open).toFixed(3)}))`;
 
 const buttonShadow = (
   [r, g, b]: [number, number, number],
   open: number,
-  gulp: number
+  gulp: number,
+  isLight: boolean
 ) =>
   `inset 0 0 0 1px rgba(${
     open > 0.01
-      ? `${r},${g},${b},${(0.14 + 0.52 * open).toFixed(3)}`
-      : "255,255,255,.12"
-  }),inset 0 1px 0 rgba(255,255,255,.12),0 0 ${Math.round(
+      ? `${r},${g},${b},${(0.18 + 0.52 * open).toFixed(3)}`
+      : isLight
+        ? "15,23,42,.12"
+        : "255,255,255,.12"
+  }),inset 0 1px 0 rgba(255,255,255,${isLight ? ".65" : ".12"}),0 0 ${Math.round(
     38 * open + 24 * gulp
   )}px -8px rgba(${r},${g},${b},${(0.55 * Math.max(open, gulp)).toFixed(3)})`;
 
 const GRAIN_URL = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")`;
 
-const SCOPED_STYLE_ID = "copy-hex-tableau-card-styles-v3";
+const SCOPED_STYLE_ID = "copy-hex-tableau-card-styles-v4";
 const SCOPED_CSS = `
 .tgc-card {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 0.86;
   border-radius: 22px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   background: linear-gradient(180deg, #141414, #0a0a0a);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.11),
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 20px 38px -22px rgba(0, 0, 0, 0.9);
   color: #eef1f0;
@@ -136,17 +157,28 @@ const SCOPED_CSS = `
 }
 .tgc-card:hover {
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     0 26px 46px -22px rgba(0, 0, 0, 0.92);
 }
+.tgc-card-light {
+  background: linear-gradient(180deg, #ffffff, #f5f6f8);
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 14px 28px -20px rgba(15, 23, 42, 0.25);
+  color: #0f172a;
+}
+.tgc-card-light:hover {
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.16),
+    0 18px 34px -20px rgba(15, 23, 42, 0.32);
+}
 .tgc-swatch {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  top: 8px;
-  height: 67%;
-  border-radius: 16px;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 15px;
   overflow: hidden;
   isolation: isolate;
 }
@@ -159,7 +191,7 @@ const SCOPED_CSS = `
   top: -22px;
   bottom: -22px;
   width: 82px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
   transform: skewX(-18deg);
   mix-blend-mode: overlay;
   opacity: 0;
@@ -168,7 +200,7 @@ const SCOPED_CSS = `
 .tgc-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.18;
+  opacity: 0.15;
   mix-blend-mode: overlay;
   background-image: ${GRAIN_URL};
   pointer-events: none;
@@ -179,70 +211,57 @@ const SCOPED_CSS = `
   border-radius: inherit;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 38%),
-    radial-gradient(80% 60% at 20% 0%, rgba(255, 255, 255, 0.18), transparent 60%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15), transparent 42%);
   pointer-events: none;
 }
-.tgc-meta {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  top: calc(67% + 12px);
+.tgc-footer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 42px 2px 2px;
+  min-width: 0;
+}
+.tgc-subject-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  font-size: 10.5px;
-  line-height: 14px;
-  color: rgba(238, 241, 240, 0.58);
-}
-.tgc-time {
+  height: 22px;
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
-  color: rgba(238, 241, 240, 0.44);
-  white-space: nowrap;
-}
-.tgc-title-row {
-  position: absolute;
-  left: 14px;
-  right: 54px;
-  bottom: 10px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(14.5px, 1.35vw, 18.5px);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: visible;
-  color: #eef1f0;
 }
-.tgc-title-row span {
+.tgc-subject-chars {
+  display: inline-flex;
+  align-items: center;
+}
+.tgc-subject-chars span {
   display: inline-block;
-  min-width: 0.38ch;
+  min-width: 0.34ch;
   text-align: center;
 }
 .tgc-pin-hint {
   position: absolute;
-  right: 56px;
+  right: 52px;
   bottom: 16px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  color: rgba(238, 241, 240, 0.72);
-  background: rgba(14, 16, 18, 0.85);
+  color: rgba(238, 241, 240, 0.82);
+  background: rgba(14, 16, 18, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   pointer-events: none;
   opacity: 0;
   transform: translateX(6px);
   transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 5;
+  z-index: 6;
 }
 .tgc-pin-wrap:hover .tgc-pin-hint,
 .tgc-pin-wrap:focus-within .tgc-pin-hint {
@@ -251,15 +270,15 @@ const SCOPED_CSS = `
 }
 .tgc-btn {
   position: absolute;
-  right: 12px;
+  right: 10px;
   bottom: 10px;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
   overflow: hidden;
   border: 0;
   padding: 0;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -273,8 +292,8 @@ const SCOPED_CSS = `
 }
 .tgc-icon {
   position: absolute;
-  left: 9px;
-  top: 9px;
+  left: 8px;
+  top: 8px;
   width: 18px;
   height: 18px;
   fill: none;
@@ -288,7 +307,7 @@ const SCOPED_CSS = `
   position: absolute;
   left: 0;
   top: 0;
-  height: 36px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -312,7 +331,7 @@ const SCOPED_CSS = `
 .tgc-trail {
   position: absolute;
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(14.5px, 1.35vw, 19px);
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1;
   pointer-events: none;
@@ -325,7 +344,7 @@ const SCOPED_CSS = `
 }
 .tgc-trail {
   z-index: 11;
-  filter: blur(2.6px);
+  filter: blur(2.4px);
 }
 `;
 
@@ -338,164 +357,13 @@ function ensureCardStyles() {
   document.head.appendChild(style);
 }
 
-function BoardMiniPreview({
-  title,
-  zonesCount,
-  editedDoc,
-  responseText,
-}: {
-  title: string;
-  zonesCount: number;
-  editedDoc?: WhiteboardDocument | null;
-  responseText: string;
-}) {
-  const layout = useMemo(() => {
-    const els = editedDoc?.elements ?? [];
-    if (els.length > 0) {
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      const sample = els.slice(0, 24);
-      for (const el of sample) {
-        const x = Number((el as { x?: number }).x) || 0;
-        const y = Number((el as { y?: number }).y) || 0;
-        const w = Math.max(24, Number((el as { width?: number }).width) || 90);
-        const h = Math.max(16, Number((el as { height?: number }).height) || 40);
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x + w);
-        maxY = Math.max(maxY, y + h);
-      }
-      if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
-        const spanW = Math.max(1, maxX - minX);
-        const spanH = Math.max(1, maxY - minY);
-        return {
-          mode: "elements" as const,
-          boxes: sample.map((el, idx) => {
-            const x = Number((el as { x?: number }).x) || 0;
-            const y = Number((el as { y?: number }).y) || 0;
-            const w = Math.max(24, Number((el as { width?: number }).width) || 90);
-            const h = Math.max(16, Number((el as { height?: number }).height) || 40);
-            return {
-              id: `${idx}`,
-              left: 8 + ((x - minX) / spanW) * 84,
-              top: 12 + ((y - minY) / spanH) * 76,
-              width: Math.max(7, Math.min(60, (w / spanW) * 84)),
-              height: Math.max(5, Math.min(48, (h / spanH) * 76)),
-              isText: el.type === "text",
-            };
-          }),
-        };
-      }
-    }
-
-    const zoneTitles = Array.from(
-      responseText.matchAll(/"title"\s*:\s*"([^"]{2,42})"/g)
-    ).map((m) => m[1]);
-    const count = Math.min(2, Math.max(1, zoneTitles.length || zonesCount || 2));
-    return {
-      mode: "zones" as const,
-      zones: Array.from({ length: count }, (_, idx) => ({
-        id: `z-${idx}`,
-        label: zoneTitles[idx] || (idx === 0 ? title : `Zone ${idx + 1}`),
-      })),
-    };
-  }, [editedDoc, responseText, title, zonesCount]);
-
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2.5"
-    >
-      <div className="flex items-center gap-1.5 opacity-95">
-        <span className="size-1.5 shrink-0 rounded-full bg-white/85" />
-        <span className="line-clamp-1 text-[9.5px] font-semibold tracking-tight text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
-          {title}
-        </span>
-      </div>
-
-      <div className="relative mt-1.5 flex-1 overflow-hidden rounded-[10px] border border-white/20 bg-black/22 p-2 backdrop-blur-[2px]">
-        <div
-          className="absolute inset-0 opacity-30"
-          style={{
-            backgroundImage:
-              "radial-gradient(rgba(255,255,255,0.65) 0.7px, transparent 0.7px)",
-            backgroundSize: "10px 10px",
-          }}
-        />
-
-        {layout.mode === "elements" ? (
-          <div className="relative h-full w-full">
-            {layout.boxes.map((b) => (
-              <div
-                key={b.id}
-                style={{
-                  left: `${b.left}%`,
-                  top: `${b.top}%`,
-                  width: `${b.width}%`,
-                  height: `${b.height}%`,
-                }}
-                className={
-                  b.isText
-                    ? "absolute rounded-[2px] bg-white/55"
-                    : "absolute rounded-md border border-white/38 bg-white/14"
-                }
-              />
-            ))}
-          </div>
-        ) : (
-          <div
-            className={`relative grid h-full gap-1.5 ${
-              layout.zones.length > 1 ? "grid-cols-2" : "grid-cols-1"
-            }`}
-          >
-            {layout.zones.map((z, idx) => (
-              <div
-                key={z.id}
-                className="flex flex-col justify-between rounded-md border border-white/28 bg-white/12 p-1.5 shadow-inner"
-              >
-                <div className="space-y-1">
-                  <div className="h-1 w-3/4 rounded-full bg-white/65" />
-                  <div className="h-1 w-1/2 rounded-full bg-white/35" />
-                </div>
-                <div className="mt-1 flex items-center justify-center">
-                  {idx === 0 ? (
-                    <svg
-                      viewBox="0 0 60 32"
-                      className="h-6 w-full opacity-80"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.88)"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M8 26 L44 26 L8 6 Z" />
-                      <path d="M8 21 H13 V26" opacity="0.65" />
-                      <circle cx="44" cy="26" r="1.5" fill="#fff" />
-                    </svg>
-                  ) : (
-                    <div className="w-full space-y-1">
-                      <div className="h-1 w-full rounded-full bg-white/45" />
-                      <div className="h-1 w-5/6 rounded-full bg-white/30" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export interface TableauGalleryCardProps {
   title: string;
   category: string;
   zonesCount: number;
   relativeTime: string;
   pinned: boolean;
+  isLight?: boolean;
   editedDoc?: WhiteboardDocument | null;
   responseText: string;
   onOpen: () => void;
@@ -509,8 +377,7 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
   zonesCount,
   relativeTime,
   pinned,
-  editedDoc,
-  responseText,
+  isLight = false,
   onOpen,
   onTogglePin,
   onDelete,
@@ -522,7 +389,7 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
   const swatch = useMemo(() => getSubjectSwatch(category), [category]);
   const displayLabel = useMemo(() => {
     const clean = category.trim() || "Tableau";
-    return clean.length > 13 ? `${clean.slice(0, 12)}…` : clean;
+    return clean.length > 16 ? `${clean.slice(0, 15)}…` : clean;
   }, [category]);
   const chars = useMemo(() => Array.from(displayLabel), [displayLabel]);
 
@@ -556,19 +423,29 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
         shine.style.left = "-100px";
       }
       if (btn) {
-        btn.style.width = "36px";
+        btn.style.width = "34px";
         btn.style.transform = "scale(1)";
         btn.style.background = isPinned
-          ? buttonFill(swatch.glowRgb, 0.55)
-          : "rgba(255, 255, 255, 0.05)";
+          ? buttonFill(swatch.glowRgb, 0.55, isLight)
+          : isLight
+            ? "rgba(15, 23, 42, 0.05)"
+            : "rgba(255, 255, 255, 0.06)";
         btn.style.boxShadow = isPinned
-          ? buttonShadow(swatch.glowRgb, 0.55, 0)
-          : "inset 0 0 0 1px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.08)";
+          ? buttonShadow(swatch.glowRgb, 0.55, 0, isLight)
+          : isLight
+            ? "inset 0 0 0 1px rgba(15,23,42,0.12)"
+            : "inset 0 0 0 1px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.08)";
       }
       if (icon) {
         icon.style.opacity = "1";
-        icon.style.transform = isPinned ? "scale(1) rotate(-32deg)" : "scale(1) rotate(0deg)";
-        icon.style.stroke = isPinned ? swatch.hex : "#eef1f0";
+        icon.style.transform = isPinned
+          ? "scale(1) rotate(-32deg)"
+          : "scale(1) rotate(0deg)";
+        icon.style.stroke = isPinned
+          ? swatch.hex
+          : isLight
+            ? "#0f172a"
+            : "#eef1f0";
         icon.style.fill = isPinned ? `${swatch.hex}33` : "none";
       }
       if (done) {
@@ -591,7 +468,7 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
         if (el) el.style.opacity = "0";
       });
     },
-    [swatch]
+    [swatch, isLight]
   );
 
   useEffect(() => {
@@ -639,21 +516,23 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
 
       const cardRect = card.getBoundingClientRect();
       const btnRect = btn.getBoundingClientRect();
-      const targetX = btnRect.left - cardRect.left + btnRect.width * 0.5 - 8;
-      const targetY = btnRect.top - cardRect.top + btnRect.height * 0.5 - 10;
+      const targetX = btnRect.left - cardRect.left + btnRect.width * 0.5 - 6;
+      const targetY = btnRect.top - cardRect.top + btnRect.height * 0.5 - 7;
 
       const starts = charRefs.current.map((el) => {
-        if (!el) return { x: 14, y: cardRect.height - 44 };
+        if (!el) return { x: 18, y: cardRect.height - 26 };
         const r = el.getBoundingClientRect();
         return { x: r.left - cardRect.left, y: r.top - cardRect.top };
       });
 
-      const restW = 36;
-      const pillW = targetPinned ? 94 : 88;
+      const restW = 34;
+      const pillW = targetPinned ? 92 : 86;
       const rgb: [number, number, number] = targetPinned
         ? swatch.glowRgb
-        : [203, 213, 225];
-      done.style.color = targetPinned ? swatch.hex : "#e2e8f0";
+        : isLight
+          ? [71, 85, 105]
+          : [203, 213, 225];
+      done.style.color = targetPinned ? swatch.hex : isLight ? "#334155" : "#e2e8f0";
       const t0 = performance.now() / 1000;
       animatingRef.current = true;
 
@@ -676,8 +555,8 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
           const f = flyRefs.current[i];
           const tr = trailRefs.current[i];
           if (!e || !f || !tr) return;
-          const x0 = starts[i]?.x ?? 14;
-          const y0 = starts[i]?.y ?? cardRect.height - 44;
+          const x0 = starts[i]?.x ?? 18;
+          const y0 = starts[i]?.y ?? cardRect.height - 26;
           const idxOrder = targetPinned ? i : chars.length - 1 - i;
           const u = clamp(
             (t - (M.FLY_START + idxOrder * M.FLY_STAGGER)) / M.FLY_TIME
@@ -704,7 +583,7 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
               1 - ein(clamp((u - M.FLY_FADE_START) / M.FLY_FADE_TIME))
             ).toFixed(3);
             f.style.transform = `scale(${(1 - M.FLY_SHRINK * ein(u)).toFixed(3)})`;
-            f.style.color = flyColor(rgb, q);
+            f.style.color = flyColor(rgb, q, isLight);
 
             const qb = eio(clamp(u - M.TRAIL_LAG));
             tr.textContent = ch;
@@ -736,8 +615,8 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
           (1 - smooth(clamp((t - M.CLOSE_START) / M.FOLD_TIME)));
         btn.style.width = `${lerp(restW, pillW, open).toFixed(1)}px`;
         btn.style.transform = `scale(${(1 + gulp * M.GULP_BUMP).toFixed(3)})`;
-        btn.style.background = buttonFill(rgb, open);
-        btn.style.boxShadow = buttonShadow(rgb, open, gulp);
+        btn.style.background = buttonFill(rgb, open, isLight);
+        btn.style.boxShadow = buttonShadow(rgb, open, gulp, isLight);
         icon.style.opacity = (1 - clamp(open * M.ICON_OUT)).toFixed(3);
         icon.style.transform = `scale(${(
           1 - M.ICON_SHRINK * clamp(open * M.ICON_OUT)
@@ -751,14 +630,16 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
         const sh = clamp((t - M.SHINE_START) / M.SHINE_TIME);
         shine.style.left = `${lerp(-100, cardRect.width + 50, eio(sh)).toFixed(1)}px`;
         shine.style.opacity = Math.sin(Math.PI * sh).toFixed(3);
-        card.style.transform = `translateY(${(gulp * M.CARD_DIP * (targetPinned ? 1 : -0.6)).toFixed(1)}px)`;
+        card.style.transform = `translateY(${(
+          gulp * M.CARD_DIP * (targetPinned ? 1 : -0.6)
+        ).toFixed(1)}px)`;
 
         rafRef.current = requestAnimationFrame(frame);
       };
 
       rafRef.current = requestAnimationFrame(frame);
     },
-    [chars, onTogglePin, resetRestingVisuals, swatch]
+    [chars, onTogglePin, resetRestingVisuals, swatch, isLight]
   );
 
   const handlePinClick = (e: React.MouseEvent) => {
@@ -767,14 +648,15 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
     playPinAnimation(!pinned);
   };
 
-  const zonesLabel = `${zonesCount} ${zonesCount > 1 ? "zones" : "zone"}`;
+  const zonesLabel = `${zonesCount} zone${zonesCount > 1 ? "s" : ""}`;
 
   return (
-    <div className="group relative">
+    <div className="group relative w-full">
+      {/* Restored ambient glow on hover / pinned */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -inset-1.5 -z-10 rounded-[28px] blur-xl transition-opacity duration-300 ${
-          pinned ? "opacity-30" : "opacity-0 group-hover:opacity-24"
+          pinned ? "opacity-30" : "opacity-0 group-hover:opacity-22"
         }`}
         style={{
           background: `radial-gradient(closest-side, ${swatch.hex}, transparent)`,
@@ -793,70 +675,104 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
           }
         }}
         aria-label={`Ouvrir le tableau ${title}`}
-        className="tgc-card"
+        className={`tgc-card ${isLight ? "tgc-card-light" : ""}`}
       >
+        {/* Top subject-colored grid preview (quadrillage, zero dots) + restored shine/grain/sheen */}
         <div className="tgc-swatch">
           <div
             className="tgc-swatch-bg"
             style={{
-              background: `radial-gradient(130% 100% at 24% 6%, ${swatch.hex} 0%, ${swatch.hex} 18%, ${swatch.deep} 92%)`,
+              background: `linear-gradient(145deg, ${swatch.hex}dd, ${swatch.deep})`,
             }}
           />
-          <BoardMiniPreview
-            title={title}
-            zonesCount={zonesCount}
-            editedDoc={editedDoc}
-            responseText={responseText}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-22"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(255,255,255,0.38) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.38) 1px, transparent 1px)",
+              backgroundSize: "18px 18px",
+            }}
           />
           <div ref={shineRef} className="tgc-shine" />
           <div className="tgc-grain" />
           <div className="tgc-sheen" />
 
+          {/* Pinned dot top-left matching Overview widget */}
           {pinned && (
             <span
-              className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 rounded-full bg-black/48 px-2 py-0.5 text-[9.5px] font-semibold text-white/95 backdrop-blur-md"
-              style={{ border: `1px solid ${swatch.hex}66` }}
-            >
-              <span
-                className="size-1.5 rounded-full"
-                style={{ backgroundColor: swatch.hex }}
-              />
-              Épinglé
-            </span>
+              className="absolute top-2.5 left-2.5 z-10 size-2.5 rounded-full bg-amber-400 shadow-sm"
+              aria-label="Épinglé"
+              title="Épinglé"
+            />
           )}
 
+          {/* Zone count pill top-right */}
+          <span className="absolute top-2 right-2 z-10 rounded-full bg-black/48 px-2.5 py-0.5 text-[11px] font-semibold tracking-tight text-white/95 tabular-nums backdrop-blur-sm">
+            {zonesLabel}
+          </span>
+
+          {/* Trash button revealed on hover (moves board to 30-day trash) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               onDelete(e);
             }}
-            aria-label={`Supprimer ${title}`}
-            title="Supprimer ce tableau"
-            className="absolute top-2 right-2 z-10 inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white/80 opacity-0 backdrop-blur-md transition-all group-hover:opacity-100 hover:bg-rose-500/80 hover:text-white focus-visible:opacity-100"
+            aria-label={`Mettre ${title} à la corbeille`}
+            title="Mettre à la corbeille (30 j)"
+            className="absolute right-2 bottom-2 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-black/48 text-white/85 opacity-80 backdrop-blur-md transition-all hover:bg-rose-500/85 hover:text-white sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
           >
-            <Trash2 className="size-3" />
+            <Trash2 className="size-3.5" />
           </button>
         </div>
 
-        <div className="tgc-meta">
-          <span className="truncate font-medium">{zonesLabel}</span>
-          <span className="tgc-time tabular-nums">{relativeTime}</span>
-        </div>
-
-        <div className="tgc-title-row" aria-label={category}>
-          {chars.map((ch, i) => (
-            <span
-              key={i}
-              ref={(el) => {
-                charRefs.current[i] = el;
-              }}
+        {/* Footer matching Overview widget + restored flying-letter animated subject row */}
+        <div className="tgc-footer">
+          <div className="flex items-center justify-between gap-2">
+            <p
+              className={`truncate text-[14px] font-semibold leading-snug tracking-tight ${
+                isLight ? "text-slate-900" : "text-white"
+              }`}
             >
-              {ch === " " ? "\u00A0" : ch}
+              {title}
+            </p>
+          </div>
+          <div className="tgc-subject-row" aria-label={category}>
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: swatch.hex }}
+            />
+            <span
+              className={`tgc-subject-chars ${
+                isLight ? "text-slate-600" : "text-white/65"
+              }`}
+            >
+              {chars.map((ch, i) => (
+                <span
+                  key={i}
+                  ref={(el) => {
+                    charRefs.current[i] = el;
+                  }}
+                >
+                  {ch === " " ? "\u00A0" : ch}
+                </span>
+              ))}
             </span>
-          ))}
+            {relativeTime && (
+              <span
+                className={`ml-auto shrink-0 font-sans text-[10px] font-normal tabular-nums ${
+                  isLight ? "text-slate-400" : "text-white/38"
+                }`}
+              >
+                {relativeTime}
+              </span>
+            )}
+          </div>
         </div>
 
+        {/* Flying letter trails for restored pin animation */}
         <div aria-hidden="true">
           {chars.map((_, i) => (
             <React.Fragment key={i}>
@@ -876,6 +792,7 @@ export const TableauGalleryCard: React.FC<TableauGalleryCardProps> = ({
           ))}
         </div>
 
+        {/* Restored animated expanding Pin button + hover hint */}
         <div className="tgc-pin-wrap">
           {!isAnimatingPin && (
             <span className="tgc-pin-hint">
