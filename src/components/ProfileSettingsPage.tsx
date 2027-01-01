@@ -1645,9 +1645,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                     <h4>Zone de danger</h4>
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
-                    Supprime ton compte de façon permanente. Cette action
-                    effacera toutes tes données locales et ne peut pas être
-                    annulée.
+                    Ces actions ne peuvent pas être annulées.
                   </p>
                 </div>
 

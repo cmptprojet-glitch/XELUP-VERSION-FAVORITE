@@ -356,7 +356,7 @@ export function DeleteAccountPanel() {
             <Field label="Ton mot de passe" name="password" type="password" required autoComplete="current-password" />
           )}
           <Field label="Écris SUPPRIMER" name="word" required autoComplete="off" />
-          <div className="flex gap-2.5">
+          <div className="flex flex-wrap gap-2.5">
             <Button type="submit" tone="danger" busy={busy}>
               Supprimer pour toujours
             </Button>

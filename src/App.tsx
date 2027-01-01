@@ -6283,7 +6283,7 @@ export default function App() {
                 }}
                 placeholder="Écris ta question…"
                 aria-label="Zone de saisie du message"
-                className={`no-scrollbar relative z-10 min-h-[48px] w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 focus:outline-none ${
+                className={`no-scrollbar relative z-10 min-h-[48px] w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 outline-none! ${
                   isLight
                     ? "text-[#12141a] placeholder:text-[#12141a]/45"
                     : "text-white placeholder:text-white/40"
@@ -6835,7 +6835,7 @@ export default function App() {
                 }}
                 placeholder="Rédige ton message complet… (Entrée : à la ligne · Ctrl + Entrée : envoyer)"
                 aria-label="Zone de rédaction grand écran"
-                className={`no-scrollbar relative z-10 flex-1 w-full resize-none bg-transparent text-[15px] leading-7 focus:outline-none ${
+                className={`no-scrollbar relative z-10 flex-1 w-full resize-none bg-transparent text-[15px] leading-7 outline-none! ${
                   isLight
                     ? "text-[#12141a] placeholder:text-[#12141a]/45"
                     : "text-white placeholder:text-white/40"

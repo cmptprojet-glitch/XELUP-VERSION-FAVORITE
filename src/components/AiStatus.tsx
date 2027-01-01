@@ -40,14 +40,14 @@ export type AiStatusStateConfig = {
 }
 
 const DEFAULT_STATES: Record<AiStatusState, AiStatusStateConfig> = {
-    thinking: { label: 'Thinking', active: true },
-    researching: { label: 'Researching', active: true },
-    analyzing: { label: 'Analyzing', active: true },
+    thinking: { label: 'Réflexion', active: true },
+    researching: { label: 'Recherche', active: true },
+    analyzing: { label: 'Analyse', active: true },
     transcribing: { label: 'Retranscription', active: true },
-    writing: { label: 'Writing', active: true },
-    generating_cards: { label: 'Generating flashcard', active: true },
-    done: { label: (elapsed) => (elapsed ? `Worked for ${elapsed}` : 'Done'), active: false },
-    error: { label: (elapsed) => (elapsed ? `Failed after ${elapsed}` : 'Failed'), active: false },
+    writing: { label: 'Rédaction', active: true },
+    generating_cards: { label: 'Création des cartes', active: true },
+    done: { label: (elapsed) => (elapsed ? `Terminé en ${elapsed}` : 'Terminé'), active: false },
+    error: { label: (elapsed) => (elapsed ? `Échec après ${elapsed}` : 'Échec'), active: false },
 }
 
 const SWAP: Transition = { type: 'spring', duration: 0.5, bounce: 0.15 }

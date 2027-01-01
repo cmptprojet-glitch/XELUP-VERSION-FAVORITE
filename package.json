@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/*.test.ts src/cloud/*.test.ts",
+    "test": "tsx --test src/lib/*.test.ts src/cloud/*.test.ts worker/*.test.ts",
     "lint:worker": "tsc -p worker",
     "dev:cloudflare": "wrangler d1 migrations apply xelup-db --local && wrangler dev",
     "deploy:cloudflare": "wrangler d1 migrations apply xelup-db --remote && wrangler deploy"
