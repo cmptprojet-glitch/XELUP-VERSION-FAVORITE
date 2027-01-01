@@ -535,13 +535,17 @@ export function FullScreenCalendar({
   const lastEventsCountRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    try {
-      localStorage.setItem(
-        CALENDAR_STORAGE_KEY,
-        JSON.stringify(serializeCalendarEvents(calendarData))
-      );
-    } catch {
-      // ignore
+    // Quand l'appli fournit les données, c'est elle qui les enregistre : ici s'y
+    // mêlent des événements d'agendas reliés, qui ne doivent pas être copiés.
+    if (!onDataChange) {
+      try {
+        localStorage.setItem(
+          CALENDAR_STORAGE_KEY,
+          JSON.stringify(serializeCalendarEvents(calendarData))
+        );
+      } catch {
+        // ignore
+      }
     }
     if (onEventsCountChangeRef.current) {
       const total = calendarData.reduce(
@@ -553,7 +557,7 @@ export function FullScreenCalendar({
         onEventsCountChangeRef.current(total);
       }
     }
-  }, [calendarData]);
+  }, [calendarData, onDataChange]);
 
   const [currentDate, setCurrentDate] = React.useState<Date>(() => new Date());
   const [view, setView] = React.useState<ViewType>("week");
@@ -593,6 +597,8 @@ export function FullScreenCalendar({
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
   const [isCreating, setIsCreating] = React.useState(false);
   const [selectedEvent, setSelectedEvent] = React.useState<ManagerEvent | null>(null);
+  // Numéro négatif : créneau affiché depuis un agenda relié, en lecture seule ici.
+  const isFromLinkedCalendar = !isCreating && (selectedEvent?.id ?? 0) < 0;
   const [draftEvent, setDraftEvent] = React.useState<{
     title: string;
     description: string;
@@ -1432,8 +1438,10 @@ export function FullScreenCalendar({
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
                   {isCreating
-                    ? "Ajoutez une séance à votre emploi du temps"
-                    : "Consultez ou modifiez ce créneau"}
+                    ? "Ajoute une séance à ton emploi du temps"
+                    : isFromLinkedCalendar
+                      ? `Vient de ${selectedEvent?.category ?? "ton agenda"}. Pour le modifier, ouvre cet agenda.`
+                      : "Consulte ou modifie ce créneau"}
                 </p>
               </div>
               <button
@@ -1450,7 +1458,7 @@ export function FullScreenCalendar({
               </button>
             </div>
 
-            <div className="space-y-3.5">
+            <fieldset disabled={isFromLinkedCalendar} className="min-w-0 space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--foreground-muted)]">
                   Titre
@@ -1666,10 +1674,10 @@ export function FullScreenCalendar({
                   })}
                 </div>
               </div>
-            </div>
+            </fieldset>
 
             <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
-              {!isCreating && selectedEvent && (
+              {!isCreating && selectedEvent && !isFromLinkedCalendar && (
                 <button
                   type="button"
                   onClick={() => handleDeleteEvent(selectedEvent.id)}
@@ -1688,16 +1696,18 @@ export function FullScreenCalendar({
                 }}
                 className="h-8.5 cursor-pointer rounded-xl border border-[var(--border-subtle)] px-3.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)]"
               >
-                Annuler
+                {isFromLinkedCalendar ? "Fermer" : "Annuler"}
               </button>
-              <button
-                type="button"
-                onClick={isCreating ? handleCreateEvent : handleUpdateEvent}
-                style={{ backgroundColor: buttonBg, color: buttonText }}
-                className="h-8.5 cursor-pointer rounded-xl px-4 text-xs font-semibold transition-opacity hover:opacity-90"
-              >
-                {isCreating ? "Créer" : "Enregistrer"}
-              </button>
+              {!isFromLinkedCalendar && (
+                <button
+                  type="button"
+                  onClick={isCreating ? handleCreateEvent : handleUpdateEvent}
+                  style={{ backgroundColor: buttonBg, color: buttonText }}
+                  className="h-8.5 cursor-pointer rounded-xl px-4 text-xs font-semibold transition-opacity hover:opacity-90"
+                >
+                  {isCreating ? "Créer" : "Enregistrer"}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1740,7 +1750,7 @@ function EventCard({
 
   return (
     <div
-      draggable
+      draggable={event.id >= 0}
       onDragStart={(e) => {
         e.stopPropagation();
         onDragStart(event);

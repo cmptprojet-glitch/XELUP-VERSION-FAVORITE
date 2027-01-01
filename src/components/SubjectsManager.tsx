@@ -1,6 +1,7 @@
 "use client";
 
 import { SubjectStarter } from "./SubjectStarter.tsx";
+import { CloudFilePicker } from "../cloud/CloudFilePicker.tsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import {
@@ -1061,7 +1062,17 @@ export function addCourseDocumentToSubject(
       (firstWord.length >= 3 && s.name.toLowerCase().includes(firstWord))
   );
   if (subjectIdx === -1) {
-    subjectIdx = 0;
+    // Jamais dans une matière sans rapport : on crée la bonne.
+    subjectIdx = current.length;
+    current.push({
+      id: `sub-${Date.now()}`,
+      name: subjectName.trim() || "Général",
+      group: "Sciences",
+      description: "",
+      palette: buildFolderPaletteFromHex("#38bdf8"),
+      isCustom: true,
+      chapters: [],
+    });
   }
 
   const targetSubject = current[subjectIdx];
@@ -1722,6 +1733,11 @@ export function SubjectsManager({
     targetKind: "course" | "exercise" = insideExercises ? "exercise" : "course"
   ) => {
     const targetSub = activeSubject ?? subjects[0];
+    if (!targetSub) {
+      // Un cours se range toujours dans une matière.
+      setAddSubjectOpen(true);
+      return;
+    }
     setFormSubjectId(targetSub.id);
     const targetChap = activeChapter ?? targetSub.chapters[0] ?? null;
     setFormChapterId(targetChap ? targetChap.id : "");
@@ -3316,6 +3332,13 @@ export function SubjectsManager({
                       >
                         Créer le premier chapitre
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddCourseModal("course")}
+                        className="mt-3 cursor-pointer text-xs font-medium text-[var(--foreground-muted)] underline underline-offset-4 hover:text-[var(--foreground)]"
+                      >
+                        Ajouter un cours tout de suite
+                      </button>
                     </div>
                   ) : viewMode === "grid" ? (
                     <div className="grid grid-cols-1 gap-x-10 gap-y-12 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
@@ -4566,6 +4589,7 @@ export function SubjectsManager({
                     </div>
                   )}
                 </div>
+                {!uploadedFile && <CloudFilePicker onFile={processLocalFile} />}
               </div>
 
               {/* 5. Document Notes / Content */}

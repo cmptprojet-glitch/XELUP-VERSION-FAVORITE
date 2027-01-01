@@ -1,4 +1,5 @@
 import { IS_CLOUD } from "./cloud/net";
+import { useLinkedCalendars } from "./cloud/LinkedCalendarBar.tsx";
 import { loadProfileIdentity } from "./lib/profileIdentity.ts";
 import { weakPoints } from "./lib/mistakes.ts";
 import { ChatWelcome, LearnModeToggle, loadLearnMode, saveLearnMode, type LearnMode } from "./components/ChatWelcome.tsx";
@@ -5577,6 +5578,8 @@ export default function App() {
     [messages]
   );
 
+  const linkedCalendars = useLinkedCalendars(calendarData, setCalendarData, activePage === "schedule");
+
   const { level, xpIntoLevel, xpForNextLevel, xpProgressPercent } =
     computeLevelMetrics(xp);
   const completedTasksCount = kanbanCards.filter(
@@ -5818,12 +5821,17 @@ export default function App() {
           onAwardXp={handleAwardXp}
         />
       ) : activePage === "schedule" ? (
-        <CalendarDemo
-          calendarData={calendarData}
-          onCalendarDataChange={setCalendarData}
-          themePalette={themePalette}
-          themeMode={themeMode}
-        />
+        <>
+          {linkedCalendars.bar}
+          <div className="min-h-0 w-full flex-1">
+            <CalendarDemo
+              calendarData={linkedCalendars.data}
+              onCalendarDataChange={linkedCalendars.change}
+              themePalette={themePalette}
+              themeMode={themeMode}
+            />
+          </div>
+        </>
       ) : activePage === "tasks" ? (
         <KanbanBoard
           columns={DEFAULT_KANBAN_COLUMNS}
