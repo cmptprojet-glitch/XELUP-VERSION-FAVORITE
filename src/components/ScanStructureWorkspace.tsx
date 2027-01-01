@@ -682,7 +682,7 @@ export const ScanStructureWorkspace: React.FC<ScanStructureWorkspaceProps> = ({
               Document scanné précédent retrouvé
             </h2>
             <p className="mt-1.5 text-sm text-[var(--foreground-muted)]">
-              Souhaitez-vous garder{" "}
+              Veux-tu garder{" "}
               <strong className="font-semibold text-[var(--foreground)]">
                 {pendingScanPrompt.title}
               </strong>{" "}

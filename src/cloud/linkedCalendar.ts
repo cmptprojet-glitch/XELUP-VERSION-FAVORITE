@@ -1,4 +1,4 @@
-import type { CalendarData, CalendarEvent } from "../components/ui/fullscreen-calendar.tsx";
+import { type CalendarData, type CalendarEvent } from "../lib/calendarData.ts";
 
 export interface RemoteEvent {
   id: string;

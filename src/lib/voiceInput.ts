@@ -82,14 +82,14 @@ export async function startVoiceRecording(): Promise<ActiveVoiceRecording> {
       name === "SecurityError"
     ) {
       throw new Error(
-        "Accès au microphone refusé. Autorisez le micro dans les réglages du navigateur (ordinateur, iPhone/iPad ou Android) ou dans Paramètres > Autorisations."
+        "Accès au microphone refusé. Autorise le micro dans les réglages du navigateur (ordinateur, iPhone/iPad ou Android) ou dans Paramètres > Autorisations."
       );
     }
     if (name === "NotFoundError") {
       throw new Error("Aucun microphone détecté sur cet appareil.");
     }
     throw new Error(
-      "Impossible d'activer le microphone pour le moment. Vérifiez qu'il n'est pas déjà utilisé par une autre application."
+      "Impossible d'activer le microphone pour le moment. Vérifie qu'il n'est pas déjà utilisé par une autre application."
     );
   }
   const mimeType = pickSupportedAudioMime();
@@ -164,7 +164,7 @@ export async function startVoiceRecording(): Promise<ActiveVoiceRecording> {
             const data = await res.json();
             if (!res.ok) {
               throw new Error(
-                data?.error || "Impossible de transcrire votre voix."
+                data?.error || "Impossible de transcrire ta voix."
               );
             }
             resolve(String(data?.transcript ?? data?.text ?? "").trim());

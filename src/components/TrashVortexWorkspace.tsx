@@ -13,12 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  type CourseFile,
-  type SubjectChapter,
-  type SubjectFolder,
-  type SubjectsTrashItem,
-} from "./SubjectsManager";
+import { type CourseFile, type SubjectChapter, type SubjectFolder, type SubjectsTrashItem } from "../lib/subjectsStore.ts";
 
 export interface TrashVortexWorkspaceProps {
   items: SubjectsTrashItem[];
@@ -949,7 +944,7 @@ export function TrashVortexWorkspace({
         )}
       </div>
 
-      {/* Bottom Vortex Pill Control ("Double-cliquez pour vider la corbeille") */}
+      {/* Bottom Vortex Pill Control ("Double-clique pour vider la corbeille") */}
       <div className="sticky bottom-2 z-20 mt-8 flex flex-col items-center gap-2 pt-2 pointer-events-none">
         {vortexHint && items.length > 0 && (
           <div
@@ -959,7 +954,7 @@ export function TrashVortexWorkspace({
                 : "border-white/15 bg-[#1c1d24] text-white/85"
             }`}
           >
-            Double-cliquez sur le vortex pour vider la corbeille
+            Double-clique sur le vortex pour vider la corbeille
           </div>
         )}
 
@@ -1009,12 +1004,12 @@ export function TrashVortexWorkspace({
           <span className="relative z-10">
             {items.length === 0
               ? "Corbeille vide"
-              : "Double-cliquez pour vider la corbeille"}
+              : "Double-clique pour vider la corbeille"}
           </span>
         </button>
       </div>
 
-      {/* Confirmation Dialog ("Êtes-vous sûr de vouloir vider la corbeille ?") */}
+      {/* Confirmation Dialog ("Es-tu sûr de vouloir vider la corbeille ?") */}
       {emptyConfirmOpen && (
         <div
           role="dialog"
@@ -1033,7 +1028,7 @@ export function TrashVortexWorkspace({
                     id="empty-trash-confirm-title"
                     className="text-sm font-semibold text-[var(--foreground)]"
                   >
-                    Êtes-vous sûr de vouloir vider la corbeille ?
+                    Es-tu sûr de vouloir vider la corbeille ?
                   </h3>
                   <p className={`mt-1 text-xs ${mutedTextCls}`}>
                     {items.length} élément{items.length > 1 ? "s" : ""} seront définitivement supprimés dans le vortex.

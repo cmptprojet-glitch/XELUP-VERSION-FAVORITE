@@ -6,7 +6,7 @@ import { PanelLeft, X } from "lucide-react";
 import { SidebarAnalyticsCard } from "./SidebarAnalyticsCard";
 import { WorkspaceNotificationsButton } from "./WorkspaceNotificationsButton";
 import { type KanbanCard } from "./ui/kanban-board";
-import { type CalendarData } from "./ui/fullscreen-calendar";
+import { type CalendarData } from "../lib/calendarData.ts";
 import { type SidebarThemePalette } from "../types/sidebarTheme";
 import { type ColorThemeMode } from "../types/themeMode";
 import {

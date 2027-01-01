@@ -439,7 +439,7 @@ export function togglePomodoroRunning(options?: {
     setState((prev) => ({
       ...prev,
       lastAnnouncement:
-        "Veuillez d'abord sélectionner une tâche ou une matière.",
+        "Choisis d'abord une tâche ou une matière.",
     }));
     return false;
   }

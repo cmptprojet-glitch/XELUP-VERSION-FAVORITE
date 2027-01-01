@@ -35,7 +35,7 @@ export interface StreakCardProps {
 }
 
 const DEFAULT_RULES = [
-  "Connectez-vous au moins une fois par jour pour prolonger votre série.",
+  "Connecte-toi au moins une fois par jour pour prolonger ta série.",
   "Chaque palier (3, 7, 14, 30, 60 et 100 jours) débloque un bonus d'XP et un badge.",
 ];
 

@@ -1,5 +1,6 @@
 "use client";
 
+import * as mathjs from "mathjs";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -19,7 +20,6 @@ import { MathfieldElement } from "mathlive";
 import "mathlive/fonts.css";
 import "mathlive/static.css";
 import {
-  math as mathjs,
   renderSafeKatexHtml,
 } from "../../lib/scienceLibraries";
 
@@ -576,8 +576,8 @@ export function MathFormulaModal({
             </div>
             <p className="truncate text-[10.5px] text-[#525866]">
               {selectedCategory
-                ? "Composez votre formule puis validez par OK pour voir l'aperçu"
-                : "Choisissez un domaine pour composer · déplaçable partout"}
+                ? "Compose ta formule puis valide par OK pour voir l'aperçu"
+                : "Choisis un domaine pour composer · déplaçable partout"}
             </p>
           </div>
         </div>
@@ -849,7 +849,7 @@ export function MathFormulaModal({
               <Check className="size-3.5" />
               <span>
                 {insertButtonLabel ??
-                  (editingLabel ? "Mettre à jour" : "Insérer")}
+                  (editingLabel ? "Mettre à jour" : "Insèrer")}
               </span>
             </button>
           </>

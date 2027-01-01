@@ -62,7 +62,7 @@ export class AppErrorBoundary extends React.Component<
             }`}
           >
             L&apos;interface a été interrompue avant son affichage complet.
-            Rechargez la page pour reprendre normalement.
+            Recharge la page pour reprendre normalement.
           </p>
           {this.state.errorMessage && (
             <p

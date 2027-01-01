@@ -71,7 +71,7 @@ export function PointsLevelsList({
   currentPoints,
   currentLevel,
   showProgressBar = false,
-  currentLevelLabel = "Votre rang actuel",
+  currentLevelLabel = "Ton rang actuel",
   formatPoints = defaultFormatPoints,
   themeMode = "dark",
   className = "",
@@ -141,7 +141,7 @@ export function PointsLevelsList({
                 isLight ? "text-slate-500" : "text-white/55"
               }`}
             >
-              8 rangs progressifs de Beginner à Éclairé
+              8 rangs progressifs de Débutant à Éclairé
             </p>
           </div>
         </div>

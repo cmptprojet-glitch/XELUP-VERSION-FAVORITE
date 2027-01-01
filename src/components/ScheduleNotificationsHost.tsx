@@ -11,11 +11,7 @@ import {
   type SidebarThemePalette,
 } from "../types/sidebarTheme";
 import { type ColorThemeMode } from "../types/themeMode";
-import {
-  inferSubjectColor,
-  inferSubjectLabel,
-  type CalendarData,
-} from "./ui/fullscreen-calendar";
+import { inferSubjectColor, inferSubjectLabel, type CalendarData } from "../lib/calendarData.ts";
 
 export const SCHEDULE_NOTIFS_PREF_KEY = "atelier_noir_schedule_notifs_enabled_v1";
 export const SCHEDULE_NOTIFS_SENT_KEY = "atelier_noir_schedule_notifs_sent_v1";
@@ -203,7 +199,7 @@ export const ScheduleNotificationsHost: React.FC<
               sentMap[keyStart] = nowMs;
               mapChanged = true;
               const headline = `C'est l'heure · ${ev.name}`;
-              const subtitle = `Votre créneau (${timeRange}) vient de commencer.`;
+              const subtitle = `Ton créneau (${timeRange}) vient de commencer.`;
               newToasts.push({
                 id: keyStart,
                 eventTitle: ev.name,

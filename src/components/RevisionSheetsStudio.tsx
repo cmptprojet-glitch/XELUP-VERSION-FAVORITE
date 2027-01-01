@@ -24,7 +24,7 @@ import {
   resolveCardColorClassFromSubjects,
   resolveSubjectAccentHex,
 } from "../types/flashcards";
-import { loadSubjects } from "./SubjectsManager";
+import { loadSubjects } from "../lib/subjectsStore.ts";
 import { CourseDesignCard } from "./ui/course-design-cards";
 import { ExpandingSearch, type ExpandingSearchItem } from "./ui/expanding-search";
 import { ExpandOnHoverButton } from "./ui/ExpandOnHoverButton";
@@ -366,7 +366,7 @@ export function RevisionSheetsStudio({
   const handleGenerateAiSheet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiSourceText.trim() && !aiChapter.trim()) {
-      setAiError("Indiquez un sujet ou collez vos notes de cours.");
+      setAiError("Indique un sujet ou colle tes notes de cours.");
       return;
     }
     setAiLoading(true);
@@ -873,7 +873,7 @@ export function RevisionSheetsStudio({
                 rows={4}
                 value={aiSourceText}
                 onChange={(e) => setAiSourceText(e.target.value)}
-                placeholder="Collez un extrait de cours ou précisez ce que la fiche doit couvrir..."
+                placeholder="Colle un extrait de cours ou précise ce que la fiche doit couvrir..."
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-2 text-xs text-[var(--foreground)] focus:outline-none"
               />
             </div>
@@ -952,7 +952,7 @@ export function RevisionSheetsStudio({
       <MathFormulaModal
         open={mathVocabOpen}
         accentHex={themeHex}
-        insertButtonLabel={aiModalOpen ? "Insérer" : "Copier la formule"}
+        insertButtonLabel={aiModalOpen ? "Insèrer" : "Copier la formule"}
         onClose={() => setMathVocabOpen(false)}
         onInsert={(latexVal, displayModeVal) => {
           const snippet = displayModeVal

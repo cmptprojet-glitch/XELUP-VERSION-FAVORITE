@@ -358,7 +358,7 @@ function SwipeStyleButton({
           if (swipe.consumeSwiped()) return;
           step(1);
         }}
-        title="Glissez ou cliquez pour changer de style"
+        title="Glisse ou clique pour changer de style"
         className="relative flex h-7 w-28 cursor-pointer items-center justify-center overflow-hidden rounded-lg px-2 text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--surface-subtle)]/70"
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -750,7 +750,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
         setPushEnabled(true);
         setScheduleNotificationsEnabled(true);
         sendLocalNotification("Notifications activées", {
-          body: "Vous recevrez vos rappels de révision et de minuteurs.",
+          body: "Tu recevras tes rappels de révision et de minuteurs.",
           tag: "xelup-perm-test",
         });
       }
@@ -1004,7 +1004,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--foreground)]">
-                      Votre avatar
+                      Ton avatar
                     </span>
                     {avatarNotice && (
                       <span className="text-[11px] font-medium text-emerald-500">
@@ -1145,7 +1145,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       Afficher le statut actif
                     </span>
                     <span className="text-[11px] text-[var(--foreground-muted)]">
-                      Indique votre disponibilité pendant vos sessions de
+                      Indique ta disponibilité pendant tes sessions de
                       révision.
                     </span>
                   </div>
@@ -1280,9 +1280,9 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       <h4>Voix &amp; Assistant IA</h4>
                     </div>
                     <p className="text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
-                      Choisissez la voix utilisée partout dans l&apos;application
+                      Choisis la voix utilisée partout dans l&apos;application
                       (chat vocal, lecture à voix haute, notes audio, tableau et
-                      explications) et réglez le comportement de discussion en
+                      explications) et règle le comportement de discussion en
                       direct.
                     </p>
                   </div>
@@ -1412,7 +1412,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                         Interruption automatique
                       </div>
                       <p className="mt-0.5 text-[11px] leading-snug text-[var(--foreground-muted)]">
-                        L&apos;assistant s&apos;arrête de parler dès que vous
+                        L&apos;assistant s&apos;arrête de parler dès que tu
                         intervenez (français ou anglais).
                       </p>
                     </div>
@@ -1645,8 +1645,8 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                     <h4>Zone de danger</h4>
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
-                    Supprimez votre compte de façon permanente. Cette action
-                    effacera toutes vos données locales et ne peut pas être
+                    Supprime ton compte de façon permanente. Cette action
+                    effacera toutes tes données locales et ne peut pas être
                     annulée.
                   </p>
                 </div>
@@ -1698,7 +1698,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                                 Attention : réinitialiser tous les paramètres ?
                               </h4>
                               <p className="mt-1 text-xs leading-relaxed text-[var(--foreground-muted)]">
-                                Cette action va restaurer votre profil, vos
+                                Cette action va restaurer ton profil, tes
                                 thèmes, la sécurité, les notifications, les
                                 intégrations, les clés API et les annotations à
                                 leurs valeurs par défaut.
@@ -1813,7 +1813,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       </h4>
                       <p className="text-[11.5px] text-[var(--foreground-muted)]">
                         Met en pause les alertes visuelles et sonores pendant
-                        vos heures de repos.
+                        tes heures de repos.
                       </p>
                     </div>
                     <Switch
@@ -1875,7 +1875,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                     Autorisations de l&apos;appareil
                   </h3>
                   <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
-                    Gérez l&apos;accès au microphone, à la caméra et aux
+                    Gère l&apos;accès au microphone, à la caméra et aux
                     notifications sur ordinateur, téléphone et tablette.
                   </p>
                 </div>
@@ -1902,13 +1902,13 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       {
                         kind: "microphone" as const,
                         label: "Microphone",
-                        desc: "Dictée vocale dans le chat, le tableau et vos notes.",
+                        desc: "Dictée vocale dans le chat, le tableau et tes notes.",
                         icon: Mic,
                       },
                       {
                         kind: "camera" as const,
                         label: "Caméra",
-                        desc: "Scanner vos cours manuscrits et corriger vos exercices en direct.",
+                        desc: "Scanner tes cours manuscrits et corriger tes exercices en direct.",
                         icon: Camera,
                       },
                       {
@@ -2038,10 +2038,10 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       <span>Ordinateur</span>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--foreground-muted)]">
-                      Cliquez sur le cadenas ou l&apos;icône de réglages à
+                      Clique sur le cadenas ou l&apos;icône de réglages à
                       gauche de la barre d&apos;adresse (Chrome, Edge, Safari),
                       passez Micro, Caméra et Notifications sur « Autoriser »,
-                      puis rechargez la page.
+                      puis recharge la page.
                     </p>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
@@ -2050,8 +2050,8 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       <span>iPhone &amp; iPad</span>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--foreground-muted)]">
-                      Ouvrez Réglages &gt; Safari (ou Apps &gt; Safari) &gt;
-                      Appareil photo et Microphone, choisissez « Demander » ou
+                      Ouvre Réglages &gt; Safari (ou Apps &gt; Safari) &gt;
+                      Appareil photo et Microphone, choisis « Demander » ou
                       « Autoriser », puis revenez appuyer sur Actualiser.
                     </p>
                   </div>
@@ -2062,8 +2062,8 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                     </div>
                     <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--foreground-muted)]">
                       Touchez l&apos;icône de cadenas dans Chrome &gt;
-                      Autorisations, activez Microphone, Caméra et
-                      Notifications, puis actualisez l&apos;onglet.
+                      Autorisations, active Microphone, Caméra et
+                      Notifications, puis actualise l&apos;onglet.
                     </p>
                   </div>
                 </div>
@@ -2229,7 +2229,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                   </button>
 
                   <span className="text-[11px] font-medium text-[var(--foreground-muted)]">
-                    Glissez gauche / droite
+                    Glisse gauche / droite
                   </span>
 
                   <button
@@ -2368,7 +2368,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                                 Couleur personnalisée
                               </span>
                               <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
-                                Choisissez n&apos;importe quelle teinte
+                                Choisis n&apos;importe quelle teinte
                                 hexadécimale.
                               </p>
                             </div>
@@ -2499,11 +2499,11 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                       "definitions",
                       "l'équation du second degré"
                     )}
-                    , commencez par{" "}
+                    , commence par{" "}
                     {renderPreviewSegment("steps", "calculer le discriminant Δ")}
-                    . Vérifiez bien le{" "}
+                    . Vérifie bien le{" "}
                     {renderPreviewSegment("criticalTerms", "signe négatif")}{" "}
-                    avant d&apos;écrire les racines, évitez{" "}
+                    avant d&apos;écrire les racines, évite{" "}
                     {renderPreviewSegment("mistakes", "(a+b)² = a²+b²")} et
                     retenez {renderPreviewSegment("conclusions", "x = 4")}.
                   </p>
@@ -2749,7 +2749,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                     Style appliqué selon le type d&apos;information
                   </span>
                   <p className="mt-0.5 text-[11px] text-[var(--foreground-muted)]">
-                    Glissez vers la gauche ou cliquez le bouton pour alterner
+                    Glisse vers la gauche ou clique le bouton pour alterner
                     entre Souligner, Surligner, Entourer, Encadrer, Barrer ou
                     Aucun.
                   </p>

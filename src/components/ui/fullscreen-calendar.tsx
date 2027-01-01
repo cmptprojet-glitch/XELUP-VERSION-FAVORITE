@@ -1,5 +1,17 @@
 "use client";
 
+import {
+  inferSubjectLabel,
+  inferSubjectColor,
+  type CalendarEvent,
+  type CalendarData,
+  CALENDAR_STORAGE_KEY,
+  serializeCalendarEvents,
+  AVAILABLE_TAGS,
+  buildDefaultCalendarEvents,
+  parseTimePair,
+  getDurationLabel,
+} from "../../lib/calendarData.ts";
 import * as React from "react";
 import { SHOW_EXAMPLES } from "../../lib/examples.ts";
 import {
@@ -77,301 +89,12 @@ function findConflictingEvents(
   });
 }
 
-const AUTO_SUBJECT_PALETTE = [
-  "#38bdf8",
-  "#fb923c",
-  "#34d399",
-  "#f43f5e",
-  "#f59e0b",
-  "#a78bfa",
-  "#22d3ee",
-  "#ec4899",
-  "#84cc16",
-  "#6366f1",
-];
-
-export function inferSubjectLabel(name: string): string {
-  const low = name.toLowerCase();
-  if (
-    low.includes("math") ||
-    low.includes("intégral") ||
-    low.includes("dériv") ||
-    low.includes("suite") ||
-    low.includes("probabil") ||
-    low.includes("géométr") ||
-    low.includes("algèb")
-  ) {
-    return "Mathématiques";
-  }
-  if (low.includes("chim") || low.includes("titrage") || low.includes("redox") || low.includes("acide")) {
-    return "Chimie";
-  }
-  if (
-    low.includes("phys") ||
-    low.includes("optique") ||
-    low.includes("newton") ||
-    low.includes("électr") ||
-    low.includes("méca")
-  ) {
-    return "Physique";
-  }
-  if (
-    low.includes("svt") ||
-    low.includes("bio") ||
-    low.includes("génét") ||
-    low.includes("adn") ||
-    low.includes("arn") ||
-    low.includes("protéin") ||
-    low.includes("mitose") ||
-    low.includes("méiose")
-  ) {
-    return "SVT / Biologie";
-  }
-  if (low.includes("philo") || low.includes("dialect")) {
-    return "Philosophie";
-  }
-  if (low.includes("franç") || low.includes("litt") || low.includes("dissert") || low.includes("commentaire")) {
-    return "Français / Littérature";
-  }
-  if (low.includes("hist") || low.includes("géo") || low.includes("géopol") || low.includes("hggsp")) {
-    return "Histoire-Géo";
-  }
-  if (
-    low.includes("angl") ||
-    low.includes("espag") ||
-    low.includes("allem") ||
-    low.includes("lang") ||
-    low.includes("ital")
-  ) {
-    return "Langues";
-  }
-  if (
-    low.includes("info") ||
-    low.includes("python") ||
-    low.includes("algo") ||
-    low.includes("sql") ||
-    low.includes("nsi")
-  ) {
-    return "Informatique / NSI";
-  }
-  if (low.includes("ses") || low.includes("éco") || low.includes("socio")) {
-    return "SES / Économie";
-  }
-  const split = name.split(/[·:\-–]/)[0]?.trim();
-  if (split && split.length >= 2 && split.length <= 24) {
-    return split;
-  }
-  return "Autre matière";
-}
-
-export function inferSubjectColor(name: string, _fallbackHex?: string): string {
-  const label = inferSubjectLabel(name);
-  switch (label) {
-    case "Mathématiques":
-      return "#38bdf8";
-    case "Physique":
-      return "#fb923c";
-    case "Chimie":
-      return "#f97316";
-    case "SVT / Biologie":
-      return "#34d399";
-    case "Philosophie":
-      return "#f43f5e";
-    case "Français / Littérature":
-      return "#ec4899";
-    case "Histoire-Géo":
-      return "#f59e0b";
-    case "Langues":
-      return "#a78bfa";
-    case "Informatique / NSI":
-      return "#22d3ee";
-    case "SES / Économie":
-      return "#84cc16";
-    default: {
-      const normalized = label.toLowerCase();
-      let hash = 0;
-      for (let i = 0; i < normalized.length; i += 1) {
-        hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
-      }
-      return AUTO_SUBJECT_PALETTE[hash % AUTO_SUBJECT_PALETTE.length];
-    }
-  }
-}
-
-export interface CalendarEvent {
-  id: number;
-  name: string;
-  time: string;
-  datetime: string;
-  endTime?: string;
-  color?: string;
-  category?: string;
-  tags?: string[];
-  description?: string;
-}
-
-export interface CalendarData {
-  day: Date;
-  events: CalendarEvent[];
-}
-
 export interface FullScreenCalendarProps {
   data: CalendarData[];
   onDataChange?: (next: CalendarData[]) => void;
   onEventsCountChange?: (count: number) => void;
   themePalette?: SidebarThemePalette;
   themeMode?: ColorThemeMode;
-}
-
-export const CALENDAR_STORAGE_KEY = "atelier_noir_calendar_events_v2";
-
-export function serializeCalendarEvents(items: CalendarData[]) {
-  return items.map((entry) => ({
-    day: format(entry.day, "yyyy-MM-dd"),
-    events: entry.events,
-  }));
-}
-
-export const AVAILABLE_TAGS = ["Important", "Classique"] as const;
-
-export function normalizeCalendarTag(tag: string): "Important" | "Classique" {
-  const low = tag.trim().toLowerCase();
-  if (low === "important" || low === "urgent" || low === "annale") {
-    return "Important";
-  }
-  return "Classique";
-}
-
-function normalizeCalendarTagList(tags?: string[]): string[] | undefined {
-  if (!Array.isArray(tags) || tags.length === 0) return undefined;
-  const deduped = Array.from(new Set(tags.map(normalizeCalendarTag)));
-  return deduped.length > 0 ? deduped : undefined;
-}
-
-export function buildDefaultCalendarEvents(): CalendarData[] {
-  const base = startOfToday();
-  const year = base.getFullYear();
-  const month = base.getMonth();
-  const todayDate = base.getDate();
-  const mkDay = (offset: number) => new Date(year, month, todayDate + offset);
-
-  return [
-    {
-      day: mkDay(0),
-      events: [
-        {
-          id: 101,
-          name: "Maths · Révision suites & récurrence",
-          time: "10:00",
-          endTime: "11:30",
-          datetime: format(mkDay(0), "yyyy-MM-dd"),
-          color: "blue",
-          category: "Révision",
-          tags: ["Important"],
-          description: "Exercices progressifs et démonstrations par récurrence.",
-        },
-        {
-          id: 102,
-          name: "Physique · Titrage pH-métrique",
-          time: "15:00",
-          endTime: "16:30",
-          datetime: format(mkDay(0), "yyyy-MM-dd"),
-          color: "orange",
-          category: "Cours",
-          tags: ["Classique"],
-          description: "Courbes de titrage, équivalence et choix de l'indicateur.",
-        },
-      ],
-    },
-    {
-      day: mkDay(1),
-      events: [
-        {
-          id: 103,
-          name: "SVT · Synthèse des protéines (ARNm)",
-          time: "17:00",
-          endTime: "18:00",
-          datetime: format(mkDay(1), "yyyy-MM-dd"),
-          color: "green",
-          category: "Révision",
-          tags: ["Important"],
-          description: "Transcription, traduction et code génétique.",
-        },
-      ],
-    },
-    {
-      day: mkDay(2),
-      events: [
-        {
-          id: 104,
-          name: "Philosophie · Plan dialectique",
-          time: "18:00",
-          endTime: "19:00",
-          datetime: format(mkDay(2), "yyyy-MM-dd"),
-          color: "red",
-          category: "Exercice",
-          tags: ["Classique"],
-          description: "Problématisation et transitions argumentées.",
-        },
-      ],
-    },
-    {
-      day: mkDay(4),
-      events: [
-        {
-          id: 105,
-          name: "Chimie · Équations redox",
-          time: "16:00",
-          endTime: "17:30",
-          datetime: format(mkDay(4), "yyyy-MM-dd"),
-          color: "orange",
-          category: "Exercice",
-          tags: ["Important"],
-          description: "Demi-équations électroniques en milieu acide.",
-        },
-      ],
-    },
-    {
-      day: mkDay(5),
-      events: [
-        {
-          id: 106,
-          name: "Annale Maths · Sujet type bac",
-          time: "10:00",
-          endTime: "12:00",
-          datetime: format(mkDay(5), "yyyy-MM-dd"),
-          color: "purple",
-          category: "Examen",
-          tags: ["Important"],
-          description: "Condition d'examen en temps limité sans calculatrice.",
-        },
-      ],
-    },
-  ];
-}
-
-export function hydrateCalendarEvents(fallback?: CalendarData[]): CalendarData[] {
-  try {
-    const raw = localStorage.getItem(CALENDAR_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Array<{
-        day: string;
-        events: CalendarEvent[];
-      }>;
-      if (Array.isArray(parsed)) {
-        return parsed.map((entry) => ({
-          day: parse(entry.day, "yyyy-MM-dd", new Date()),
-          events: entry.events.map((ev) => ({
-            ...ev,
-            tags: normalizeCalendarTagList(ev.tags),
-          })),
-        }));
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return fallback ?? (SHOW_EXAMPLES ? buildDefaultCalendarEvents() : []);
 }
 
 export interface ManagerEvent {
@@ -392,14 +115,6 @@ interface ColorOption {
 }
 
 const CATEGORIES = ["Révision", "Cours", "Exercice", "Examen", "Personnel"];
-
-function parseTimePair(timeStr: string): [number, number] {
-  const m = (timeStr || "09:00").match(/(\d{1,2})[:h](\d{2})?/i);
-  if (!m) return [9, 0];
-  const hh = Math.max(0, Math.min(23, Number(m[1]) || 9));
-  const mm = Math.max(0, Math.min(59, Number(m[2]) || 0));
-  return [hh, mm];
-}
 
 export function calendarDataToManagerEvents(
   items: CalendarData[],
@@ -481,15 +196,6 @@ function toDatetimeLocalValue(d: Date): string {
   return format(d, "yyyy-MM-dd'T'HH:mm");
 }
 
-function getDurationLabel(start: Date, end: Date): string {
-  const diff = Math.max(15 * 60 * 1000, end.getTime() - start.getTime());
-  const totalMins = Math.round(diff / 60000);
-  const h = Math.floor(totalMins / 60);
-  const m = totalMins % 60;
-  if (h > 0 && m > 0) return `${h}h ${m}m`;
-  if (h > 0) return `${h}h`;
-  return `${m}m`;
-}
 
 type ViewType = "month" | "week" | "day" | "list";
 
@@ -2412,7 +2118,7 @@ function ScheduleBottomOverview({
 
         {subjectStats.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-6 text-center text-xs text-[var(--foreground-muted)]">
-            Ajoutez des créneaux pour visualiser votre répartition par matière.
+            Ajoute des créneaux pour visualiser ta répartition par matière.
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -2483,146 +2189,3 @@ export function CalendarDemo({
     />
   );
 }
-
-export interface ScheduleSlotChatBubbleProps {
-  slot: {
-    name: string;
-    date: string;
-    time: string;
-    endTime?: string;
-    durationMinutes?: number;
-    category?: string;
-    tags?: string[];
-    description?: string;
-    color?: string;
-  };
-  accentHex?: string;
-  isLight?: boolean;
-  onClick?: () => void;
-}
-
-const SLOT_COLOR_MAP: Record<string, string> = {
-  blue: "#38bdf8",
-  orange: "#f97316",
-  green: "#34d399",
-  red: "#f43f5e",
-  purple: "#a78bfa",
-};
-
-export function ScheduleSlotChatBubble({
-  slot,
-  accentHex,
-  onClick,
-}: ScheduleSlotChatBubbleProps) {
-  const [sh, sm] = parseTimePair(slot.time);
-  const parsedDay = parse(slot.date, "yyyy-MM-dd", new Date());
-  const validDay = Number.isNaN(parsedDay.getTime()) ? new Date() : parsedDay;
-  const startDate = new Date(
-    validDay.getFullYear(),
-    validDay.getMonth(),
-    validDay.getDate(),
-    sh,
-    sm,
-    0,
-    0
-  );
-
-  let endDate: Date;
-  if (slot.endTime) {
-    const [eh, em] = parseTimePair(slot.endTime);
-    endDate = new Date(startDate);
-    endDate.setHours(eh, em, 0, 0);
-    if (endDate.getTime() <= startDate.getTime()) {
-      endDate = new Date(
-        startDate.getTime() + (slot.durationMinutes ?? 60) * 60 * 1000
-      );
-    }
-  } else {
-    endDate = new Date(
-      startDate.getTime() + (slot.durationMinutes ?? 60) * 60 * 1000
-    );
-  }
-
-  const startFormatted = format(startDate, "HH:mm");
-  const endFormatted = format(endDate, "HH:mm");
-  const durationLabel = getDurationLabel(startDate, endDate);
-  const today = startOfToday();
-  const isTodaySlot = isSameDay(validDay, today);
-  const dayLabel = isTodaySlot
-    ? "Aujourd'hui"
-    : format(validDay, "EEE d MMM", { locale: fr });
-
-  const resolvedColorHex =
-    (slot.color && SLOT_COLOR_MAP[slot.color]) ||
-    (slot.color && /^#[0-9a-fA-F]{6}$/.test(slot.color) ? slot.color : null) ||
-    inferSubjectColor(slot.name, accentHex);
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={{
-        backgroundColor: `${resolvedColorHex}1c`,
-        borderColor: `${resolvedColorHex}58`,
-        borderLeftColor: resolvedColorHex,
-      }}
-      className="group w-full cursor-pointer rounded-2xl border border-l-4 p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
-    >
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: resolvedColorHex }}
-            />
-            <span className="truncate text-[13px] font-semibold text-[var(--foreground)] sm:text-sm">
-              {slot.name}
-            </span>
-          </div>
-          {slot.description && (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--foreground-muted)]">
-              {slot.description}
-            </p>
-          )}
-        </div>
-
-        <span className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2 py-0.5 text-[10.5px] font-semibold capitalize text-[var(--foreground)]">
-          {dayLabel}
-        </span>
-      </div>
-
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--foreground-muted)]">
-          <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[var(--foreground)]">
-            <Clock className="size-3 shrink-0" style={{ color: resolvedColorHex }} />
-            {startFormatted} – {endFormatted}
-            <span className="opacity-70">({durationLabel})</span>
-          </span>
-
-          <span className="rounded-md bg-[var(--surface)]/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--foreground)]">
-            {slot.category || "Révision"}
-          </span>
-
-          {slot.tags?.map((tag) => (
-            <span
-              key={tag}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)]/45 px-1.5 py-0.5 text-[10px] text-[var(--foreground-muted)]"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
-
-        <span
-          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold whitespace-nowrap transition-transform group-hover:translate-x-0.5"
-          style={{ color: resolvedColorHex }}
-        >
-          <span>Ouvrir Emploi du temps</span>
-          <ChevronRight className="size-3.5" />
-        </span>
-      </div>
-    </button>
-  );
-}
-
-export default FullScreenCalendar;

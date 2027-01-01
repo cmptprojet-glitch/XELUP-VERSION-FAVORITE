@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { CalendarData, CalendarEvent } from "../components/ui/fullscreen-calendar.tsx";
+import { type CalendarData, type CalendarEvent } from "../lib/calendarData.ts";
 import { api, linkService } from "./auth.ts";
 import { loadServices, type ServiceState } from "./IntegrationsPanel.tsx";
 import { addedEvents, mergeCalendars, ownOnly, toCalendarEvents, type RemoteEvent } from "./linkedCalendar.ts";

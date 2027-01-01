@@ -348,6 +348,23 @@ function resolveInitialModule(
   return initialMode || "trig";
 }
 
+/** Courbe de y = f(x). JSXGraph fabrique la fonction des abscisses avec « eval », que la
+ *  sécurité du site interdit : on la donne nous-mêmes. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function plotFunction(board: any, parents: unknown[], attributes: Record<string, unknown>) {
+  const [f, from, to] = parents;
+  return board.create(
+    "curve",
+    [
+      (x: number) => x,
+      f,
+      from ?? (() => board.getBoundingBox()[0]),
+      to ?? (() => board.getBoundingBox()[2]),
+    ],
+    attributes
+  );
+}
+
 function safeCompileMath(expr: string): (x: number) => number {
   const cleaned = expr
     .trim()
@@ -1235,16 +1252,14 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
         });
       } else if (moduleId === "calculus") {
         const f = fnCompiled;
-        const graph = board.create("functiongraph", [f], {
+        const graph = plotFunction(board, [f], {
           strokeColor: palette.curve,
           strokeWidth: 2.6,
           highlight: false,
         });
 
         const h = 1e-4;
-        board.create(
-          "functiongraph",
-          [(x: number) => (f(x + h) - f(x - h)) / (2 * h)],
+        plotFunction(board, [(x: number) => (f(x + h) - f(x - h)) / (2 * h)],
           {
             strokeColor: palette.deriv,
             strokeWidth: 1.8,
@@ -1319,7 +1334,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
           return x >= u0 && x <= u1 ? 1 / (u1 - u0) : 0;
         };
 
-        const curve = board.create("functiongraph", [pdf], {
+        const curve = plotFunction(board, [pdf], {
           strokeColor: palette.curve,
           strokeWidth: 2.5,
           highlight: false,
@@ -1466,7 +1481,7 @@ export const JSXGraphStudio = React.memo(function JSXGraphStudio({
 
         for (const fnSpec of spec.functions ?? []) {
           const f = safeCompileMath(fnSpec.fn);
-          board.create("functiongraph", [f], {
+          plotFunction(board, [f], {
             strokeColor: fnSpec.color || "#34d399",
             strokeWidth: 2.3,
             highlight: false,

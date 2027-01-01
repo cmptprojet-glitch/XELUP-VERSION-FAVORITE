@@ -289,7 +289,7 @@ export const AudioTrackPanel: React.FC<AudioTrackPanelProps> = ({
             }`}
             title={
               recording
-                ? "Arrêter et envoyer votre question vocale"
+                ? "Arrêter et envoyer ta question vocale"
                 : "Parler pour demander une explication à l'IA"
             }
           >

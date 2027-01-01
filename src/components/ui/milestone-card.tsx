@@ -473,7 +473,7 @@ export function MilestoneCard({
               isLight ? "text-slate-500" : "text-white/45"
             }`}
           >
-            Cliquez sur une case pour voir tous les paliers
+            Clique sur une case pour voir tous les paliers
           </p>
         </div>
 

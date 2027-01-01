@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { loadSubjects, type SubjectFolder } from "./SubjectsManager";
+import { loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   ALL_LEARNING_EXERCISE_TYPES,
   LEARNING_EXERCISE_DESCRIPTIONS,
@@ -463,7 +463,7 @@ export function QuizAiConfigurator({
 
             {availableCourses.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-3 text-xs text-[var(--foreground-muted)]">
-                Aucun document de cours enregistré — précisez le thème à l&apos;étape 4.
+                Aucun document de cours enregistré — précise le thème à l&apos;étape 4.
               </div>
             ) : (
               <div className="no-scrollbar grid max-h-[210px] grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
@@ -760,7 +760,7 @@ export function QuizAiConfigurator({
               rows={6}
               value={topicNote}
               onChange={(e) => setTopicNote(e.target.value)}
-              placeholder="Collez un passage de cours ou précisez les notions, théorèmes ou pièges à tester…"
+              placeholder="Colle un passage de cours ou précise les notions, théorèmes ou pièges à tester…"
               style={{
                 borderColor: `rgba(${resolvedTheme.edgeCss}, 0.24)`,
               }}

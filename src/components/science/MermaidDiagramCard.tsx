@@ -11,7 +11,7 @@ function ensureMermaidInit() {
   mermaid.initialize({
     startOnLoad: false,
     theme: "dark",
-    securityLevel: "loose",
+    securityLevel: "strict",
     fontFamily: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
     flowchart: {
       useMaxWidth: true,

@@ -1,6 +1,6 @@
 import { isAfter, isSameDay, startOfDay, startOfToday } from "date-fns";
-import { loadSubjects, type SubjectFolder } from "../components/SubjectsManager";
-import { type CalendarData } from "../components/ui/fullscreen-calendar";
+import { loadSubjects, type SubjectFolder } from "./subjectsStore.ts";
+import { type CalendarData } from "./calendarData.ts";
 import { type KanbanCard } from "../components/ui/kanban-board";
 import { type ChatSession } from "../types/chat";
 import {
@@ -1033,21 +1033,21 @@ export function computeStudyAnalytics(params: {
   }
   scoreDeltaPoints = Math.max(-30, Math.min(30, scoreDeltaPoints));
 
-  let scoreHeadline = "Espace prêt pour vos révisions";
+  let scoreHeadline = "Espace prêt pour tes révisions";
   let scoreSummary =
-    "Ajoutez des tâches, planifiez vos créneaux ou lancez une session Pomodoro pour voir votre score progresser.";
+    "Ajoute des tâches, planifie tes créneaux ou lance une session Pomodoro pour voir ton score progresser.";
   if (studyScore >= 75) {
     scoreHeadline = "Rythme d'étude solide";
     scoreSummary =
-      "Vos tâches progressent régulièrement, votre emploi du temps est structuré et vos blocs de concentration restent constants.";
+      "Tes tâches progressent régulièrement, ton emploi du temps est structuré et tes blocs de concentration restent constants.";
   } else if (studyScore >= 50) {
     scoreHeadline = "Progression régulière";
     scoreSummary =
-      "Votre base de cours et vos créneaux sont en place. Poursuivez vos cycles Pomodoro pour dépasser le palier des 75 pts.";
+      "Ta base de cours et tes créneaux sont en place. Poursuis tes cycles Pomodoro pour dépasser le palier des 75 pts.";
   } else if (studyScore > 25) {
     scoreHeadline = "Progression fragilisée (< 50 %)";
     scoreSummary =
-      "Plusieurs tâches restent en attente ou le temps de focus hebdomadaire est inférieur à l'objectif. Finalisez une priorité haute.";
+      "Plusieurs tâches restent en attente ou le temps de focus hebdomadaire est inférieur à l'objectif. Finalise une priorité haute.";
   } else {
     scoreHeadline = "Alerte progression critique (≤ 25 %)";
     scoreSummary =
@@ -1342,7 +1342,7 @@ export function getRubricBarData(
 
   return {
     title: "Volume d'activité par rubrique",
-    subtitle: "Vue transversale de votre espace d'étude",
+    subtitle: "Vue transversale de ton espace d'étude",
     unit: "éléments",
     bars,
     avgValue,
@@ -1368,7 +1368,7 @@ export function getRubricDonutData(
     ];
     return {
       title: "Priorités des tâches",
-      tip: "Répartition de vos tâches par niveau d'urgence.",
+      tip: "Répartition de tes tâches par niveau d'urgence.",
       total: snap.tasks.total,
       totalLabel: "tâches au total",
       parts,
@@ -1389,7 +1389,7 @@ export function getRubricDonutData(
     const total = parts.reduce((acc, p) => acc + p.value, 0);
     return {
       title: "Équilibre des domaines",
-      tip: "Répartition dynamique des cours et exercices selon vos domaines de matières.",
+      tip: "Répartition dynamique des cours et exercices selon tes domaines de matières.",
       total,
       totalLabel: "documents enregistrés",
       parts: parts.length > 0 ? parts : [{ label: "Aucun domaine", value: 0 }],
@@ -1454,7 +1454,7 @@ export function getRubricDonutData(
         : [{ label: "Aucune session", value: 0 }];
     return {
       title: "Modèles IA utilisés",
-      tip: "Répartition de vos sessions de discussion par modèle.",
+      tip: "Répartition de tes sessions de discussion par modèle.",
       total: snap.chat.totalSessions,
       totalLabel: "conversations",
       parts,

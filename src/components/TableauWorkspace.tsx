@@ -155,14 +155,14 @@ Imaginez deux bassins carrés remplis d'eau accolés aux petits côtés d'un coi
 Soit un triangle rectangle dont les deux côtés de l'angle droit mesurent $a = 3$ et $b = 4$. Calculons l'hypoténuse $c$ :
 
 \`\`\`wb
-{"op":"board","title":"2. Exemple pas à pas — Application chiffrée","subtitle":"Double-cliquez une valeur pour recalculer"}
+{"op":"board","title":"2. Exemple pas à pas — Application chiffrée","subtitle":"Double-clique une valeur pour recalculer"}
 {"op":"pythagore","x":100,"y":60,"a":"3","b":"4","c":"5"}
 {"op":"equation","x":380,"y":40,"title":"Calcul de l'hypoténuse :","steps":["c² = a² + b²","c² = 3² + 4² = 9 + 16 = 25","c = √25 = 5"],"color":"#34d399"}
 \`\`\`
 
 ### 5. Points clés & pièges à éviter
-- Vérifiez toujours quel sommet porte l'**angle droit** avant de nommer l'hypoténuse.
-- N'oubliez pas l'étape finale de la **racine carrée** ($c = \\sqrt{c^2}$).`;
+- Vérifie toujours quel sommet porte l'**angle droit** avant de nommer l'hypoténuse.
+- N'oublie pas l'étape finale de la **racine carrée** ($c = \\sqrt{c^2}$).`;
 
 const CHEMISTRY_STARTER_RESPONSE = `### Acide éthanoïque & estérification
 
@@ -196,8 +196,8 @@ $$\\ce{CH3COOH(l) + CH3CH2OH(l) <=> CH3COOCH2CH3(l) + H2O(l)}$$
 \`\`\`
 
 ### 5. Points clés & pièges à éviter
-- Ne confondez pas la **vitesse** (augmentée par $\\ce{H2SO4}$ et la température) et le **rendement final** (inchangé par un catalyseur).
-- En formule topologique, **n'écrivez jamais les C ni les H portés par les carbones**, mais indiquez toujours explicitement les hétéroatomes ($\\ce{O}$, $\\ce{OH}$).`;
+- Ne confonds pas la **vitesse** (augmentée par $\\ce{H2SO4}$ et la température) et le **rendement final** (inchangé par un catalyseur).
+- En formule topologique, **n'écris jamais les C ni les H portés par les carbones**, mais indique toujours explicitement les hétéroatomes ($\\ce{O}$, $\\ce{OH}$).`;
 
 function buildContextQuickTopics(title: string, text: string): string[] {
   const combined = `${title} ${text}`.toLowerCase();
@@ -863,7 +863,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       if (!dataUrl) {
         setHwLoading(false);
         setHwError(
-          "Impossible de capturer le tableau. Écrivez ou tracez quelque chose puis réessayez."
+          "Impossible de capturer le tableau. Écris ou trace quelque chose puis réessaie."
         );
         return;
       }
@@ -924,7 +924,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
     }
     if (!dataUrl) {
       setInlineOcrStatus("error");
-      setInlineOcrError("Écrivez un mot ou schéma puis réessayez.");
+      setInlineOcrError("Écris un mot ou schéma puis réessaie.");
       return;
     }
     setInlineOcrStatus("loading");
@@ -1518,7 +1518,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       const graph = graphRef.current!;
       const blocks = extractNarrationBlocks(overrideDoc, overrideZones);
       if (blocks.length === 0) {
-        graph.fail("Tracez ou générez d'abord un schéma au tableau.");
+        graph.fail("Trace ou génère d'abord un schéma au tableau.");
         return;
       }
 
@@ -2049,7 +2049,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         setStreamError(
           err instanceof Error
             ? err.message
-            : "Impossible de transcrire votre voix."
+            : "Impossible de transcrire ta voix."
         );
       } finally {
         setIsTableauTranscribing(false);
@@ -2066,7 +2066,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
       setStreamError(
         err instanceof Error
           ? err.message
-          : "Autorisez le microphone pour parler au tableau."
+          : "Autorise le microphone pour parler au tableau."
       );
     }
   };
@@ -3110,7 +3110,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                       onClick={() =>
                         handleReplaceUserStrokesOnBoard(inlineOcrText)
                       }
-                      title="Remplacer votre écriture par ce texte numérique"
+                      title="Remplacer ton écriture par ce texte numérique"
                       aria-label="Remplacer par le texte numérique"
                       className={`inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
                         isLight ? "hover:bg-black/8" : "hover:bg-white/12"
@@ -3225,7 +3225,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                 >
                   {isStreaming
                     ? "Rédaction des explications en cours…"
-                    : "Posez une question en bas du tableau pour afficher ici la définition, le mécanisme, l'analogie et l'exemple pas à pas."}
+                    : "Pose une question en bas du tableau pour afficher ici la définition, le mécanisme, l'analogie et l'exemple pas à pas."}
                 </p>
               )}
               {streamError && (
@@ -3378,7 +3378,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
                 disabled={isTableauTranscribing}
                 title={
                   isTableauRecording
-                    ? "Arrêter et envoyer votre question vocale"
+                    ? "Arrêter et envoyer ta question vocale"
                     : "Poser une question à l'oral"
                 }
                 aria-label={
@@ -3446,7 +3446,7 @@ export const TableauWorkspace: React.FC<TableauWorkspaceProps> = ({
         initialTab={hwMode}
         sourceLabel={
           hwCapturedMeta?.scannedUserOnly
-            ? "Votre écriture manuscrite"
+            ? "Ton écriture manuscrite"
             : "Analyse du tableau"
         }
         previewImageUrl={hwPreviewUrl}

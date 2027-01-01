@@ -39,7 +39,7 @@ import { getPreferredActiveModelId } from "../lib/dynamicModelsStore";
 import { dispatchOpenInTableau } from "../lib/pedagogicalEngine";
 import { type RevisionSheet, type RevisionSheetSection } from "../types/learningSpace";
 import { resolveSubjectAccentHex } from "../types/flashcards";
-import { type SubjectFolder } from "./SubjectsManager";
+import { type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   SIDEBAR_THEME_PRESETS,
   getThemeActionColors,
@@ -1226,7 +1226,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                     setMathModalOpen(true);
                   }}
                   accentHex={accentHex}
-                  placeholder="Rédigez librement votre fiche sur cette page blanche… Tapez « ## » pour un titre, « - » pour une liste, « $formule$ » pour convertir automatiquement en mathématiques ou cliquez sur « Formule math » en haut."
+                  placeholder="Rédige librement ta fiche sur cette page blanche… Tape « ## » pour un titre, « - » pour une liste, « $formule$ » pour convertir automatiquement en mathématiques ou clique sur « Formule math » en haut."
                   className="flex-1"
                 />
               ) : (
@@ -1330,7 +1330,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                             questions clés)
                           </div>
                           <div className="text-[11px] text-[#525866]">
-                            Testez votre mémoire avant de relire le cours
+                            Teste ta mémoire avant de relire le cours
                           </div>
                         </div>
                         <button
@@ -1454,7 +1454,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                       )
                     ) : (
                       <p className="text-sm italic text-[#9ca3af]">
-                        Cette fiche est vide. Cliquez sur « Modifier » en haut pour
+                        Cette fiche est vide. Clique sur « Modifier » en haut pour
                         commencer la rédaction.
                       </p>
                     )}
@@ -1486,7 +1486,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                           </div>
                           <div className="text-[11px] text-[#525866]">
                             {draftSheet.feynmanPrompt ||
-                              "Reformulez l'essentiel de cette fiche avec vos propres mots, sans regarder vos notes."}
+                              "Reformule l'essentiel de cette fiche avec tes propres mots, sans regarder tes notes."}
                           </div>
                         </div>
                       </div>
@@ -1505,12 +1505,12 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                           rows={4}
                           value={feynmanInput}
                           onChange={(e) => setFeynmanInput(e.target.value)}
-                          placeholder="Expliquez le mécanisme, les hypothèses et l'intérêt du concept comme si vous l'enseigniez à voix haute…"
+                          placeholder="Explique le mécanisme, les hypothèses et l'intérêt du concept comme si tu l'enseignais à voix haute…"
                           className="w-full resize-y rounded-xl border border-black/12 bg-white p-3 text-xs leading-relaxed text-[#12141a] placeholder:text-[#9ca3af] focus:border-black/30 focus:outline-none"
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-[#525866]">
-                            L&apos;IA détectera vos angles morts et les imprécisions de vocabulaire.
+                            L&apos;IA détectera tes angles morts et les imprécisions de vocabulaire.
                           </span>
                           <button
                             type="button"
@@ -1966,8 +1966,8 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                         <span>Enrichir ou synthétiser la fiche</span>
                       </div>
                       <p>
-                        Demandez à l&apos;IA de compléter cette fiche, ajouter des
-                        exemples corrigés ou vérifier les formules, puis insérez le
+                        Demande à l&apos;IA de compléter cette fiche, ajouter des
+                        exemples corrigés ou vérifier les formules, puis insère le
                         résultat en un clic.
                       </p>
                     </div>
@@ -2018,7 +2018,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                                       className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-[10px] font-semibold text-[var(--foreground)] hover:border-[var(--border-strong)]"
                                     >
                                       <Copy className="size-3" />
-                                      <span>Insérer dans la fiche</span>
+                                      <span>Insèrer dans la fiche</span>
                                     </button>
                                   </div>
                                 )}
@@ -2176,7 +2176,7 @@ export const FullscreenSheetWorkspace: React.FC<FullscreenSheetWorkspaceProps> =
                 <textarea
                   value={personalNotes}
                   onChange={(e) => setPersonalNotes(e.target.value)}
-                  placeholder="Notez vos remarques ou points à revoir…"
+                  placeholder="Note tes remarques ou points à revoir…"
                   className="no-scrollbar min-h-0 flex-1 w-full resize-none rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 text-xs leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-faint)] focus:border-[var(--border-strong)] focus:outline-none"
                 />
               </div>

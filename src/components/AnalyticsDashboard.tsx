@@ -14,7 +14,7 @@ import {
 import { ExpandingSearch, type ExpandingSearchItem } from "./ui/expanding-search";
 import { ExpandOnHoverButton } from "./ui/ExpandOnHoverButton";
 import { type SidebarNavId } from "./SafelightSidebar";
-import { type CalendarData } from "./ui/fullscreen-calendar";
+import { type CalendarData } from "../lib/calendarData.ts";
 import { type KanbanCard } from "./ui/kanban-board";
 import { type ChatSession } from "../types/chat";
 import { type SidebarThemePalette } from "../types/sidebarTheme";
@@ -466,6 +466,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   }, [snap.pomodoro.weekMinutes]);
 
   const simpleSubjectBars = useMemo(() => {
+    const minutesKnown = snap.subjects.items.some((s) =>
+      kanbanCards.some(
+        (c) => c.focusedMinutes && c.tag?.trim().toLowerCase() === s.name.trim().toLowerCase()
+      )
+    );
     const items = snap.subjects.items.map((s) => {
       const doneMinutes = kanbanCards
         .filter(
@@ -476,12 +481,13 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         .reduce((acc, c) => acc + (c.focusedMinutes ?? 0), 0);
       const resourceCount =
         s.coursesCount + s.exercisesCount + s.fichesCount + s.quizzesCount;
-      const score = doneMinutes > 0 ? doneMinutes : resourceCount;
+      // Jamais des minutes et des documents sur la même échelle.
+      const score = minutesKnown ? doneMinutes : resourceCount;
       return {
         label: s.name,
         rawValue: score,
         valueLabel:
-          doneMinutes > 0
+          minutesKnown
             ? `${doneMinutes} min`
             : `${resourceCount} ressource${resourceCount > 1 ? "s" : ""}`,
         colorHex: s.colorHex,
@@ -622,7 +628,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         label: "Créneaux totaux",
         value: snap.schedule.totalSlots,
         format: numFmt,
-        subText: "dans votre agenda",
+        subText: "dans ton agenda",
         onClick: () => onNavigate("schedule"),
       },
       {
@@ -866,8 +872,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </p>
           <p className="an-faint max-w-md text-[12px]">
             {searchQuery
-              ? "Essayez un autre mot-clé ou effacez le filtre."
-              : "Utilisez cette section de l'espace de travail pour alimenter ces statistiques."}
+              ? "Essaie un autre mot-clé ou efface le filtre."
+              : "Utilise cette section de l'espace de travail pour alimenter ces statistiques."}
           </p>
         </div>
       )}
@@ -1026,8 +1032,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     label="Temps et ressources par matière"
                   >
                     <HorizontalRankedBars
-                      title="Temps par matière (7 jours)"
-                      subtitle="Répartition directe de vos sessions de focus et ressources par matière"
+                      title="Travail par matière"
+                      subtitle="Minutes de concentration liées à tes tâches, ou nombre de documents si tu n'as pas encore utilisé le minuteur"
                       items={simpleSubjectBars}
                     />
                   </Land>
@@ -1114,7 +1120,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   >
                     <HorizontalRankedBars
                       title="Répartition par matière"
-                      subtitle="Basée sur vos minutes de focus et vos ressources de cours"
+                      subtitle="Basée sur tes minutes de focus et tes ressources de cours"
                       items={simpleSubjectBars}
                     />
                   </Land>
@@ -1359,7 +1365,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
                   {renderCollapsibleTable(
                     "Liste des tâches Kanban",
-                    "Déployez pour filtrer vos tâches et consulter leurs étapes",
+                    "Déplie pour filtrer tes tâches et consulter leurs étapes",
                     false
                   )}
                 </>
@@ -1546,7 +1552,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     snap.learning.quizzes.length > 0) &&
                     renderCollapsibleTable(
                       "Ressources de l'espace d'apprentissage",
-                      "Consultez vos paquets flashcards, fiches de révision et quizz enregistrés",
+                      "Consulte tes paquets flashcards, fiches de révision et quizz enregistrés",
                       true
                     )}
                 </>
@@ -1587,7 +1593,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
                   {renderCollapsibleTable(
                     "Historique des conversations",
-                    "Déployez pour consulter le détail par session et modèle utilisé",
+                    "Déplie pour consulter le détail par session et modèle utilisé",
                     false
                   )}
                 </>

@@ -513,7 +513,7 @@ export default function CrestlyPomodoroTimer({
                       ? "Que révisons-nous ?"
                       : wizardStep === 2
                         ? "Focus, pause & intervalles"
-                        : "Choisissez votre sonnerie"}
+                        : "Choisis ta sonnerie"}
                   </h2>
                   {wizardStep === 1 ? (
                     <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
@@ -712,7 +712,7 @@ export default function CrestlyPomodoroTimer({
                             Aucune tâche active dans cette vue
                           </p>
                           <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">
-                            Ajoutez une tâche dans le tableau Kanban ci-dessus ou continuez directement pour lancer une séance libre.
+                            Ajoute une tâche dans le tableau Kanban ci-dessus ou continue directement pour lancer une séance libre.
                           </p>
                         </div>
                       )}

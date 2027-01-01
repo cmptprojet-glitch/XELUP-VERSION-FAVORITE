@@ -50,13 +50,10 @@ import {
 } from "./ui/course-design-cards";
 import { ShelfFolderIcon } from "./shelf/ShelfFolderIcon";
 import { getSubjectSwatch } from "./TableauGalleryCard";
-import { loadSubjects, type SubjectFolder } from "./SubjectsManager";
+import { loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import { type SidebarNavId } from "./SafelightSidebar";
-import {
-  calendarDataToManagerEvents,
-  UpcomingScheduleSlotsCard,
-  type CalendarData,
-} from "./ui/fullscreen-calendar";
+import { type CalendarData } from "../lib/calendarData.ts";
+import { calendarDataToManagerEvents, UpcomingScheduleSlotsCard } from "./ui/fullscreen-calendar";
 import { type KanbanCard } from "./ui/kanban-board";
 import { type ChatSession } from "../types/chat";
 import {
@@ -149,7 +146,7 @@ const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     id: "subjects",
     label: "Matières & cours",
     description:
-      "Accès direct à vos chapitres, fiches de cours et exercices.",
+      "Accès direct à tes chapitres, fiches de cours et exercices.",
     category: "cours",
     defaultSize: "wide",
     icon: BookOpen,
@@ -193,7 +190,7 @@ const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     id: "progression",
     label: "Progression",
     description:
-      "Votre division actuelle (Bronze…), niveau, barre XP et série en un coup d'œil.",
+      "Ta division actuelle (Bronze…), niveau, barre XP et série en un coup d'œil.",
     category: "suivi",
     defaultSize: "sm",
     icon: Flame,
@@ -2120,10 +2117,10 @@ export const OverviewWidgetsDashboard: React.FC<
               className="w-full max-w-sm rounded-3xl border border-[var(--border-strong)] p-6 text-center shadow-2xl"
             >
               <h3 className="text-[16px] font-semibold text-[var(--foreground)]">
-                Êtes-vous sûr de vouloir supprimer ce widget ?
+                Es-tu sûr de vouloir supprimer ce widget ?
               </h3>
               <p className="mt-1.5 text-[12.5px] text-[var(--foreground-muted)]">
-                « {pendingDeleteWidget.label} » sera retiré de votre tableau de
+                « {pendingDeleteWidget.label} » sera retiré de ton tableau de
                 bord.
               </p>
               <div className="mt-5 flex items-center justify-center gap-3">

@@ -1,6 +1,6 @@
+import SmilesDrawer from "smiles-drawer";
 import {
   sanitizeTopologicalSmiles,
-  SmilesDrawer,
 } from "../scienceLibraries";
 import type { WhiteboardMoleculeSpec } from "./whiteboard.models";
 

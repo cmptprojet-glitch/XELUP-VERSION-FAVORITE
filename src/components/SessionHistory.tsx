@@ -361,7 +361,7 @@ export const SessionHistory: React.FC<SessionHistoryProps> = ({
                             Aucun échange à parcourir
                           </p>
                           <p className="mt-1 text-[12px] text-[var(--foreground-muted)]">
-                            Commencez une discussion pour naviguer entre les
+                            Commence une discussion pour naviguer entre les
                             questions et les réponses.
                           </p>
                         </div>
@@ -460,7 +460,7 @@ export const SessionHistory: React.FC<SessionHistoryProps> = ({
                                             : "text-[var(--foreground-muted)]"
                                         }
                                       >
-                                        {isUser ? "Vous" : "Assistant"}
+                                        {isUser ? "Toi" : "Assistant"}
                                       </span>
                                       {msg.pinned && (
                                         <Pin className="size-2.5 text-amber-400" />

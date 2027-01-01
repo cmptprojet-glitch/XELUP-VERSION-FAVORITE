@@ -34,11 +34,7 @@ import { ThinkingOrb } from "thinking-orbs";
 import { type AttachedFile } from "../types/chat";
 import { AudioTrackPanel } from "./AudioTrackPanel";
 import { FullscreenPdfWorkspace } from "./FullscreenPdfWorkspace";
-import {
-  addCourseDocumentToSubject,
-  loadSubjects,
-  type SubjectFolder,
-} from "./SubjectsManager";
+import { addCourseDocumentToSubject, loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   loadRevisionSheets,
   saveRevisionSheets,
@@ -588,7 +584,7 @@ export function CameraScannerModal({
         !navigator.mediaDevices?.getUserMedia
       ) {
         setCameraError(
-          "Caméra indisponible sur cet appareil. Importez vos photos depuis la galerie."
+          "Caméra indisponible sur cet appareil. Importe tes photos depuis la galerie."
         );
         setIsStarting(false);
         return;
@@ -596,7 +592,7 @@ export function CameraScannerModal({
       const status = await queryPermissionStatus("camera");
       if (status === "unsupported") {
         setCameraError(
-          "Aucune caméra détectée sur cet appareil. Importez vos photos depuis la galerie."
+          "Aucune caméra détectée sur cet appareil. Importe tes photos depuis la galerie."
         );
         setIsStarting(false);
         return;
@@ -624,8 +620,8 @@ export function CameraScannerModal({
           name === "SecurityError";
         setCameraError(
           denied
-            ? "Accès à la caméra refusé. Autorisez la caméra dans les réglages du navigateur, puis appuyez sur Réessayer."
-            : "Impossible d'activer la caméra. Importez vos pages depuis la galerie."
+            ? "Accès à la caméra refusé. Autorise la caméra dans les réglages du navigateur, puis appuie sur Réessayer."
+            : "Impossible d'activer la caméra. Importe tes pages depuis la galerie."
         );
       } finally {
         setIsStarting(false);
@@ -1794,7 +1790,7 @@ export function CameraScannerModal({
             {step === "destination" && (
               <div className="flex flex-col gap-4 p-5 sm:p-6">
                 <h3 className="text-base font-semibold">
-                  Où souhaitez-vous enregistrer ce document ?
+                  Où veux-tu enregistrer ce document ?
                 </h3>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

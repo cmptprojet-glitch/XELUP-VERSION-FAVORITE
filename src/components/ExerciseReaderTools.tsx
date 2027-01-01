@@ -129,7 +129,7 @@ export const ExerciseReaderTools: React.FC<ExerciseReaderToolsProps> = ({
           setRunning(false);
           setFinished(true);
           sendLocalNotification("Temps écoulé !", {
-            body: `Votre minuteur pour « ${exerciseTitle} » est terminé.`,
+            body: `Ton minuteur pour « ${exerciseTitle} » est terminé.`,
             tag: "xelup-exercise-timer",
           });
           return 0;
@@ -369,7 +369,7 @@ export const ExerciseReaderTools: React.FC<ExerciseReaderToolsProps> = ({
 
           {finished && (
             <p className="mb-2.5 rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-rose-500">
-              Temps écoulé ! Pensez à corriger votre copie.
+              Temps écoulé ! Pense à corriger ta copie.
             </p>
           )}
 

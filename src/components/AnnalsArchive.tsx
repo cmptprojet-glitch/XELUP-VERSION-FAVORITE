@@ -53,10 +53,7 @@ import {
   type AnnalResource,
   type AnnalResourceType,
 } from "../data/annalsCatalog";
-import {
-  addCourseDocumentToSubject,
-  loadSubjects,
-} from "./SubjectsManager";
+import { addCourseDocumentToSubject, loadSubjects } from "../lib/subjectsStore.ts";
 import { ShelfFolderIcon, type FolderColorPalette } from "./shelf/ShelfFolderIcon";
 import { DocumentDownloadModal } from "./DocumentDownloadModal";
 import { type FormatFileProps } from "./ui/file-card-collections";
@@ -293,7 +290,7 @@ export function AnnalsArchive({
   const openResourceExportModal = (res: AnnalResource) => {
     const markdown = [
       `# ${res.title}`,
-      `**Matière :** ${res.subject} · **Niveau :** ${res.level} · **Session :** ${res.year} · **Académie :** ${res.university} · **Difficulté :** ${res.difficulty}`,
+      `**Matière :** ${res.subject} · **Niveau :** ${res.level} · **Programme :** ${res.year} · **Épreuve :** ${res.university} · **Difficulté :** ${res.difficulty}`,
       "",
       "## Énoncé",
       res.statement,
@@ -475,7 +472,7 @@ export function AnnalsArchive({
         label: "Année",
         options: years.map((y) => ({
           key: String(y),
-          label: `Session ${y}`,
+          label: `Programme ${y}`,
           value: y,
           count: counts.get(y) ?? 0,
         })),
@@ -491,7 +488,7 @@ export function AnnalsArchive({
       if (unis.length === 0) return null;
       return {
         kind: "university" as const,
-        label: "Académie / Établissement",
+        label: "Type d'épreuve",
         options: unis.map((u) => ({
           key: u,
           label: u,
@@ -723,7 +720,7 @@ export function AnnalsArchive({
       setToastMsg(
         exists
           ? "Ressource retirée des favoris."
-          : "Annale sauvegardée dans vos favoris."
+          : "Annale sauvegardée dans tes favoris."
       );
       return next;
     });
@@ -732,7 +729,7 @@ export function AnnalsArchive({
   const handleAddToCourses = (item: AnnalResource) => {
     const formattedSummary = [
       `## ${item.title}`,
-      `**Niveau :** ${item.level} · **Année :** ${item.year} · **Établissement :** ${item.university} · **Difficulté :** ${item.difficulty}`,
+      `**Niveau :** ${item.level} · **Programme :** ${item.year} · **Épreuve :** ${item.university} · **Difficulté :** ${item.difficulty}`,
       "",
       "### Énoncé",
       item.statement,
@@ -750,13 +747,13 @@ export function AnnalsArchive({
     if (onAddCourseToSubjects && item.resourceType !== "exercise") {
       onAddCourseToSubjects({
         subjectName: item.subject,
-        name: `[Annale ${item.year}] ${item.title}`,
+        name: `[Entraînement] ${item.title}`,
         summary: formattedSummary,
         chapterTitle: "Annales & Ressources importées",
       });
     } else {
       addCourseDocumentToSubject(item.subject, {
-        name: `[Annale ${item.year}] ${item.title}`,
+        name: `[Entraînement] ${item.title}`,
         summary: formattedSummary,
         fileExtension: item.resourceType === "exercise" ? "EXO" : "ANNALE",
         chapterTitle: "Annales & Ressources importées",
@@ -884,8 +881,8 @@ export function AnnalsArchive({
                     : selectedSubject
                       ? selectedSubject
                       : onlySaved
-                        ? "Annales sauvegardées"
-                        : "Annales par matière"}
+                        ? "Sujets sauvegardés"
+                        : "Sujets type examen"}
                 </h1>
 
                 {/* Hierarchical Repository Breadcrumb */}
@@ -1023,6 +1020,21 @@ export function AnnalsArchive({
                     </>
                   )}
                 </nav>
+                {!selectedResource && (
+                  <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[var(--foreground-muted)]">
+                    Sujets d&apos;entraînement corrigés, écrits dans l&apos;esprit des épreuves. Les sujets
+                    officiels du bac sont sur{" "}
+                    <a
+                      href="https://eduscol.education.fr/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2 hover:text-[var(--foreground)]"
+                    >
+                      Éduscol
+                    </a>
+                    .
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2070,7 +2082,7 @@ export function AnnalsArchive({
                         }}
                         className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--foreground)] hover:opacity-85"
                       >
-                        <span>Session {selectedYear}</span>
+                        <span>Programme {selectedYear}</span>
                         <X className="size-3 opacity-65" />
                       </button>
                     )}

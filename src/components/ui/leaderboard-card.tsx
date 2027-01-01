@@ -295,7 +295,7 @@ export function LeaderboardCard({
                   <span
                     className="size-1.5 rounded-full"
                     style={{ backgroundColor: div.hex }}
-                    title="Votre division actuelle"
+                    title="Ta division actuelle"
                   />
                 )}
               </button>
@@ -334,7 +334,7 @@ export function LeaderboardCard({
                   color: isLight ? "#12141a" : "#ffffff",
                 }}
               >
-                Votre division
+                Ta division
               </span>
             )}
           </div>
@@ -547,7 +547,7 @@ export function LeaderboardCard({
 
                 <p className="mt-3 max-w-full truncate px-1 text-center text-[12px] font-semibold">
                   {entry.userName.split(" ")[0]}
-                  {isMe ? " (Vous)" : ""}
+                  {isMe ? " (toi)" : ""}
                 </p>
                 <p
                   className={`mb-2.5 font-mono text-[11.5px] font-bold tabular-nums ${meta.labelColor}`}
@@ -736,7 +736,7 @@ export function LeaderboardCard({
                               color: isLight ? "#12141a" : "#ffffff",
                             }}
                           >
-                            Vous
+                            Toi
                           </span>
                         )}
                         {rowBadge && (

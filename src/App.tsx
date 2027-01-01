@@ -1,3 +1,4 @@
+import { onDemand, preloadScreens } from "./lib/onDemand.tsx";
 import { IS_CLOUD } from "./cloud/net";
 import { useLinkedCalendars } from "./cloud/LinkedCalendarBar.tsx";
 import { loadProfileIdentity } from "./lib/profileIdentity.ts";
@@ -33,8 +34,6 @@ import AiStatus, {
   type AiStatusState,
   type AiWorkType,
 } from "./components/AiStatus";
-import { AnalyticsDashboard } from "./components/AnalyticsDashboard";
-import { AnnalsArchive } from "./components/AnnalsArchive";
 import { OfflineSyncCapsule } from "./components/OfflineSyncCapsule";
 import {
   enqueueOfflineAction,
@@ -42,46 +41,23 @@ import {
   isCurrentlyOffline,
   OFFLINE_XP_FLUSH_EVENT,
 } from "./lib/offlineSyncQueue";
-import { CameraScannerModal } from "./components/CameraScannerModal";
-import { MediaAnalysisModal } from "./components/MediaAnalysisModal";
-import { MathFormulaModal } from "./components/ui/MathFormulaModal";
 import {
   CHAT_SUGGESTIONS,
   ChatSuggestionsBar,
   type ChatSuggestionItem,
   type SuggestionId,
 } from "./components/ChatSuggestionsBar";
-import { FlashcardDeckPreviewModal } from "./components/FlashcardDeckPreviewModal";
-import { QuizPreviewModal } from "./components/QuizPreviewModal";
-import { FichePreviewModal } from "./components/FichePreviewModal";
-import {
-  FLASHCARD_QA_STYLE_LABELS,
-  FlashcardsAiConfigurator,
-  type FlashcardsAiConfigPayload,
-  type FlashcardsAiPreset,
-} from "./components/FlashcardsAiConfigurator";
-import {
-  QuizAiConfigurator,
-  type QuizAiConfigPayload,
-  type QuizAiPreset,
-} from "./components/QuizAiConfigurator";
-import {
-  FICHE_SECTION_LABELS,
-  FicheAiConfigurator,
-  type FicheAiConfigPayload,
-  type FicheAiPreset,
-} from "./components/FicheAiConfigurator";
-import {
-  SummaryAiConfigurator,
-  type SummaryAiConfigPayload,
-} from "./components/SummaryAiConfigurator";
+import { FLASHCARD_QA_STYLE_LABELS, type FlashcardsAiConfigPayload, type FlashcardsAiPreset } from "./components/FlashcardsAiConfigurator";
+import { type QuizAiConfigPayload, type QuizAiPreset } from "./components/QuizAiConfigurator";
+import { FICHE_SECTION_LABELS, type FicheAiConfigPayload, type FicheAiPreset } from "./components/FicheAiConfigurator";
+import { type SummaryAiConfigPayload } from "./components/SummaryAiConfigurator";
 import {
   autoAnnotateFlashcardDeck,
   autoAnnotateRevisionSheet,
   buildAnnotationPromptInstructions,
   buildEffectiveMarkerSettings,
 } from "./lib/autoAnnotate";
-import { LearningSpace, type LearningZoneId } from "./components/LearningSpace";
+import { type LearningZoneId } from "./components/LearningSpace";
 import {
   estimateQuizDurationMinutes,
   LEARNING_EXERCISE_LABELS,
@@ -94,7 +70,6 @@ import {
   type QuizQuestionItem,
   type RevisionSheet,
 } from "./types/learningSpace";
-import { DocumentDownloadModal } from "./components/DocumentDownloadModal";
 import { FileCard, type FormatFileProps } from "./components/ui/file-card-collections";
 import {
   inferFormatFileFromName,
@@ -129,16 +104,10 @@ import {
   type WorkspacePageId,
 } from "./components/SectionEmptyPage";
 import { SessionHistory } from "./components/SessionHistory";
-import { ShareResponseModal } from "./components/ShareResponseModal";
 import { ScientificMarkdown } from "./components/ScientificMarkdown";
-import { SharedResponsePage } from "./components/SharedResponsePage";
 import { StreamingText } from "./components/StreamingText";
 import { ScienceTableauSuggestion } from "./components/science/ScienceTableauSuggestion";
-import {
-  TableauWorkspace,
-  type TableauSeedPayload,
-} from "./components/TableauWorkspace";
-import { ProgressionSpace } from "./components/ProgressionSpace";
+import { type TableauSeedPayload } from "./components/TableauWorkspace";
 import {
   computeLevelMetrics,
   recordDailyCheckIn,
@@ -146,10 +115,7 @@ import {
   syncProgressionDivisionWithXp,
 } from "./lib/progressionStore";
 import { compileWhiteboardFromStream } from "./lib/whiteboard/whiteboard-compiler";
-import {
-  FullscreenPdfWorkspace,
-  type PdfFlashcardTriggerPayload,
-} from "./components/FullscreenPdfWorkspace";
+import { type PdfFlashcardTriggerPayload } from "./components/FullscreenPdfWorkspace";
 import { SelectionExplainTooltip } from "./components/SelectionExplainTooltip";
 import { VoiceStatusToastHost } from "./components/VoiceStatusToastHost";
 import {
@@ -170,27 +136,14 @@ import {
   loadPdfDiscussions,
   type PdfDiscussionThread,
 } from "./types/pdfChatHistory";
-import { ProfileSettingsPage } from "./components/ProfileSettingsPage";
-import {
-  SubjectsManager,
-  addCourseDocumentToSubject,
-  type SubjectFolder,
-} from "./components/SubjectsManager";
+import { addCourseDocumentToSubject, type SubjectFolder } from "./lib/subjectsStore.ts";
 import { CourseDesignCard } from "./components/ui/course-design-cards";
-import {
-  CalendarDemo,
-  CALENDAR_STORAGE_KEY,
-  hydrateCalendarEvents,
-  ScheduleSlotChatBubble,
-  serializeCalendarEvents,
-  type CalendarData,
-  type CalendarEvent,
-} from "./components/ui/fullscreen-calendar";
+import { CALENDAR_STORAGE_KEY, hydrateCalendarEvents, serializeCalendarEvents, type CalendarData, type CalendarEvent } from "./lib/calendarData.ts";
+import { ScheduleSlotChatBubble } from "./components/ui/schedule-slot-bubble.tsx";
 import {
   type PomodoroActivationRequest,
   type PomodoroRound,
 } from "./components/ui/crestly-pomodoro";
-import { OverviewWidgetsDashboard } from "./components/OverviewWidgetsDashboard";
 import { ChatMoodRimLayer } from "./components/ChatMoodRimLayer";
 import { GlobalPomodoroExperience } from "./components/ConcentrationOverlayAndBubble";
 import {
@@ -199,20 +152,11 @@ import {
   setPomodoroConcentrationOpen,
 } from "./lib/pomodoroStore";
 import {
-  SlotWizardBubble,
-  TaskWizardBubble,
-  TimerWizardBubble,
-} from "./components/QuickCreationWizards";
-import {
   GlyphMoundComposerLayer,
   type ComposerVoiceMode,
 } from "./components/ui/glyph-mound-voice-input";
-import {
-  DEFAULT_KANBAN_CARDS,
-  DEFAULT_KANBAN_COLUMNS,
-  KanbanBoard,
-  type KanbanCard,
-} from "./components/ui/kanban-board";
+import type { KanbanCard } from "./components/ui/kanban-board";
+import { DEFAULT_KANBAN_CARDS, DEFAULT_KANBAN_COLUMNS } from "./lib/kanbanDefaults.ts";
 import { consumeChatStream } from "./lib/chatStream";
 import {
   type AttachedFile,
@@ -257,6 +201,34 @@ import {
   OPEN_IN_TABLEAU_EVENT,
   type OpenInTableauDetail,
 } from "./lib/pedagogicalEngine";
+
+const AnalyticsDashboard = onDemand(() => import("./components/AnalyticsDashboard"), "AnalyticsDashboard");
+const AnnalsArchive = onDemand(() => import("./components/AnnalsArchive"), "AnnalsArchive");
+const CameraScannerModal = onDemand(() => import("./components/CameraScannerModal"), "CameraScannerModal");
+const MediaAnalysisModal = onDemand(() => import("./components/MediaAnalysisModal"), "MediaAnalysisModal", { preload: false });
+const MathFormulaModal = onDemand(() => import("./components/ui/MathFormulaModal"), "MathFormulaModal", { preload: false });
+const FlashcardDeckPreviewModal = onDemand(() => import("./components/FlashcardDeckPreviewModal"), "FlashcardDeckPreviewModal");
+const QuizPreviewModal = onDemand(() => import("./components/QuizPreviewModal"), "QuizPreviewModal");
+const FichePreviewModal = onDemand(() => import("./components/FichePreviewModal"), "FichePreviewModal");
+const FlashcardsAiConfigurator = onDemand(() => import("./components/FlashcardsAiConfigurator"), "FlashcardsAiConfigurator");
+const QuizAiConfigurator = onDemand(() => import("./components/QuizAiConfigurator"), "QuizAiConfigurator");
+const FicheAiConfigurator = onDemand(() => import("./components/FicheAiConfigurator"), "FicheAiConfigurator");
+const SummaryAiConfigurator = onDemand(() => import("./components/SummaryAiConfigurator"), "SummaryAiConfigurator");
+const LearningSpace = onDemand(() => import("./components/LearningSpace"), "LearningSpace");
+const DocumentDownloadModal = onDemand(() => import("./components/DocumentDownloadModal"), "DocumentDownloadModal");
+const ShareResponseModal = onDemand(() => import("./components/ShareResponseModal"), "ShareResponseModal", { preload: false });
+const SharedResponsePage = onDemand(() => import("./components/SharedResponsePage"), "SharedResponsePage", { preload: false });
+const TableauWorkspace = onDemand(() => import("./components/TableauWorkspace"), "TableauWorkspace");
+const ProgressionSpace = onDemand(() => import("./components/ProgressionSpace"), "ProgressionSpace");
+const FullscreenPdfWorkspace = onDemand(() => import("./components/FullscreenPdfWorkspace"), "FullscreenPdfWorkspace", { preload: false });
+const ProfileSettingsPage = onDemand(() => import("./components/ProfileSettingsPage"), "ProfileSettingsPage");
+const SubjectsManager = onDemand(() => import("./components/SubjectsManager"), "SubjectsManager");
+const CalendarDemo = onDemand(() => import("./components/ui/fullscreen-calendar"), "CalendarDemo");
+const OverviewWidgetsDashboard = onDemand(() => import("./components/OverviewWidgetsDashboard"), "OverviewWidgetsDashboard");
+const SlotWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "SlotWizardBubble");
+const TaskWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "TaskWizardBubble");
+const TimerWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "TimerWizardBubble");
+const KanbanBoard = onDemand(() => import("./components/ui/kanban-board"), "KanbanBoard");
 
 const FLASHCARD_SUBJECT_COLOR_HEX: Record<CourseCardColorClass, string> = {
   blue: "#38bdf8",
@@ -4141,7 +4113,7 @@ export default function App() {
         targetSessionId,
         assistantMsgId,
         {
-          text: `Le quiz **${newQuiz.title}** (${parsedQuestions.length} questions · ~${newQuiz.durationMinutes} min) a été créé et enregistré dans votre **Espace d'apprentissage → Quizz**.`,
+          text: `Le quiz **${newQuiz.title}** (${parsedQuestions.length} questions · ~${newQuiz.durationMinutes} min) a été créé et enregistré dans ton **Espace d'apprentissage → Quizz**.`,
           statusState: "done",
           statusDetail: undefined,
           elapsed,
@@ -4335,7 +4307,7 @@ export default function App() {
         {
           text: `La fiche **${newSheet.title}** (${newSheet.sections.length} section${
             newSheet.sections.length > 1 ? "s" : ""
-          }) a été générée et enregistrée dans votre **Espace d'apprentissage → Fiche**.`,
+          }) a été générée et enregistrée dans ton **Espace d'apprentissage → Fiche**.`,
           statusState: "done",
           statusDetail: undefined,
           elapsed,
@@ -5578,6 +5550,8 @@ export default function App() {
     [messages]
   );
 
+  useEffect(preloadScreens, []);
+
   const linkedCalendars = useLinkedCalendars(calendarData, setCalendarData, activePage === "schedule");
 
   const { level, xpIntoLevel, xpForNextLevel, xpProgressPercent } =
@@ -6258,8 +6232,8 @@ export default function App() {
                     }
                   >
                     {voiceCaptureMode === "assistant"
-                      ? "Parlez à l'assistant…"
-                      : "Parlez maintenant…"}
+                      ? "Parle à l'assistant…"
+                      : "Parle maintenant…"}
                   </span>
                 ) : (
                   <p className="m-0 whitespace-pre-wrap">
@@ -6471,7 +6445,7 @@ export default function App() {
                     isAiSpeaking
                       ? "Couper la réponse vocale"
                       : isRecording && voiceCaptureMode === "assistant"
-                        ? "Envoyer votre question vocale"
+                        ? "Envoyer ta question vocale"
                         : "Parler à l'assistant (réponse à l'oral)"
                   }
                   title={
@@ -6479,8 +6453,8 @@ export default function App() {
                       ? "Réponse vocale en cours · Cliquer pour couper"
                       : isRecording && voiceCaptureMode === "assistant"
                         ? assistantFollowUpSecLeft !== null
-                          ? `À l'écoute (${assistantFollowUpSecLeft} s pour continuer) · Parlez ou cliquez pour arrêter`
-                          : "À l'écoute · Parlez puis faites une pause (ou cliquez pour envoyer)"
+                          ? `À l'écoute (${assistantFollowUpSecLeft} s pour continuer) · Parle ou clique pour arrêter`
+                          : "À l'écoute · Parle puis fais une pause (ou clique pour envoyer)"
                         : "Assistant vocal direct dans le chat"
                   }
                   style={
@@ -6859,7 +6833,7 @@ export default function App() {
                     void handleSubmit();
                   }
                 }}
-                placeholder="Rédigez votre message complet… (Entrée : à la ligne · Ctrl + Entrée : envoyer)"
+                placeholder="Rédige ton message complet… (Entrée : à la ligne · Ctrl + Entrée : envoyer)"
                 aria-label="Zone de rédaction grand écran"
                 className={`no-scrollbar relative z-10 flex-1 w-full resize-none bg-transparent text-[15px] leading-7 focus:outline-none ${
                   isLight

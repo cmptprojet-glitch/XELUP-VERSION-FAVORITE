@@ -107,7 +107,7 @@ export async function requestMicrophonePermission(): Promise<PermissionRequestRe
       kind: "microphone",
       state,
       error: denied
-        ? "Autorisation microphone refusée. Vous pouvez la réactiver dans les réglages du navigateur."
+        ? "Autorisation microphone refusée. Tu peux la réactiver dans les réglages du navigateur."
         : name === "NotFoundError"
           ? "Aucun microphone détecté sur cet appareil."
           : "Impossible d'activer le microphone pour le moment.",
@@ -139,7 +139,7 @@ export async function requestCameraPermission(): Promise<PermissionRequestResult
       kind: "camera",
       state,
       error: denied
-        ? "Autorisation caméra refusée. Vous pouvez la réactiver dans les réglages du navigateur."
+        ? "Autorisation caméra refusée. Tu peux la réactiver dans les réglages du navigateur."
         : name === "NotFoundError"
           ? "Aucune caméra détectée sur cet appareil."
           : "Impossible d'activer la caméra pour le moment.",
@@ -168,7 +168,7 @@ export async function requestNotificationPermission(): Promise<PermissionRequest
       state,
       error:
         state === "denied"
-          ? "Autorisation des notifications refusée. Vous pouvez la réactiver dans les réglages du navigateur."
+          ? "Autorisation des notifications refusée. Tu peux la réactiver dans les réglages du navigateur."
           : undefined,
     };
   } catch {

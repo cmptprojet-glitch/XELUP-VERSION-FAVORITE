@@ -361,7 +361,7 @@ export function VerificationSteps({
       const guard = registerToggleAttempt(ledger, step.id);
       if (guard.blockedSeconds > 0 && guard.nextLedger === ledger) {
         showFeedback(
-          `Anti-triche : patientez ${guard.blockedSeconds}s`,
+          `Anti-triche : patiente ${guard.blockedSeconds}s`,
           "warn"
         );
         return;
@@ -904,7 +904,7 @@ export function VerificationSteps({
               </span>
             ) : (
               <span className="truncate text-[10.5px] text-[var(--foreground-faint)]">
-                Ajoutez une tâche
+                Ajoute une tâche
               </span>
             )}
           </div>

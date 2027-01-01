@@ -131,7 +131,7 @@ export const TasksModal: React.FC<TasksModalProps> = ({
             <div className="no-scrollbar flex-1 space-y-2 overflow-y-auto">
               {tasks.length === 0 ? (
                 <p className="py-8 text-center text-xs text-white/45">
-                  Aucune tâche enregistrée. Ajoutez un objectif pour gagner de
+                  Aucune tâche enregistrée. Ajoute un objectif pour gagner de
                   l&apos;XP.
                 </p>
               ) : (

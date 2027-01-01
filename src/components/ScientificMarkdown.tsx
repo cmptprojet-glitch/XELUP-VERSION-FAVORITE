@@ -1,5 +1,6 @@
 "use client";
 
+import { onDemand } from "../lib/onDemand.tsx";
 import React, { useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -13,20 +14,6 @@ import {
   repairInlineLatexAndMarksOffline,
 } from "../lib/offlineDocFormatter";
 import { Check, Copy } from "lucide-react";
-import { AtomBohrCard } from "./science/AtomBohrCard";
-import { DnaStrandCard } from "./science/DnaStrandCard";
-import { MathPlotCard } from "./science/MathPlotCard";
-import { MermaidDiagramCard } from "./science/MermaidDiagramCard";
-import { MoleculeCard } from "./science/MoleculeCard";
-import { Molecule3DCard } from "./science/Molecule3DCard";
-import { PlotlySciCard } from "./science/PlotlySciCard";
-import { BioNetworkCard } from "./science/BioNetworkCard";
-import { InteractiveGeometryCard } from "./science/InteractiveGeometryCard";
-import { JSXGraphStudio } from "./science/JSXGraphStudio";
-import { CircuitOpticsCard } from "./science/CircuitOpticsCard";
-import { LewisStructureCard } from "./science/LewisStructureCard";
-import { PhysicsChemSchemaCard } from "./science/PhysicsChemSchemaCard";
-import { TrigShapesCard } from "./science/TrigShapesCard";
 import { ScienceTableauSuggestion } from "./science/ScienceTableauSuggestion";
 import {
   Mark,
@@ -38,6 +25,26 @@ import {
   useMarkerSettings,
   type MarkerRoleKey,
 } from "../types/markerSettings";
+
+// Chaque schéma n'est téléchargé que s'il y en a un dans la réponse.
+const CARD = {
+  preload: false,
+  fallback: <div className="xelup-glow my-4 h-40 w-full rounded-2xl bg-[var(--surface-subtle)]" aria-label="Schéma en préparation" />,
+};
+const AtomBohrCard = onDemand(() => import("./science/AtomBohrCard"), "AtomBohrCard", CARD);
+const DnaStrandCard = onDemand(() => import("./science/DnaStrandCard"), "DnaStrandCard", CARD);
+const MathPlotCard = onDemand(() => import("./science/MathPlotCard"), "MathPlotCard", CARD);
+const MermaidDiagramCard = onDemand(() => import("./science/MermaidDiagramCard"), "MermaidDiagramCard", CARD);
+const MoleculeCard = onDemand(() => import("./science/MoleculeCard"), "MoleculeCard", CARD);
+const Molecule3DCard = onDemand(() => import("./science/Molecule3DCard"), "Molecule3DCard", CARD);
+const PlotlySciCard = onDemand(() => import("./science/PlotlySciCard"), "PlotlySciCard", CARD);
+const BioNetworkCard = onDemand(() => import("./science/BioNetworkCard"), "BioNetworkCard", CARD);
+const InteractiveGeometryCard = onDemand(() => import("./science/InteractiveGeometryCard"), "InteractiveGeometryCard", CARD);
+const JSXGraphStudio = onDemand(() => import("./science/JSXGraphStudio"), "JSXGraphStudio", CARD);
+const CircuitOpticsCard = onDemand(() => import("./science/CircuitOpticsCard"), "CircuitOpticsCard", CARD);
+const LewisStructureCard = onDemand(() => import("./science/LewisStructureCard"), "LewisStructureCard", CARD);
+const PhysicsChemSchemaCard = onDemand(() => import("./science/PhysicsChemSchemaCard"), "PhysicsChemSchemaCard", CARD);
+const TrigShapesCard = onDemand(() => import("./science/TrigShapesCard"), "TrigShapesCard", CARD);
 
 const VISUAL_LANGUAGES = new Set([
   "atom",

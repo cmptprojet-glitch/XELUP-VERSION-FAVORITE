@@ -613,7 +613,7 @@ function PDFViewerFallbackShell({
                 Importer un document PDF
               </div>
               <div className="text-xs">
-                Utilisez le menu en haut à droite pour ouvrir un fichier PDF local.
+                Utilise le menu en haut à droite pour ouvrir un fichier PDF local.
               </div>
             </div>
           </div>

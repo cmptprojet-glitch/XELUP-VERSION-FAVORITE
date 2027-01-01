@@ -102,7 +102,7 @@ export const DocumentDownloadModal: React.FC<DocumentDownloadModalProps> = ({
         {/* Context-Adapted FileCard Grid */}
         <div className="space-y-3">
           <p className="text-xs text-[var(--foreground-muted)]">
-            Choisissez le format adapté à ce contenu pour lancer le téléchargement :
+            Choisis le format adapté à ce contenu pour lancer le téléchargement :
           </p>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">

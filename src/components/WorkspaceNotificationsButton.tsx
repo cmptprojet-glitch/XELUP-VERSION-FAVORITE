@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { NotificationBell } from "./ui/notification-bell";
 import { type KanbanCard } from "./ui/kanban-board";
-import { type CalendarData } from "./ui/fullscreen-calendar";
+import { type CalendarData } from "../lib/calendarData.ts";
 import { type SidebarNavId } from "./SafelightSidebar";
 import type { SidebarThemePresetId } from "../types/sidebarTheme";
 import {

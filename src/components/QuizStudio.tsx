@@ -50,7 +50,7 @@ import {
   resolveCardColorClassFromSubjects,
   resolveSubjectAccentHex,
 } from "../types/flashcards";
-import { loadSubjects } from "./SubjectsManager";
+import { loadSubjects } from "../lib/subjectsStore.ts";
 import { ScientificMarkdown } from "./ScientificMarkdown";
 import { CourseDesignCard } from "./ui/course-design-cards";
 import {
@@ -881,7 +881,7 @@ export function QuizStudio({
   const handleGenerateAiQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiSourceText.trim() && !aiChapter.trim()) {
-      setAiError("Indiquez un sujet ou collez vos notes de cours.");
+      setAiError("Indique un sujet ou colle tes notes de cours.");
       return;
     }
     setAiLoading(true);
@@ -1172,9 +1172,9 @@ export function QuizStudio({
 
                   {illusionsCount > 0 && (
                     <p className="max-w-md text-xs leading-relaxed text-[var(--foreground-muted)]">
-                      Vous avez coché « Sûr » sur {illusionsCount} réponse
+                      Tu as coché « Sûr » sur {illusionsCount} réponse
                       {illusionsCount > 1 ? "s" : ""} fausse
-                      {illusionsCount > 1 ? "s" : ""}. Rejouez ces notions ciblées pour corriger vos réflexes d&apos;examen.
+                      {illusionsCount > 1 ? "s" : ""}. Rejoue ces notions ciblées pour corriger tes réflexes d&apos;examen.
                     </p>
                   )}
 
@@ -1647,7 +1647,7 @@ export function QuizStudio({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleValidateQuestion();
                     }}
-                    placeholder="Saisissez votre réponse..."
+                    placeholder="Saisis ta réponse..."
                     className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3 text-sm text-[var(--foreground)] focus:outline-none"
                   />
                 )}
@@ -1656,7 +1656,7 @@ export function QuizStudio({
                 {!submittedCurrent && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3.5 py-2.5">
                     <span className="text-xs font-medium text-[var(--foreground-muted)]">
-                      Votre degré de certitude avant validation :
+                      Ton degré de certitude avant validation :
                     </span>
                     <div
                       role="group"
@@ -1820,7 +1820,7 @@ export function QuizStudio({
                               inline
                               content={
                                 currentQuestion.trap ||
-                                "Vérifiez toujours les hypothèses d'application, les unités, le signe et les cas limites avant de valider votre réponse."
+                                "Vérifie toujours les hypothèses d'application, les unités, le signe et les cas limites avant de valider ta réponse."
                               }
                             />
                           </div>
@@ -2726,7 +2726,7 @@ export function QuizStudio({
                               placeholder={
                                 qType === "cloze"
                                   ? "Phrase avec {{mots}} à trouver entre doubles accolades…"
-                                  : "Rédigez clairement la question…"
+                                  : "Rédige clairement la question…"
                               }
                               className={`w-full resize-y rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed focus:outline-none ${
                                 isLight
@@ -3463,7 +3463,7 @@ export function QuizStudio({
                 rows={4}
                 value={aiSourceText}
                 onChange={(e) => setAiSourceText(e.target.value)}
-                placeholder="Collez un passage de cours ou précisez les notions à tester..."
+                placeholder="Colle un passage de cours ou précise les notions à tester..."
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-2 text-xs"
               />
             </div>
@@ -3517,7 +3517,7 @@ export function QuizStudio({
         open={mathVocabOpen}
         accentHex={themeHex}
         insertButtonLabel={
-          creatingQuiz && mathQuizTarget ? "Insérer" : "Copier la formule"
+          creatingQuiz && mathQuizTarget ? "Insèrer" : "Copier la formule"
         }
         onClose={() => setMathVocabOpen(false)}
         onInsert={(latexVal, displayModeVal) => {

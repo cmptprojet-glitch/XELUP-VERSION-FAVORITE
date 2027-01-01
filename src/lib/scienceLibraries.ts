@@ -1,8 +1,6 @@
 import katex from "katex";
 import "katex/contrib/mhchem";
 import "katex/dist/katex.min.css";
-import SmilesDrawer from "smiles-drawer";
-import * as math from "mathjs";
 
 /**
  * Bibliothèques scientifiques unifiées (Mathématiques, Physique & Chimie)
@@ -481,4 +479,4 @@ export function sanitizeTopologicalSmiles(raw: string): string {
     .trim();
 }
 
-export { katex, math, SmilesDrawer };
+export { katex };
