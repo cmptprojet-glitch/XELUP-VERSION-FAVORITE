@@ -1,4 +1,5 @@
 export type AnnalLevel =
+  | "Première"
   | "Terminale · Bac"
   | "CPGE · Concours"
   | "PASS / LAS"
@@ -30,6 +31,7 @@ export interface AnnalResource {
 }
 
 export const ANNAL_LEVELS: AnnalLevel[] = [
+  "Première",
   "Terminale · Bac",
   "CPGE · Concours",
   "PASS / LAS",
@@ -53,27 +55,18 @@ export const ANNAL_SUBJECTS: string[] = [
   "Langues vivantes",
 ];
 
-export const ANNAL_UNIVERSITIES: string[] = [
-  "Académie de Paris",
-  "Académie de Lyon",
-  "Concours X-ENS / Centrale",
-  "Concours Mines-Ponts",
-  "Université Paris Cité PASS",
-  "Sorbonne Université",
-];
-
-export const ANNAL_YEARS: number[] = [2025, 2024, 2023, 2022];
-
 export const ANNALS_SAVED_STORAGE_KEY = "xelup_annals_saved_v1";
 export const ANNALS_GENERATED_STORAGE_KEY = "xelup_annals_generated_v1";
 
+// Sujets écrits pour XELUP dans l'esprit des épreuves : ce ne sont pas des sujets officiels,
+// et l'écran des annales le dit.
 export const ANNALS_CATALOG: AnnalResource[] = [
   {
     id: "ann-math-2025-bac-suites",
-    title: "Suites imbriquées, logarithme et théorème des gendarmes",
+    title: "Suite récurrente et logarithme : variations, limite et encadrement",
     level: "Terminale · Bac",
     year: 2025,
-    university: "Académie de Paris",
+    university: "Type bac",
     subject: "Mathématiques",
     difficulty: "Avancé",
     resourceType: "exam",
@@ -92,7 +85,7 @@ Ainsi $f$ est croissante sur $[1, +\\infty[$ et $u_{n+1} = f(u_n) \\ge f(1) = \\
 ### 2. Convergence et point fixe
 Comme $f$ est croissante et que $u_1 = 1 + \\ln(3/2) \\approx 1{,}405 < u_0 = 2$, on montre aisément par récurrence que $(u_n)$ est décroissante. Minorée par $1$, elle converge vers $\\ell \\in [1, 2]$ vérifiant $f(\\ell) = \\ell$, soit :
 $$\\frac{1}{2}\\ell = \\ln\\left(1 + \\frac{1}{\\ell}\\right)$$
-En testant $g(\\ell) = \\frac{\\ell}{2} - \\ln(1 + 1/\\ell)$, on trouve $g(1{,}12) \\approx -0{,}078 < 0$ et $g(1{,}25) \\approx +0{,}038 > 0$, donc $\\ell \\approx 1{,}19$.`,
+On pose $g(x) = \\frac{x}{2} - \\ln\\left(1 + \\frac{1}{x}\\right)$, continue et strictement croissante sur $[1, 2]$. La calculatrice donne $g(1{,}20) \\approx -0{,}006 < 0$ et $g(1{,}21) \\approx +0{,}003 > 0$. D'après le théorème des valeurs intermédiaires, $1{,}20 < \\ell < 1{,}21$ (soit $\\ell \\approx 1{,}207$).`,
     method: `1. Toujours calculer $f(1)$ lorsqu'une récurrence porte sur $u_n \\ge 1$ et vérifier la monotonie de $f$ sur $[1, +\\infty[$ avant d'appliquer l'inégalité à $u_n$.
 2. Pour le sens de variation d'une suite récurrente $u_{n+1} = f(u_n)$ avec $f$ croissante, comparer uniquement $u_1$ et $u_0$ puis propager par récurrence.
 3. Utiliser le théorème de la limite monotone puis le théorème des valeurs intermédiaires sur $g(x) = f(x) - x$.`,
@@ -107,7 +100,7 @@ En testant $g(\\ell) = \\frac{\\ell}{2} - \\ln(1 + 1/\\ell)$, on trouve $g(1{,}1
     title: "Réduction d'endomorphismes nilpotents et commutant",
     level: "CPGE · Concours",
     year: 2024,
-    university: "Concours X-ENS / Centrale",
+    university: "Type concours",
     subject: "Mathématiques",
     difficulty: "Élite",
     resourceType: "exercise",
@@ -142,7 +135,7 @@ La famille $(\\mathrm{id}_E, u, \\dots, u^{n-1})$ est libre (appliquée à $x_0$
     title: "Contrôle qualité d'un vinaigre par titrage conductimétrique et pH-métrique",
     level: "Terminale · Bac",
     year: 2025,
-    university: "Académie de Lyon",
+    university: "Type bac",
     subject: "Physique-Chimie",
     difficulty: "Fondamental",
     resourceType: "exam",
@@ -180,7 +173,7 @@ Degré $= \\frac{8{,}04}{101} \\times 100 \\approx 7{,}96\\,^\\circ \\approx 8{,
     title: "Thermodynamique chimique & Équilibres enzymatiques (PASS)",
     level: "PASS / LAS",
     year: 2024,
-    university: "Université Paris Cité PASS",
+    university: "Type PASS / LAS",
     subject: "Physique-Chimie",
     difficulty: "Avancé",
     resourceType: "exercise",
@@ -214,7 +207,7 @@ Par additivité des enthalpies libres, $\\Delta_r G^{\\circ'}_{\\text{couplée}}
     title: "Biologie moléculaire : Régulation de l'opéron lactose & Épigénétique",
     level: "PASS / LAS",
     year: 2025,
-    university: "Université Paris Cité PASS",
+    university: "Type PASS / LAS",
     subject: "SVT & Biologie",
     difficulty: "Avancé",
     resourceType: "exam",
@@ -241,9 +234,9 @@ Par additivité des enthalpies libres, $\\Delta_r G^{\\circ'}_{\\text{couplée}}
   {
     id: "ann-svt-2024-bac-immunologie",
     title: "Réponse immunitaire adaptative et vaccination à ARNm",
-    level: "Terminale · Bac",
+    level: "Première",
     year: 2024,
-    university: "Académie de Paris",
+    university: "Type bac",
     subject: "SVT & Biologie",
     difficulty: "Fondamental",
     resourceType: "exercise",
@@ -270,7 +263,7 @@ Lors du premier contact, des **LB et LT mémoire** à longue durée de vie sont 
     title: "Dissertation : La liberté consiste-t-elle à n'obéir qu'à soi-même ?",
     level: "Terminale · Bac",
     year: 2025,
-    university: "Académie de Paris",
+    university: "Type bac",
     subject: "Philosophie",
     difficulty: "Avancé",
     resourceType: "exam",
@@ -301,7 +294,7 @@ Obéir suppose une subordination à une règle, ce qui semble contredire la déf
     title: "Explication de texte : Popper — Réfutabilité et démarche scientifique",
     level: "Licence",
     year: 2024,
-    university: "Sorbonne Université",
+    university: "Type licence",
     subject: "Philosophie",
     difficulty: "Intermédiaire",
     resourceType: "exercise",
@@ -320,9 +313,9 @@ Obéir suppose une subordination à une règle, ce qui semble contredire la déf
   {
     id: "ann-litt-2025-bac-commentaire",
     title: "Commentaire composé : Baudelaire — Spleen et Idéal (Les Fleurs du Mal)",
-    level: "Terminale · Bac",
+    level: "Première",
     year: 2025,
-    university: "Académie de Paris",
+    university: "Type bac",
     subject: "Littérature & Français",
     difficulty: "Intermédiaire",
     resourceType: "exam",
@@ -343,7 +336,7 @@ Obéir suppose une subordination à une règle, ce qui semble contredire la déf
     title: "Composition : Les recompositions géopolitiques depuis 1991",
     level: "Terminale · Bac",
     year: 2025,
-    university: "Académie de Paris",
+    university: "Type bac",
     subject: "Histoire-Géographie",
     difficulty: "Intermédiaire",
     resourceType: "exam",
@@ -364,7 +357,7 @@ Obéir suppose une subordination à une règle, ce qui semble contredire la déf
     title: "Synthèse & Essai C1 (Anglais) : AI Ethics & Democratic Governance",
     level: "CPGE · Concours",
     year: 2025,
-    university: "Concours X-ENS / Centrale",
+    university: "Type concours",
     subject: "Langues vivantes",
     difficulty: "Élite",
     resourceType: "exercise",
@@ -395,7 +388,7 @@ export function loadSavedAnnalIds(): string[] {
   } catch {
     // ignore
   }
-  return ["ann-math-2025-bac-suites", "ann-phys-2024-pass-thermo"];
+  return [];
 }
 
 export function saveSavedAnnalIds(ids: string[]): void {

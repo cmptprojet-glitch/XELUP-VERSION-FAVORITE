@@ -1321,7 +1321,7 @@ export function LensBarChart({
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-[var(--an-text)]">
             <span className="truncate">{title}</span>
-            <InfoDot text="Survolez ou cliquez sur une colonne pour inspecter le détail." />
+            <InfoDot text="Survole ou clique sur une colonne pour inspecter le détail." />
           </h2>
           <p className="an-faint mt-0.5 truncate text-[12px]">{subtitle}</p>
         </div>
@@ -1376,7 +1376,7 @@ export function LensBarChart({
           <div
             ref={colsRef}
             role="group"
-            aria-label={`${title}. Utilisez les flèches pour parcourir chaque colonne.`}
+            aria-label={`${title}. Utilise les flèches pour parcourir chaque colonne.`}
             style={{ gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }}
             className="absolute inset-y-0 left-9 right-0 grid"
             onPointerMove={(e) => {
@@ -1548,7 +1548,7 @@ export function HorizontalRankedBars({
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-[var(--an-text)]">
             {title}
-            <InfoDot text="Classement interactif basé sur vos chapitres, sessions de focus et ressources par matière." />
+            <InfoDot text="Classement interactif basé sur tes chapitres, sessions de focus et ressources par matière." />
           </h2>
           <p className="an-faint mt-0.5 text-[12px]">{subtitle}</p>
         </div>
@@ -1748,7 +1748,7 @@ export function KanbanPipelineFlow({
       <header>
         <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-[var(--an-text)]">
           Flux du tableau Kanban
-          <InfoDot text="Avancement de vos tâches à travers les 3 étapes." />
+          <InfoDot text="Avancement de tes tâches à travers les 3 étapes." />
         </h2>
         <p className="an-faint mt-0.5 text-[12px]">
           {done} terminée(s) sur {adjustedBacklog + progress + done} tâches
@@ -1866,7 +1866,7 @@ export function AutomationPipelineCards({
           Automatisations déclenchées
         </h2>
         <p className="an-faint mt-0.5 text-[12px]">
-          Pipelines exécutés par l&apos;assistant sur votre espace
+          Pipelines exécutés par l&apos;assistant sur ton espace
         </p>
       </header>
 

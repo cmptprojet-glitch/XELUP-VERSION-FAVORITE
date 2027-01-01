@@ -52,7 +52,7 @@ export const DeleteFileConfirmModal: React.FC<DeleteFileConfirmModalProps> = ({
                 id="delete-file-confirm-title"
                 className="text-sm font-semibold text-[var(--foreground)]"
               >
-                Êtes-vous sûr de vouloir supprimer le fichier ?
+                Es-tu sûr de vouloir supprimer le fichier ?
               </h3>
               {fileName && (
                 <p className="mt-0.5 line-clamp-1 text-xs text-[var(--foreground-muted)]">

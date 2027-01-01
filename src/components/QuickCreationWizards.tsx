@@ -11,7 +11,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { loadSubjects } from "./SubjectsManager";
+import { loadSubjects } from "../lib/subjectsStore.ts";
 import {
   getThemeActionColors,
   type SidebarThemePalette,
@@ -264,7 +264,7 @@ export function TaskWizardBubble({
 
   const handleNext = () => {
     if (!title.trim()) {
-      setErrorMsg("Indiquez un titre pour la tâche avant de passer à l'échéance.");
+      setErrorMsg("Indique un titre pour la tâche avant de passer à l'échéance.");
       return;
     }
     setErrorMsg(null);
@@ -280,7 +280,7 @@ export function TaskWizardBubble({
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       setStep(1);
-      setErrorMsg("Indiquez un titre pour la tâche.");
+      setErrorMsg("Indique un titre pour la tâche.");
       return;
     }
     onCreateTask({
@@ -310,7 +310,7 @@ export function TaskWizardBubble({
         onClose={onClose}
         onStepClick={(s) => {
           if (s === 2 && !title.trim()) {
-            setErrorMsg("Indiquez d'abord le titre de la tâche.");
+            setErrorMsg("Indique d'abord le titre de la tâche.");
             return;
           }
           setErrorMsg(null);
@@ -575,7 +575,7 @@ export function SlotWizardBubble({
       return;
     }
     if (!date || !time) {
-      setErrorMsg("Veuillez renseigner la date et l'heure du créneau.");
+      setErrorMsg("Indique la date et l'heure du créneau.");
       return;
     }
     const cleanTitle = title.trim();
@@ -909,7 +909,7 @@ export function TimerWizardBubble({
           </div>
 
           <div className="space-y-1.5">
-            <label className={labelCls}>Que révisez-vous ? (optionnel)</label>
+            <label className={labelCls}>Que révises-tu ? (optionnel)</label>
             <input
               type="text"
               value={title}

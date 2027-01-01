@@ -977,7 +977,7 @@ export const PaperAnnotationLayer: React.FC<PaperAnnotationLayerProps> = ({
                 Supprimer l&apos;annotation
               </h3>
               <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--foreground-muted)]">
-                Êtes-vous sûr de vouloir supprimer l&apos;annotation ?
+                Es-tu sûr de vouloir supprimer l&apos;annotation ?
               </p>
               <div className="mt-5 flex items-center justify-end gap-2">
                 <button

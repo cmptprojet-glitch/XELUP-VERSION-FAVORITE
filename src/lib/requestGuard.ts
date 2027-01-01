@@ -390,12 +390,12 @@ function makeThrottledResponse(
 ): Response {
   const message =
     reason === "concurrent"
-      ? "Une autre analyse IA est déjà en cours. Patientez un instant."
+      ? "Une autre analyse IA est déjà en cours. Patiente un instant."
       : reason === "cooldown"
-        ? `Limite temporaire atteinte pour protéger le quota. Réessayez dans ${retryAfterSeconds}s.`
+        ? `Limite temporaire atteinte pour protéger le quota. Réessaie dans ${retryAfterSeconds}s.`
         : reason === "gap"
-          ? "Patientez un instant avant de relancer la requête."
-          : `Trop de requêtes envoyées récemment. Réessayez dans ${retryAfterSeconds}s.`;
+          ? "Patiente un instant avant de relancer la requête."
+          : `Trop de requêtes envoyées récemment. Réessaie dans ${retryAfterSeconds}s.`;
   return new Response(
     JSON.stringify({
       error: message,

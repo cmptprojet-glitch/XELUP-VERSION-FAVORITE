@@ -12,7 +12,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { loadSubjects, type SubjectFolder } from "./SubjectsManager";
+import { loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   getThemeActionColors,
   type SidebarThemePalette,
@@ -493,7 +493,7 @@ export function SummaryAiConfigurator({
               rows={6}
               value={topicNote}
               onChange={(e) => setTopicNote(e.target.value)}
-              placeholder="Collez un passage de cours, précisez les notions à synthétiser ou laissez vide pour résumer le document joint / les cours sélectionnés…"
+              placeholder="Colle un passage de cours, précise les notions à synthétiser ou laisse vide pour résumer le document joint / les cours sélectionnés…"
               style={{
                 borderColor: `rgba(${resolvedTheme.edgeCss}, 0.24)`,
               }}

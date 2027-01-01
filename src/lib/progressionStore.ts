@@ -229,8 +229,8 @@ export const LEVEL_RANKS: PointsLevelList[] = [
   {
     id: "beginner",
     key: "beginner",
-    name: "Beginner",
-    description: "Vos premiers pas et la découverte de votre rythme d'étude",
+    name: "Débutant",
+    description: "Tes premiers pas et la découverte de ton rythme d'étude",
     points: 0,
     iconType: "beginner",
     levelRange: "Niv. 1–5",
@@ -265,7 +265,7 @@ export const LEVEL_RANKS: PointsLevelList[] = [
     id: "intermediate",
     key: "intermediate",
     name: "Intermédiaire",
-    description: "Une maîtrise régulière de vos révisions et exercices",
+    description: "Une maîtrise régulière de tes révisions et exercices",
     points: 1800,
     iconType: "intermediate",
     levelRange: "Niv. 10–20",
@@ -967,7 +967,7 @@ export function buildLeaderboardRuns(params: {
     divisionId,
     totalXp,
     level,
-    currentUserName = "Vous",
+    currentUserName = "Toi",
   } = params;
   const division = getDivisionById(divisionId);
   const xpDerivedDivisionId = getDivisionForXp(totalXp).id;
@@ -1282,7 +1282,7 @@ export function computeUserMilestones(params: {
       id: "env-active-days",
       name: "Présence Durable",
       description:
-        "Cumulez des jours actifs dans l'application, même non consécutifs, pour faire évoluer ce badge.",
+        "Cumule des jours actifs dans l'application, même non consécutifs, pour faire évoluer ce badge.",
       environmentLabel: "Assiduité",
       trigger: "streak",
       currentValue: totalActiveDays,
@@ -1305,7 +1305,7 @@ export function computeUserMilestones(params: {
       id: "env-xp",
       name: "Stratège XP",
       description:
-        "Accumulez de l'expérience grâce à toutes vos sessions, quiz, flashcards et tâches.",
+        "Accumule de l'expérience grâce à toutes tes sessions, quiz, flashcards et tâches.",
       environmentLabel: "Expérience",
       trigger: "xp",
       currentValue: xp,
@@ -1328,7 +1328,7 @@ export function computeUserMilestones(params: {
       id: "env-levels",
       name: "Maître des Niveaux",
       description:
-        "Grimpez du rang Beginner jusqu'au sommet Éclairé (niveau 500).",
+        "Grimpe du rang Débutant jusqu'au sommet Éclairé (niveau 500).",
       environmentLabel: "Niveaux",
       trigger: "metric",
       currentValue: level,
@@ -1350,7 +1350,7 @@ export function computeUserMilestones(params: {
       id: "env-divisions",
       name: "Ascendant",
       description:
-        "Progressez dans les 5 divisions hebdomadaires du classement, de Bronze à Diamant.",
+        "Progresse dans les 5 divisions hebdomadaires du classement, de Bronze à Diamant.",
       environmentLabel: "Classement",
       trigger: "division",
       currentValue: divisionOrder,
@@ -1390,7 +1390,7 @@ export function computeUserMilestones(params: {
       id: "env-flashcards",
       name: "Mémoire Vive",
       description:
-        "Maîtrisez un nombre croissant de flashcards dans l'espace Apprentissage.",
+        "Maîtrise un nombre croissant de flashcards dans l'espace Apprentissage.",
       environmentLabel: "Flashcards",
       trigger: "flashcards",
       currentValue: masteredCards,
@@ -1411,7 +1411,7 @@ export function computeUserMilestones(params: {
       id: "env-quiz",
       name: "Esprit Vif",
       description:
-        "Complétez des quiz pour valider vos connaissances et débloquer les paliers supérieurs.",
+        "Complète des quiz pour valider tes connaissances et débloquer les paliers supérieurs.",
       environmentLabel: "Quiz",
       trigger: "quiz",
       currentValue: completedQuizzes,
@@ -1432,7 +1432,7 @@ export function computeUserMilestones(params: {
       id: "env-fiches",
       name: "Synthèse Claire",
       description:
-        "Rédigez et structurez vos fiches de révision pour ancrer les notions clés.",
+        "Rédige et structure tes fiches de révision pour ancrer les notions clés.",
       environmentLabel: "Fiches",
       trigger: "fiches",
       currentValue: fiches.length,
@@ -1453,7 +1453,7 @@ export function computeUserMilestones(params: {
       id: "env-sessions",
       name: "Curiosité Active",
       description:
-        "Lancez des sessions d'étude guidées avec l'assistant pour explorer chaque matière.",
+        "Lance des sessions d'étude guidées avec l'assistant pour explorer chaque matière.",
       environmentLabel: "Chat IA",
       trigger: "sessions",
       currentValue: sessions.length,

@@ -65,6 +65,23 @@ export function verifyAddressEmail(origin: string, token: string): EmailMessage 
   );
 }
 
+export function signInCodeEmail(code: string): EmailMessage {
+  const intro = `Ton code de connexion XELUP est ${code}.`;
+  const outro =
+    "Il fonctionne pendant 10 minutes. Ne le donne à personne. Si tu n'essaies pas de te connecter, change ton mot de passe.";
+  return {
+    subject: `${code} est ton code XELUP`,
+    text: `${intro}\n\n${outro}\n`,
+    html: `<!doctype html><html lang="fr"><body style="margin:0;padding:24px;background:#f5f5f5;font-family:Arial,sans-serif;color:#1a1a1a">
+<div style="max-width:480px;margin:0 auto;padding:28px;background:#ffffff;border-radius:16px">
+<p style="margin:0 0 20px;font-size:20px;font-weight:bold">XELUP</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Ton code de connexion :</p>
+<p style="margin:0 0 24px;font-size:32px;font-weight:bold;letter-spacing:6px">${escapeHtml(code)}</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#555555">${outro}</p>
+</div></body></html>`,
+  };
+}
+
 /** N'échoue jamais : un e-mail refusé est noté dans les journaux et ne bloque pas le compte. */
 export async function sendEmail(env: EmailEnv, to: string, mail: EmailMessage): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;

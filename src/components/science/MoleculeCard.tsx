@@ -1,9 +1,9 @@
 "use client";
 
+import SmilesDrawer from "smiles-drawer";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   sanitizeTopologicalSmiles,
-  SmilesDrawer,
 } from "../../lib/scienceLibraries";
 
 interface ParsedMolecule {

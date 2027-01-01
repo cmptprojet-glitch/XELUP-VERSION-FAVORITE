@@ -1,4 +1,5 @@
 import { autoAnnotateFlashcardDeck } from "../lib/autoAnnotate";
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 
 export type FlashcardType =
   | "qa"
@@ -682,8 +683,9 @@ export function previewCardIntervalLabel(
     : previewSm2IntervalLabel(card, rating);
 }
 
+/** Acquise : retrouvée au moins trois fois, et la prochaine révision est dans trois semaines ou plus. */
 export function isCardMastered(card: FlashcardItem): boolean {
-  return card.repetitions >= 2 && card.intervalDays >= 5;
+  return card.repetitions >= 3 && card.intervalDays >= 21 && card.lastRating !== "again";
 }
 
 export function isCardDue(card: FlashcardItem, now = Date.now()): boolean {
@@ -1185,8 +1187,8 @@ export function loadFlashcardDecks(): FlashcardDeck[] {
       localStorage.getItem(STRUCTURED_FLASHCARDS_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        if (!alreadyMigrated) {
+      if (Array.isArray(parsed)) {
+        if (SHOW_EXAMPLES && !alreadyMigrated) {
           const starterMap = new Map(
             ANNOTATED_STARTER_DECKS.map((d) => [d.id, d])
           );
@@ -1220,7 +1222,7 @@ export function loadFlashcardDecks(): FlashcardDeck[] {
   } catch {
     // ignore storage errors
   }
-  return ANNOTATED_STARTER_DECKS;
+  return SHOW_EXAMPLES ? ANNOTATED_STARTER_DECKS : [];
 }
 
 export function saveFlashcardDecks(

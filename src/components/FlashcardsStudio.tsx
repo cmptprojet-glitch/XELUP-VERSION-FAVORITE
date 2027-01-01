@@ -26,12 +26,7 @@ import {
 } from "lucide-react";
 import { type SidebarThemePalette } from "../types/sidebarTheme";
 import { type ColorThemeMode } from "../types/themeMode";
-import {
-  loadSubjects,
-  type CourseFile,
-  type SubjectChapter,
-  type SubjectFolder,
-} from "./SubjectsManager";
+import { loadSubjects, type CourseFile, type SubjectChapter, type SubjectFolder } from "../lib/subjectsStore.ts";
 import { ScientificMarkdown } from "./ScientificMarkdown";
 import { CourseDesignCard } from "./ui/course-design-cards";
 import { ExpandingSearch, type ExpandingSearchItem } from "./ui/expanding-search";
@@ -1025,7 +1020,7 @@ export function FlashcardsStudio({
       setQuizLaunchError(
         err instanceof Error
           ? err.message
-          : "Impossible de générer le quiz IA pour le moment. Réessayez dans un instant."
+          : "Impossible de générer le quiz IA pour le moment. Réessaie dans un instant."
       );
     } finally {
       setGeneratingQuizAfterSession(false);
@@ -1118,8 +1113,13 @@ export function FlashcardsStudio({
       }
     }
 
+    // Une carte ratée revient en fin de séance, deux fois au plus, jusqu'à être retrouvée.
+    const queue =
+      !isCorrect && nextLapsesMap[currentCard.id] <= 2
+        ? [...studySession.queue, updatedCard]
+        : studySession.queue;
     const nextIdx = studySession.index + 1;
-    if (nextIdx >= studySession.queue.length) {
+    if (nextIdx >= queue.length) {
       setStudySession({
         ...studySession,
         lapsesByCardId: nextLapsesMap,
@@ -1131,6 +1131,7 @@ export function FlashcardsStudio({
       setStudySession({
         ...studySession,
         lapsesByCardId: nextLapsesMap,
+        queue,
         index: nextIdx,
         revealed: false,
         hintRevealed: false,
@@ -1165,7 +1166,7 @@ export function FlashcardsStudio({
       })),
     };
     setDecks((prev) => [cloned, ...prev]);
-    setNotice(`Paquet « ${cloned.title} » copié dans votre bibliothèque.`);
+    setNotice(`Paquet « ${cloned.title} » copié dans ta bibliothèque.`);
   };
 
   const handleDeleteDeck = (deckId: string) => {
@@ -1343,12 +1344,12 @@ export function FlashcardsStudio({
                           className="size-4 shrink-0"
                           style={{ color: themeHex }}
                         />
-                        <span>Tester vos connaissances avec un quiz</span>
+                        <span>Tester mes connaissances avec un quiz</span>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--foreground-muted)]">
                         {matchedQuiz
                           ? `Un quiz correspondant (« ${matchedQuiz.title} ») est déjà prêt pour ce chapitre.`
-                          : "Aucun quiz trouvé pour ce chapitre : générez-en un instantanément à partir de ces notions."}
+                          : "Aucun quiz trouvé pour ce chapitre : génères-en un instantanément à partir de ces notions."}
                       </p>
 
                       {quizLaunchError && (
@@ -1547,7 +1548,7 @@ export function FlashcardsStudio({
 
                     <div>
                       <div className="mb-2 text-xs text-[var(--foreground-muted)]">
-                        Comment avez-vous retenu cette carte ?
+                        Comment as-tu retenu cette carte ?
                       </div>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {(
@@ -1928,7 +1929,7 @@ export function FlashcardsStudio({
                   Aucun paquet personnel trouvé
                 </p>
                 <p className="mt-1 text-xs text-[var(--foreground-muted)]">
-                  Créez un paquet ou copiez-en un depuis l&apos;onglet Communauté.
+                  Crée un paquet ou copies-en un depuis l&apos;onglet Communauté.
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <button
@@ -2114,8 +2115,8 @@ export function FlashcardsStudio({
                   <span>Paquets partagés</span>
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
-                  Importez des paquets dans votre espace personnel pour les
-                  modifier et vous entraîner.
+                  Importe des paquets dans ton espace personnel pour les
+                  modifier et t'entraîner.
                 </p>
               </div>
 
@@ -2501,7 +2502,7 @@ export function FlashcardsStudio({
                     value={editorFront}
                     onFocus={() => setMathTargetSide("front")}
                     onChange={(e) => setEditorFront(e.target.value)}
-                    placeholder="Saisissez la question, définition ou notion à mémoriser..."
+                    placeholder="Saisis la question, définition ou notion à mémoriser..."
                     className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--foreground)] focus:outline-none"
                   />
                 </div>
@@ -2517,7 +2518,7 @@ export function FlashcardsStudio({
                     value={editorBack}
                     onFocus={() => setMathTargetSide("back")}
                     onChange={(e) => setEditorBack(e.target.value)}
-                    placeholder="Saisissez la réponse claire et structurée..."
+                    placeholder="Saisis la réponse claire et structurée..."
                     className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--foreground)] focus:outline-none"
                   />
                 </div>
@@ -2582,14 +2583,14 @@ export function FlashcardsStudio({
                         <MathMarkdown text={editorFront} />
                       ) : (
                         <p className="text-xs italic text-[var(--foreground-faint)]">
-                          Commencez à saisir votre question pour voir l&apos;aperçu en direct...
+                          Commence à saisir ta question pour voir l&apos;aperçu en direct...
                         </p>
                       )
                     ) : (
                       <MathMarkdown
                         text={
                           editorBack.trim() ||
-                          "Saisissez une réponse au verso pour l'aperçu..."
+                          "Saisis une réponse au verso pour l'aperçu..."
                         }
                       />
                     )}
@@ -2729,7 +2730,7 @@ export function FlashcardsStudio({
                                 </div>
                               ) : (
                                 <p className="text-xs italic text-[var(--foreground-muted)]">
-                                  Ce document est enregistré dans votre dossier
+                                  Ce document est enregistré dans ton dossier
                                   de cours ({entry.file.size}).
                                 </p>
                               )}
@@ -2824,7 +2825,7 @@ export function FlashcardsStudio({
       <MathFormulaModal
         open={mathVocabOpen}
         accentHex={themeHex}
-        insertButtonLabel={editingDeck ? "Insérer" : "Copier la formule"}
+        insertButtonLabel={editingDeck ? "Insèrer" : "Copier la formule"}
         onClose={() => setMathVocabOpen(false)}
         onInsert={(latexVal, displayModeVal) => {
           const snippet = displayModeVal

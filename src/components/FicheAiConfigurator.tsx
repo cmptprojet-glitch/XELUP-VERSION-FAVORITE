@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { loadSubjects, type SubjectFolder } from "./SubjectsManager";
+import { loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   getThemeActionColors,
   type SidebarThemePalette,
@@ -424,7 +424,7 @@ export function FicheAiConfigurator({
 
             {availableCourses.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-3 text-xs text-[var(--foreground-muted)]">
-                Aucun document de cours enregistré — précisez le sujet de votre fiche à l&apos;étape 4.
+                Aucun document de cours enregistré — précise le sujet de ta fiche à l&apos;étape 4.
               </div>
             ) : (
               <div className="no-scrollbar grid max-h-[210px] grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
@@ -667,7 +667,7 @@ export function FicheAiConfigurator({
               rows={6}
               value={topicNote}
               onChange={(e) => setTopicNote(e.target.value)}
-              placeholder="Ex : Titrage acido-basique, théorèmes sur les suites, philosophie morale de Kant, ou collez vos notes de cours…"
+              placeholder="Ex : Titrage acido-basique, théorèmes sur les suites, philosophie morale de Kant, ou colle tes notes de cours…"
               style={{
                 borderColor: `rgba(${resolvedTheme.edgeCss}, 0.24)`,
               }}

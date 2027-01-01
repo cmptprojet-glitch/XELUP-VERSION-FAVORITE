@@ -1046,3 +1046,13 @@ textarea:focus-visible {
 }
 
 
+
+/* Connexion et réglages du compte : apparition douce et lueur de l'application. */
+@keyframes xelup-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+.xelup-in { animation: xelup-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.xelup-glow { background: radial-gradient(60% 100% at 50% 0%, rgba(255, 138, 76, 0.16), transparent 70%); }
+@media (prefers-reduced-motion: reduce) {
+  .xelup-in { animation: none; }
+}

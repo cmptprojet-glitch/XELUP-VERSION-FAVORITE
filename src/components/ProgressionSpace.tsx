@@ -206,7 +206,7 @@ export function ProgressionSpace({
         divisionId: activeDivisionId,
         totalXp: xp,
         level,
-        currentUserName: profileDisplayName || "Vous",
+        currentUserName: profileDisplayName || "Toi",
       }),
     [state, activeDivisionId, xp, level, profileDisplayName]
   );
@@ -309,7 +309,7 @@ export function ProgressionSpace({
                 setActiveDivisionId(userDivisionId);
                 setActiveZone("leaderboard");
               }}
-              title="Aller à votre division actuelle"
+              title="Aller à ta division actuelle"
               className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-opacity hover:opacity-90 ${
                 isLight ? "bg-white text-[#12141a]" : "bg-[#121216] text-white"
               }`}
@@ -449,7 +449,7 @@ export function ProgressionSpace({
                 currentPoints={xp}
                 currentLevel={level}
                 showProgressBar
-                currentLevelLabel="Votre rang actuel"
+                currentLevelLabel="Ton rang actuel"
                 themeMode={themeMode}
               />
             )}

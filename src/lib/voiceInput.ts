@@ -1,8 +1,9 @@
 /**
- * Lightweight browser microphone capture helper that transcribes speech
- * through the server-side /api/transcribe endpoint (Gemini 3.5 Transcribe).
+ * Dictée : d'abord celle du navigateur, sans IA. L'enregistrement envoyé au serveur
+ * (/api/transcribe) ne sert qu'aux navigateurs qui n'en ont pas, comme Firefox.
  */
 
+import { hasBrowserSpeech, startBrowserDictation } from "./browserSpeech";
 import { apiFetch } from "./requestGuard";
 import {
   detectSpokenLanguage,
@@ -51,6 +52,11 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 export async function startVoiceRecording(): Promise<ActiveVoiceRecording> {
+  if (hasBrowserSpeech()) {
+    return startBrowserDictation({
+      lang: loadAssistantVoicePrefs().language === "en" ? "en-US" : "fr-FR",
+    });
+  }
   if (
     typeof navigator === "undefined" ||
     !navigator.mediaDevices?.getUserMedia ||
@@ -76,14 +82,14 @@ export async function startVoiceRecording(): Promise<ActiveVoiceRecording> {
       name === "SecurityError"
     ) {
       throw new Error(
-        "Accès au microphone refusé. Autorisez le micro dans les réglages du navigateur (ordinateur, iPhone/iPad ou Android) ou dans Paramètres > Autorisations."
+        "Accès au microphone refusé. Autorise le micro dans les réglages du navigateur (ordinateur, iPhone/iPad ou Android) ou dans Paramètres > Autorisations."
       );
     }
     if (name === "NotFoundError") {
       throw new Error("Aucun microphone détecté sur cet appareil.");
     }
     throw new Error(
-      "Impossible d'activer le microphone pour le moment. Vérifiez qu'il n'est pas déjà utilisé par une autre application."
+      "Impossible d'activer le microphone pour le moment. Vérifie qu'il n'est pas déjà utilisé par une autre application."
     );
   }
   const mimeType = pickSupportedAudioMime();
@@ -158,7 +164,7 @@ export async function startVoiceRecording(): Promise<ActiveVoiceRecording> {
             const data = await res.json();
             if (!res.ok) {
               throw new Error(
-                data?.error || "Impossible de transcrire votre voix."
+                data?.error || "Impossible de transcrire ta voix."
               );
             }
             resolve(String(data?.transcript ?? data?.text ?? "").trim());
@@ -317,28 +323,50 @@ export async function requestSpokenAssistantSummary(opts: {
     opts.userPrompt || opts.writtenText,
     opts.language ?? prefs.language
   );
-  const res = await apiFetch("/api/voice-summary", {
-    method: "POST",
-    signal: opts.signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      writtenText: opts.writtenText.slice(0, 3500),
-      userPrompt: (opts.userPrompt || "").slice(0, 600),
-      recentHistory: (opts.recentHistory ?? []).slice(-6).map((m) => ({
-        role: m.role,
-        text: m.text.slice(0, 280),
-      })),
-      language: lang,
-      style: opts.style ?? prefs.spokenStyle,
-      actionLabels: opts.actionLabels ?? [],
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || "Résumé vocal indisponible.");
-  }
-  return String(data?.spokenReply || "").trim();
+  return localSpokenSummary(opts.writtenText, lang, opts.actionLabels ?? []);
 }
+
+/** Résumé à lire à voix haute, tiré du texte lui-même : les deux ou trois premières phrases utiles. */
+export function localSpokenSummary(written: string, lang: "fr" | "en", actions: string[] = []): string {
+  const plain = written
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\$\$[\s\S]*?\$\$/g, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/^\s*(#+|[-*]|\d+\.)\s+/gm, "")
+    .replace(/[*_`|]/g, "")
+    .replace(/\$([^$]+)\$/g, (_, f: string) => speakFormula(f))
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentences = plain.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [plain];
+  let out = "";
+  for (const sentence of sentences) {
+    if (out && out.length + sentence.length > 320) break;
+    out += sentence;
+  }
+  if (!out.trim() && actions.length) {
+    return lang === "en" ? `Done: ${actions.join(", ")}.` : `C'est prêt : ${actions.join(", ")}.`;
+  }
+  return out.trim().slice(0, 600);
+}
+
+/** Lecture simple des formules courtes. */
+export const speakFormula = (tex: string) =>
+  tex
+    .replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1 sur $2")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "racine de $1")
+    .replace(/\^\{?2\}?/g, " au carré")
+    .replace(/\^\{?3\}?/g, " au cube")
+    .replace(/\^\{?([^{}\s]+)\}?/g, " puissance $1")
+    .replace(/_\{?([^{}\s]+)\}?/g, " $1")
+    .replace(/\\(times|cdot)/g, " fois ")
+    .replace(/\\(leq?|leqslant)\b/g, " inférieur ou égal à ")
+    .replace(/\\(geq?|geqslant)\b/g, " supérieur ou égal à ")
+    .replace(/=/g, " égale ")
+    .replace(/\\(text|mathrm|ce|mathbb|vec|overrightarrow)\b/g, "")
+    .replace(/\\([a-zA-Z]+)/g, " $1 ")
+    .replace(/[{}\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 export interface TableauNarrationBlockInput {
   id: string;
@@ -381,27 +409,52 @@ export async function requestTableauNarration(opts: {
     `${opts.title} ${opts.prose}`,
     opts.language ?? prefs.language
   );
-  const res = await apiFetch("/api/tableau/narrate", {
-    method: "POST",
-    signal: opts.signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: opts.title.slice(0, 240),
-      prose: opts.prose.slice(0, 3200),
-      blocks: opts.blocks.slice(0, 14),
-      language: lang,
-    }),
+  return localTableauNarration(opts.blocks, opts.prose, lang);
+}
+
+const STYLES: TableauAnnotationStyle[] = ["highlight", "underline", "box", "circle"];
+
+/**
+ * Leçon orale construite à partir du tableau : une étape par élément, dans l'ordre de lecture.
+ * Tout se fait sur l'appareil, donc la leçon démarre aussitôt et fonctionne sans IA.
+ */
+export function localTableauNarration(
+  blocks: TableauNarrationBlockInput[],
+  prose: string,
+  lang: "fr" | "en"
+): TableauNarrationResult {
+  const ordered = blocks
+    .filter((b) => b.id && b.bounds && (b.summary.trim() || b.label.trim()))
+    .sort(
+      (a, b) =>
+        a.zoneId.localeCompare(b.zoneId, undefined, { numeric: true }) ||
+        Math.round(a.bounds.x / 300) - Math.round(b.bounds.x / 300) ||
+        a.bounds.y - b.bounds.y
+    )
+    .slice(0, 12);
+  if (!ordered.length) throw new Error("Aucun élément à expliquer sur le tableau.");
+  const links = lang === "en" ? ["First,", "Then,", "Next,"] : ["D'abord,", "Ensuite,", "Puis,"];
+  const last = lang === "en" ? "Finally," : "Pour finir,";
+  const intro = localSpokenSummary(prose, lang);
+  const steps = ordered.map((b, i): TableauNarrationStep => {
+    const body = speakFormula(b.summary.trim() || b.label.trim()).slice(0, 320);
+    const link = i === 0 ? links[0] : i === ordered.length - 1 ? last : links[1 + ((i - 1) % 2)];
+    const text = `${i === 0 && intro ? `${intro} ` : ""}${link} ${body}`;
+    return {
+      id: `step-${i + 1}`,
+      targetId: b.id,
+      zoneId: b.zoneId,
+      label: b.label,
+      text: /[.!?]$/.test(text) ? text : `${text}.`,
+      markTag: `mark-${i + 1}`,
+      annotationStyle: /=|→/.test(b.summary) ? "box" : STYLES[i % STYLES.length],
+      bounds: b.bounds,
+    };
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || "Narration du tableau indisponible.");
-  }
   return {
-    language: data.language === "en" ? "en" : "fr",
-    ssmlScript: String(data.ssmlScript || ""),
-    steps: Array.isArray(data.steps) ? data.steps : [],
-    fallbackUsed: Boolean(data.fallbackUsed),
-    fallbackReason: data.fallbackReason ? String(data.fallbackReason) : undefined,
+    language: lang,
+    ssmlScript: `<speak>${steps.map((s) => `<mark name="${s.markTag}"/>${s.text.replace(/[<&]/g, " ")}`).join(" ")}</speak>`,
+    steps,
   };
 }
 

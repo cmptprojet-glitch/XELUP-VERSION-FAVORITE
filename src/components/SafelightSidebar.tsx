@@ -6,7 +6,7 @@ import { PanelLeft, X } from "lucide-react";
 import { SidebarAnalyticsCard } from "./SidebarAnalyticsCard";
 import { WorkspaceNotificationsButton } from "./WorkspaceNotificationsButton";
 import { type KanbanCard } from "./ui/kanban-board";
-import { type CalendarData } from "./ui/fullscreen-calendar";
+import { type CalendarData } from "../lib/calendarData.ts";
 import { type SidebarThemePalette } from "../types/sidebarTheme";
 import { type ColorThemeMode } from "../types/themeMode";
 import {
@@ -527,7 +527,7 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
     },
     {
       id: "analytics",
-      label: "Analytics",
+      label: "Progrès",
       tipNote: "Statistiques d'étude",
       stepIndex: 8,
     },
@@ -699,6 +699,8 @@ export const SafelightSidebar: React.FC<SafelightSidebarProps> = ({
                 <button
                   key={row.id}
                   type="button"
+                  aria-label={isRail ? row.label : undefined}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => selectItem(row.id, isMobileDrawer)}
                   onMouseEnter={(e) =>
                     showRailTooltip(e, row.label, row.tipNote)

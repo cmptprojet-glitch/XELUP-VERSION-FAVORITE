@@ -4,7 +4,7 @@ import { getLinkNotice } from "./emailLink.ts";
 import { clearLocalData, flush, getNotice, readMeta, resolveConflict, subscribeNotice } from "./sync.ts";
 
 const buttonClass =
-  "cursor-pointer rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold disabled:opacity-60";
+  "cursor-pointer rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-elevated)] disabled:opacity-60";
 
 /** Messages de sauvegarde, affichés seulement quand il y a quelque chose à faire ou à savoir. */
 export function CloudNotices() {

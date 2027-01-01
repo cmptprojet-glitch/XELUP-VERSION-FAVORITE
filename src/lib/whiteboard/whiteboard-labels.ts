@@ -42,7 +42,7 @@ export const WHITEBOARD_LABELS = {
     clear: "Effacer le tableau",
     clearTitle: "Effacer le tableau ?",
     clearDescription:
-      "Tous les éléments seront supprimés. Vous pourrez annuler ensuite.",
+      "Tous les éléments seront supprimés. Tu pourras annuler ensuite.",
     duplicate: "Dupliquer",
     delete: "Supprimer",
     zoomOut: "Dézoomer",

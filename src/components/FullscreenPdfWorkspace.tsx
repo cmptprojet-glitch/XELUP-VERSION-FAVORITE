@@ -2089,7 +2089,7 @@ export const FullscreenPdfWorkspace: React.FC<FullscreenPdfWorkspaceProps> = ({
                     <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--foreground-muted)]">
                       Aucune conversation PDF enregistrée pour le moment.
                       <div className="mt-1.5 text-[11px] opacity-75">
-                        Posez au moins {PDF_HISTORY_MIN_REQUESTS} requêtes dans
+                        Pose au moins {PDF_HISTORY_MIN_REQUESTS} requêtes dans
                         ce panneau pour sauvegarder automatiquement l&apos;échange ici.
                       </div>
                     </div>
@@ -2214,7 +2214,7 @@ export const FullscreenPdfWorkspace: React.FC<FullscreenPdfWorkspaceProps> = ({
                             <span>Analyse &amp; résumé du PDF</span>
                           </div>
                           <p>
-                            Demandez un résumé structuré, une explication d&apos;un
+                            Demande un résumé structuré, une explication d&apos;un
                             passage ou les formules clés de ce document.
                           </p>
                           <button

@@ -1259,7 +1259,7 @@ export const FullscreenDocumentWorkspace: React.FC<
                         <ScientificMarkdown content={decodedText} />
                       ) : (
                         <p className="text-sm italic text-[#9ca3af]">
-                          Aucun contenu textuel extrait pour ce fichier. Utilisez
+                          Aucun contenu textuel extrait pour ce fichier. Utilise
                           les outils d&apos;annotation ou « Noter &amp; résumer »
                           à droite.
                         </p>
@@ -1760,7 +1760,7 @@ export const FullscreenDocumentWorkspace: React.FC<
                         <span>Synthèse &amp; explication</span>
                       </div>
                       <p>
-                        Demandez un résumé clair, une explication de notion ou
+                        Demande un résumé clair, une explication de notion ou
                         les points d&apos;examen de ce document.
                       </p>
                       <button
@@ -2060,7 +2060,7 @@ export const FullscreenDocumentWorkspace: React.FC<
                 <textarea
                   value={personalNotes}
                   onChange={(e) => setPersonalNotes(e.target.value)}
-                  placeholder="Notez vos remarques ou points à revoir…"
+                  placeholder="Note tes remarques ou points à revoir…"
                   className="no-scrollbar min-h-0 flex-1 w-full resize-none rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 text-xs leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-faint)] focus:border-[var(--border-strong)] focus:outline-none"
                 />
 

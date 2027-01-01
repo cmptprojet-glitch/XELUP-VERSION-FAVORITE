@@ -302,7 +302,7 @@ export const TableauCalculator: React.FC<TableauCalculatorProps> = ({
             </div>
           ) : (
             <span className="text-[10.5px] opacity-45">
-              Utilisez « a/b » ou « ÷ » pour empiler
+              Utilise « a/b » ou « ÷ » pour empiler
             </span>
           )}
         </div>
@@ -547,7 +547,7 @@ export const TableauCalculator: React.FC<TableauCalculatorProps> = ({
         }`}
       >
         <PlusCircle className="size-3.5" />
-        <span>Insérer sur le tableau</span>
+        <span>Insèrer sur le tableau</span>
       </button>
     </motion.div>
   );

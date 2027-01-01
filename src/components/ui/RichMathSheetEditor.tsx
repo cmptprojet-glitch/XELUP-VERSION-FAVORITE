@@ -623,7 +623,7 @@ export const RichMathSheetEditor = forwardRef<
     onChange,
     onActiveFormattingChange,
     onEditMathNode,
-    placeholder = "Rédigez librement votre fiche ici…",
+    placeholder = "Rédige librement ta fiche ici…",
     accentHex = "#ff8a4c",
     className = "",
   },

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../lib/requestGuard";
+import { clock, transcribeMedia } from "../lib/mediaTranscript.ts";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
@@ -57,7 +58,7 @@ export interface MediaAnalysisModalProps {
   onSendToChat: (prompt: string) => void;
 }
 
-const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
@@ -76,17 +77,17 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
 
   const [selectedFile, setSelectedFile] = useState<{
     name: string;
-    mimeType: string;
     size: number;
     kind: "audio" | "video";
     previewUrl: string;
-    base64: string;
+    file: File;
   } | null>(null);
   const [mode, setMode] = useState<MediaAnalysisMode>("detailed");
   const [instructions, setInstructions] = useState("");
   const [isDragging, setIsDragging] = useState(false);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [step, setStep] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MediaAnalysisResult | null>(null);
   const [resultView, setResultView] = useState<"study" | "transcript" | "markdown">(
@@ -111,37 +112,24 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
     const isVideo = mime.startsWith("video/");
     if (!isAudio && !isVideo) {
       setError(
-        "Format non pris en charge. Choisissez un fichier audio (MP3, WAV, M4A, OGG, WEBM, FLAC) ou vidéo (MP4, WEBM, MOV)."
+        "Format non pris en charge. Choisis un fichier audio (MP3, WAV, M4A, OGG, WEBM, FLAC) ou vidéo (MP4, WEBM, MOV)."
       );
       return;
     }
     if (file.size > MAX_MEDIA_BYTES) {
       setError(
-        `Fichier trop volumineux (${formatBytes(file.size)}). La limite pour l'analyse directe est de 14 Mo.`
+        `Fichier trop volumineux (${formatBytes(file.size)}). La limite est de 200 Mo.`
       );
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-      if (!base64) {
-        setError("Impossible de lire ce fichier média.");
-        return;
-      }
-      setSelectedFile({
-        name: file.name,
-        mimeType: mime,
-        size: file.size,
-        kind: isVideo ? "video" : "audio",
-        previewUrl,
-        base64,
-      });
-    };
-    reader.onerror = () => setError("Erreur pendant la lecture du fichier.");
-    reader.readAsDataURL(file);
+    setSelectedFile({
+      name: file.name,
+      size: file.size,
+      kind: isVideo ? "video" : "audio",
+      previewUrl: URL.createObjectURL(file),
+      file,
+    });
   };
 
   const handleAnalyze = async () => {
@@ -149,24 +137,58 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
     setError(null);
     setIsAnalyzing(true);
     try {
-      const res = await apiFetch("/api/media/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          media: {
-            name: selectedFile.name,
-            mimeType: selectedFile.mimeType,
-            base64: selectedFile.base64,
-          },
-          mode,
-          instructions: instructions.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || "Impossible d'analyser ce média.");
+      const { seconds, segments } = await transcribeMedia(selectedFile.file, (done, total) =>
+        setStep(`Retranscription ${done + 1}/${total}`)
+      );
+      const transcript = segments.map((s) => `[${s.at}] ${s.text}`).join("\n\n");
+      const title = selectedFile.name.replace(/\.[^.]+$/, "");
+      const base: MediaAnalysisResult = {
+        title,
+        mediaKind: selectedFile.kind,
+        mode,
+        sourceFileName: selectedFile.name,
+        durationEstimate: clock(seconds),
+        summary: "",
+        transcript,
+        segments: segments.map((s, i) => ({ timestamp: s.at, label: `Partie ${i + 1}`, content: s.text })),
+        keyPoints: [],
+        keyFormulas: [],
+        revisionQuestions: [],
+        markdownContent: `# ${title}\n\n${transcript}`,
+      };
+      // Le texte est gardé même si l'assistant n'est pas disponible ensuite.
+      setResult(base);
+      if (mode !== "transcript") {
+        setStep("Rédaction de la fiche");
+        const res = await apiFetch("/api/learning/fiche/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            sourceText: transcript,
+            instructions: [
+              mode === "summary" ? "Résumé très court, 3 parties au plus." : "Fiche détaillée, fidèle à l'enregistrement.",
+              instructions.trim(),
+            ].join(" "),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(`${data?.error || "La fiche n'a pas pu être rédigée."} Le texte reste disponible.`);
+        const sections: { heading: string; content: string }[] = data.sections ?? [];
+        setResult({
+          ...base,
+          title: data.title || title,
+          summary: data.summary || "",
+          keyPoints: sections.map((s) => s.heading),
+          keyFormulas: data.keyFormulas ?? [],
+          revisionQuestions: (data.recallCues ?? []).map((c: { question: string }) => c.question),
+          markdownContent: [
+            `# ${data.title || title}`,
+            data.summary,
+            ...sections.map((s) => `## ${s.heading}\n\n${s.content}`),
+          ].join("\n\n"),
+        });
       }
-      setResult(data as MediaAnalysisResult);
       setResultView(mode === "transcript" ? "transcript" : "study");
     } catch (err) {
       setError(
@@ -174,6 +196,7 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
       );
     } finally {
       setIsAnalyzing(false);
+      setStep("");
     }
   };
 
@@ -270,10 +293,10 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h2 className="truncate text-[14.5px] font-bold tracking-tight">
-                    Analyse Audiovisuelle (Audio & Vidéo)
+                    Écouter un cours enregistré
                   </h2>
                   <p className={`truncate text-[11px] ${mutedCls}`}>
-                    Retranscription horodatée, résumé et étude détaillée de vos cours enregistrés.
+                    Retranscription horodatée, résumé et étude détaillée de tes cours enregistrés.
                   </p>
                 </div>
               </div>
@@ -329,10 +352,10 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
                   </div>
                   <div>
                     <p className="text-sm font-semibold">
-                      Déposez un fichier audio ou vidéo
+                      Dépose un fichier audio ou vidéo
                     </p>
                     <p className={`mt-1 text-xs ${mutedCls}`}>
-                      MP3, WAV, M4A, OGG, FLAC, MP4, WEBM, MOV · max 14 Mo
+                      MP3, WAV, M4A, OGG, FLAC, MP4, WEBM, MOV · 5 minutes au plus
                     </p>
                   </div>
                 </div>
@@ -423,7 +446,7 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
                       {isAnalyzing ? (
                         <>
                           <Loader2 className="size-3.5 animate-spin" />
-                          Analyse…
+                          {step || "Préparation du son"}…
                         </>
                       ) : (
                         <>
@@ -503,7 +526,9 @@ export const MediaAnalysisModal: React.FC<MediaAnalysisModalProps> = ({
                         <p className="mb-1 text-[11px] font-bold tracking-wide uppercase opacity-65">
                           Résumé
                         </p>
-                        <p className="text-[13px] leading-relaxed">{result.summary}</p>
+                        <p className="text-[13px] leading-relaxed">
+                          {result.summary || "Lis le texte ci-dessous, ou choisis « Analyse détaillée » pour obtenir une fiche."}
+                        </p>
                       </div>
 
                       {result.segments.length > 0 && (

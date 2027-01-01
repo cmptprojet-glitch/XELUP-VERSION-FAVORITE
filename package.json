@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/*.test.ts src/cloud/*.test.ts",
+    "test": "tsx --test src/lib/*.test.ts src/cloud/*.test.ts worker/*.test.ts",
     "lint:worker": "tsc -p worker",
     "dev:cloudflare": "wrangler d1 migrations apply xelup-db --local && wrangler dev",
     "deploy:cloudflare": "wrangler d1 migrations apply xelup-db --remote && wrangler deploy"
@@ -57,6 +57,7 @@
     "motion": "^12.23.24",
     "pdf-lib": "^1.17.1",
     "plotly.js-dist-min": "^4.4.0",
+    "qrcode": "1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-markdown": "^10.1.0",
@@ -66,6 +67,7 @@
     "remark-math": "^6.0.0",
     "smiles-drawer": "^2.4.2",
     "tailwind-merge": "^3.7.3",
+    "tesseract.js": "7.0.0",
     "thinking-orbs": "^0.3.2",
     "vite": "^8.3.0",
     "ws": "^8.23.2"
@@ -74,6 +76,7 @@
     "@cloudflare/workers-types": "^5.20261229.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",

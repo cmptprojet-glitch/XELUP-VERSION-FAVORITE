@@ -358,7 +358,7 @@ export function evaluateTaskCompletion(params: {
     return {
       nextLedger: params.ledger,
       xpAwarded: 0,
-      reason: "Déjà comptabilisée · utilisez Chronométrer pour le bonus",
+      reason: "Déjà comptabilisée · utilise Chronométrer pour le bonus",
       badge: "none",
     };
   }

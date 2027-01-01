@@ -30,7 +30,7 @@ import {
   type SidebarThemePalette,
 } from "../../types/sidebarTheme";
 import { type ColorThemeMode } from "../../types/themeMode";
-import { loadSubjects } from "../SubjectsManager";
+import { loadSubjects } from "../../lib/subjectsStore.ts";
 import { findMatchingSubjectColor } from "../../types/flashcards";
 import { getSubjectColor } from "../../lib/subjectColors";
 import CrestlyPomodoroTimer, {
@@ -43,6 +43,7 @@ import {
   inferSmartFormatsForDocument,
   type ExportableDocument,
 } from "../../lib/documentExport";
+import { DEFAULT_KANBAN_COLUMNS } from "../../lib/kanbanDefaults.ts";
 
 export type KanbanAccent = "sky" | "violet" | "amber" | "emerald" | "rose";
 export type KanbanPriority = "low" | "medium" | "high";
@@ -88,75 +89,7 @@ export type KanbanBoardProps = {
   className?: string;
 };
 
-export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
-  { id: "backlog", title: "À faire", accent: "sky" },
-  { id: "progress", title: "En cours", accent: "violet" },
-  { id: "done", title: "Terminé", accent: "emerald" },
-];
-
 export const VISIBLE_TASKS_BEFORE_SCROLL = 5;
-
-export const DEFAULT_KANBAN_CARDS: KanbanCard[] = [
-  {
-    id: "card-1",
-    title: "Revoir les dérivées et limites",
-    description:
-      "Reprendre les théorèmes de convergence, les formes indéterminées et faire 3 exercices types bac.",
-    columnId: "backlog",
-    priority: "medium",
-    tag: "Mathématiques",
-    subtasks: [
-      { id: "st-1", title: "Tableau des dérivées usuelles", done: true },
-      { id: "st-2", title: "Formes indéterminées", done: false },
-      { id: "st-3", title: "3 exercices d'annales", done: false },
-    ],
-    progress: 33,
-  },
-  {
-    id: "card-3",
-    title: "Équations d'oxydoréduction",
-    description:
-      "Équilibrer 5 couples redox en milieu acide et vérifier la conservation des atomes et des charges.",
-    columnId: "backlog",
-    priority: "high",
-    tag: "Physique-Chimie",
-    dueDate: new Date(Date.now() + 14 * 3600 * 1000).toISOString().slice(0, 16),
-  },
-  {
-    id: "card-4",
-    title: "Titrage pH-métrique complet",
-    description:
-      "Tracer la courbe dérivée dpH/dV, repérer le volume équivalent et calculer la concentration inconnue.",
-    columnId: "progress",
-    priority: "high",
-    tag: "Physique-Chimie",
-    subtasks: [
-      { id: "st-4", title: "Méthode des tangentes", done: true },
-      { id: "st-5", title: "Calcul de C_a", done: true },
-      { id: "st-6", title: "Choix de l'indicateur coloré", done: false },
-    ],
-    progress: 67,
-  },
-  {
-    id: "card-5",
-    title: "Suites numériques par récurrence",
-    description:
-      "Initialisation, hérédité et rédaction rigoureuse de la conclusion pour les suites arithmético-géométriques.",
-    columnId: "progress",
-    priority: "medium",
-    tag: "Mathématiques",
-    progress: 42,
-  },
-  {
-    id: "card-7",
-    title: "Flashcards Lois de Newton",
-    description:
-      "Révision rapide des 3 principes fondamentaux de la dynamique en référentiel galiléen.",
-    columnId: "done",
-    priority: "low",
-    tag: "Physique-Chimie",
-  },
-];
 
 const COLUMN_ACCENTS: Record<KanbanAccent, string> = {
   sky: "text-sky-600 dark:text-sky-300",
@@ -179,19 +112,19 @@ const PRIORITY_STYLES: Record<
   low: {
     badge:
       "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-    label: "Low",
+    label: "Basse",
     bar: "bg-emerald-500 dark:bg-emerald-400",
   },
   medium: {
     badge:
       "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300",
-    label: "Medium",
+    label: "Moyenne",
     bar: "bg-amber-500 dark:bg-amber-400",
   },
   high: {
     badge:
       "border-rose-500/40 bg-rose-500/14 text-rose-700 dark:text-rose-300",
-    label: "High",
+    label: "Haute",
     bar: "bg-rose-500 dark:bg-rose-400",
   },
 };
@@ -878,21 +811,21 @@ export function KanbanBoard({
                 [
                   {
                     id: "high",
-                    label: "High",
+                    label: "Haute",
                     dot: "bg-rose-500 dark:bg-rose-400",
                     activeCls:
                       "border-rose-500/50 bg-rose-500/15 text-rose-600 dark:text-rose-300",
                   },
                   {
                     id: "medium",
-                    label: "Medium",
+                    label: "Moyenne",
                     dot: "bg-amber-500 dark:bg-amber-400",
                     activeCls:
                       "border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-300",
                   },
                   {
                     id: "low",
-                    label: "Low",
+                    label: "Basse",
                     dot: "bg-emerald-500 dark:bg-emerald-400",
                     activeCls:
                       "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
@@ -1324,9 +1257,9 @@ export function KanbanBoard({
                             aria-label="Priorité"
                             className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--foreground)] focus:outline-none"
                           >
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
+                            <option value="low">Basse</option>
+                            <option value="medium">Moyenne</option>
+                            <option value="high">Haute</option>
                           </select>
                         </div>
                         <label className="flex flex-col gap-0.5 text-[10px] text-[var(--foreground-muted)]">
@@ -1484,8 +1417,8 @@ export function KanbanBoard({
                   </h3>
                   <span className="text-[11px] font-medium text-[var(--foreground-faint)]">
                     {selectedCard.columnId === "done"
-                      ? "Tâche terminée — cliquez pour rouvrir"
-                      : "Cliquez sur la case pour marquer comme terminée"}
+                      ? "Tâche terminée — clique pour rouvrir"
+                      : "Clique sur la case pour marquer comme terminée"}
                   </span>
                 </div>
               </div>

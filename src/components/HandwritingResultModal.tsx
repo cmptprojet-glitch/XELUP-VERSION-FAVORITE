@@ -30,11 +30,7 @@ import {
   type ScannedPage,
   type ScannerExportFormat,
 } from "../lib/scannerExport";
-import {
-  addCourseDocumentToSubject,
-  loadSubjects,
-  type SubjectFolder,
-} from "./SubjectsManager";
+import { addCourseDocumentToSubject, loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import type { ColorThemeMode } from "../types/themeMode";
 
 export interface HandwritingLayoutZone {
@@ -410,7 +406,7 @@ export const HandwritingResultModal: React.FC<HandwritingResultModalProps> = ({
                   />
                   <div>
                     <p className="text-sm font-semibold">
-                      Retranscription de votre écriture en cours…
+                      Retranscription de ton écriture en cours…
                     </p>
                     <p className={`mt-1 text-xs ${mutedCls}`}>
                       Lecture fidèle du texte manuscrit, des formules et des schémas ajoutés.

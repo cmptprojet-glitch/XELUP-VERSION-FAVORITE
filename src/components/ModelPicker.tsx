@@ -1048,7 +1048,7 @@ function ModelPicker({
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 aria-controls={open ? listId : undefined}
-                aria-label={`Model: ${selected.name}`}
+                aria-label={`Modèle : ${selected.name}`}
                 onClick={() => (open ? close(selectedId, 'pointer') : show())}
                 onKeyDown={onTriggerKey}
                 style={{
@@ -1089,7 +1089,9 @@ function ModelPicker({
                         </motion.span>
                     </AnimatePresence>
                 </span>
-                <RollingText text={selected.name} roll={roll} />
+                <span className="max-sm:hidden">
+                    <RollingText text={selected.name} roll={roll} />
+                </span>
                 <motion.span
                     className="grid place-items-center"
                     animate={{ opacity: phase === 'closed' ? 0.45 : 0 }}
@@ -1128,12 +1130,12 @@ function ModelPicker({
                                         setActive(0)
                                         setHoverIndex(-1)
                                     }}
-                                    placeholder="Search models"
+                                    placeholder="Chercher un modèle"
                                     role="combobox"
                                     aria-expanded={open}
                                     aria-controls={listId}
                                     aria-activedescendant={current ? `${id}-option-${active}` : undefined}
-                                    aria-label="Search models"
+                                    aria-label="Chercher un modèle"
                                     className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-black outline-none placeholder:text-black/35 dark:text-white dark:placeholder:text-white/35"
                                 />
                             </div>

@@ -34,11 +34,7 @@ import { ThinkingOrb } from "thinking-orbs";
 import { type AttachedFile } from "../types/chat";
 import { AudioTrackPanel } from "./AudioTrackPanel";
 import { FullscreenPdfWorkspace } from "./FullscreenPdfWorkspace";
-import {
-  addCourseDocumentToSubject,
-  loadSubjects,
-  type SubjectFolder,
-} from "./SubjectsManager";
+import { addCourseDocumentToSubject, loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   loadRevisionSheets,
   saveRevisionSheets,
@@ -52,7 +48,7 @@ import {
   type ScannerExportFormat,
 } from "../lib/scannerExport";
 import { queryPermissionStatus, requestCameraPermission } from "../lib/permissions";
-import { apiFetch } from "../lib/requestGuard";
+import { scanDocument } from "../lib/scanDocument";
 
 interface CameraScannerModalProps {
   open: boolean;
@@ -481,6 +477,8 @@ export function CameraScannerModal({
   const [enhanceMode, setEnhanceMode] = useState<"original" | "document">("document");
 
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [ocrPercent, setOcrPercent] = useState(0);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [transcribeCompleting, setTranscribeCompleting] = useState(false);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
   const [transcription, setTranscription] = useState<TranscribedResult | null>(null);
@@ -586,7 +584,7 @@ export function CameraScannerModal({
         !navigator.mediaDevices?.getUserMedia
       ) {
         setCameraError(
-          "Caméra indisponible sur cet appareil. Importez vos photos depuis la galerie."
+          "Caméra indisponible sur cet appareil. Importe tes photos depuis la galerie."
         );
         setIsStarting(false);
         return;
@@ -594,7 +592,7 @@ export function CameraScannerModal({
       const status = await queryPermissionStatus("camera");
       if (status === "unsupported") {
         setCameraError(
-          "Aucune caméra détectée sur cet appareil. Importez vos photos depuis la galerie."
+          "Aucune caméra détectée sur cet appareil. Importe tes photos depuis la galerie."
         );
         setIsStarting(false);
         return;
@@ -622,8 +620,8 @@ export function CameraScannerModal({
           name === "SecurityError";
         setCameraError(
           denied
-            ? "Accès à la caméra refusé. Autorisez la caméra dans les réglages du navigateur, puis appuyez sur Réessayer."
-            : "Impossible d'activer la caméra. Importez vos pages depuis la galerie."
+            ? "Accès à la caméra refusé. Autorise la caméra dans les réglages du navigateur, puis appuie sur Réessayer."
+            : "Impossible d'activer la caméra. Importe tes pages depuis la galerie."
         );
       } finally {
         setIsStarting(false);
@@ -740,30 +738,24 @@ export function CameraScannerModal({
   const runOcrTranscription = async () => {
     if (pages.length === 0 || isTranscribing) return;
     setTranscribeError(null);
+    setScanNotice(null);
+    setOcrPercent(0);
     setIsTranscribing(true);
     setTranscribeCompleting(false);
     try {
-      const res = await apiFetch("/api/scanner/transcribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pages: pages.map((p) => ({
-            mimeType: p.mimeType,
-            base64: p.base64,
-            name: p.name,
-          })),
+      const data = await scanDocument(pages, {
+        route: "/api/scanner/transcribe",
+        onProgress: (share) => setOcrPercent(Math.round(share * 100)),
+        body: {
           mode: scanEngineMode,
           complexity: "complex",
           subjectDomain: "all",
           documentType:
             scanIntent === "exercise" ? "exercises" : "full_course",
           titleHint: docTitle.trim(),
-        }),
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || "Impossible de numériser le document.");
-      }
+      setScanNotice(data.notice ?? null);
 
       const result: TranscribedResult = {
         title: String(data.title || docTitle || defaultScanTitle(scanIntent)),
@@ -1442,7 +1434,9 @@ export function CameraScannerModal({
                         <p className="text-xs font-medium text-[var(--foreground)]">
                           {transcribeCompleting
                             ? "Finalisation…"
-                            : "Retranscription en cours…"}
+                            : ocrPercent > 0
+                              ? `Lecture sur ton appareil… ${ocrPercent} %`
+                              : "Préparation de la lecture…"}
                         </p>
                       </div>
                     ) : transcription ? (
@@ -1513,6 +1507,12 @@ export function CameraScannerModal({
                           </div>
                         </div>
 
+                        {scanNotice && (
+                          <p role="status" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--foreground-muted)]">
+                            {scanNotice}
+                          </p>
+                        )}
+
                         {scannerAudioOpen && (
                           <AudioTrackPanel
                             text={editedMarkdown || transcription.markdownContent}
@@ -1582,6 +1582,12 @@ export function CameraScannerModal({
                             Analyser
                           </button>
                         </div>
+
+                        <p className="max-w-sm text-xs leading-relaxed text-[var(--foreground-muted)]">
+                          {scanEngineMode === "transcribe"
+                            ? "Le texte imprimé est lu sur ton appareil, même sans IA. Une page manuscrite demande souvent l'aide de l'assistant."
+                            : "L'assistant relit le texte et prépare les points clés, les formules et les pièges."}
+                        </p>
 
                         {transcribeError && (
                           <p className="text-xs text-rose-500">
@@ -1784,7 +1790,7 @@ export function CameraScannerModal({
             {step === "destination" && (
               <div className="flex flex-col gap-4 p-5 sm:p-6">
                 <h3 className="text-base font-semibold">
-                  Où souhaitez-vous enregistrer ce document ?
+                  Où veux-tu enregistrer ce document ?
                 </h3>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

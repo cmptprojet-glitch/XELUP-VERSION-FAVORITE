@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { loadSubjects, type SubjectFolder } from "./SubjectsManager";
+import { loadSubjects, type SubjectFolder } from "../lib/subjectsStore.ts";
 import {
   type FlashcardDifficulty,
   type FlashcardSourceLesson,
@@ -519,7 +519,7 @@ export function FlashcardsAiConfigurator({
 
             {availableCourses.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-3 text-xs text-[var(--foreground-muted)]">
-                Aucun document de cours enregistré pour cette sélection — vous pourrez préciser votre sujet à l&apos;étape 4.
+                Aucun document de cours enregistré pour cette sélection — tu pourras préciser ton sujet à l&apos;étape 4.
               </div>
             ) : (
               <div className="no-scrollbar grid max-h-[210px] grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
@@ -681,7 +681,7 @@ export function FlashcardsAiConfigurator({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-[var(--foreground-muted)]">
-              Cartes classiques Question / Réponse (Recto / Verso) — choisissez les angles prioritaires :
+              Cartes classiques Question / Réponse (Recto / Verso) — choisis les angles prioritaires :
             </span>
             <button
               type="button"
@@ -794,7 +794,7 @@ export function FlashcardsAiConfigurator({
               rows={6}
               value={topicNote}
               onChange={(e) => setTopicNote(e.target.value)}
-              placeholder="Précisez les notions à cibler, collez un extrait de cours ou d'annale, demandez des pièges d'examinateurs ou un angle précis…"
+              placeholder="Précise les notions à cibler, colle un extrait de cours ou d'annale, demande des pièges d'examinateurs ou un angle précis…"
               style={{
                 borderColor: `rgba(${resolvedTheme.edgeCss}, 0.24)`,
               }}

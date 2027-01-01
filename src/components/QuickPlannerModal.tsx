@@ -8,7 +8,7 @@ import {
   Timer,
   X,
 } from "lucide-react";
-import { loadSubjects } from "./SubjectsManager";
+import { loadSubjects } from "../lib/subjectsStore.ts";
 import {
   getThemeActionColors,
   type SidebarThemePalette,
@@ -177,7 +177,7 @@ export function QuickPlannerModal({
 
   const handleSubmitSlot = () => {
     if (!date || !time) {
-      setErrorMsg("Veuillez renseigner la date et l'heure du créneau.");
+      setErrorMsg("Indique la date et l'heure du créneau.");
       return;
     }
     const finalTitle = trimmedTitle
@@ -210,7 +210,7 @@ export function QuickPlannerModal({
 
   const handleSubmitTask = () => {
     if (!trimmedTitle) {
-      setErrorMsg("Indiquez un intitulé pour la tâche.");
+      setErrorMsg("Indique un intitulé pour la tâche.");
       return;
     }
     onCreateTask({
@@ -396,7 +396,7 @@ export function QuickPlannerModal({
               {mode === "slot"
                 ? "Objectif de la séance (optionnel)"
                 : mode === "timer"
-                  ? "Que révisez-vous ? (optionnel)"
+                  ? "Que révises-tu ? (optionnel)"
                   : "Titre de la tâche"}
             </label>
             <input

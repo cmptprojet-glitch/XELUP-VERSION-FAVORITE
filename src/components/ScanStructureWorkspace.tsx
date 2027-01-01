@@ -23,7 +23,7 @@ import {
   formatMarkdownDocumentOffline,
   formatPlainTextOffline,
 } from "../lib/offlineDocFormatter";
-import { apiFetch } from "../lib/requestGuard";
+import { scanDocument } from "../lib/scanDocument";
 import { renderPdfPagesToDataUrls } from "./ui/pdf-viewer";
 import {
   SIDEBAR_THEME_PRESETS,
@@ -290,31 +290,16 @@ export const ScanStructureWorkspace: React.FC<ScanStructureWorkspaceProps> = ({
     setScanResult(null);
 
     try {
-      const res = await apiFetch("/api/handwriting/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const data = await scanDocument(pagesToScan, {
+        route: "/api/handwriting/process",
         signal: controller.signal,
-        body: JSON.stringify({
-          pages: pagesToScan.map((p) => ({
-            mimeType: p.mimeType,
-            base64: p.base64,
-            name: p.name,
-          })),
+        body: {
           mode: "transcribe",
           source: "course",
-          complexity: "diagrams",
-          titleHint:
-            pagesToScan[0]?.name.replace(/\.[^.]+$/, "") || "Document scanné",
-        }),
+          titleHint: pagesToScan[0]?.name.replace(/\.[^.]+$/, "") || "Document scanné",
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(
-          data?.error || "Impossible de scanner et structurer ce document."
-        );
-      }
-
-      const typed = data as HandwritingResult;
+      const typed = data as unknown as HandwritingResult;
       const perPage =
         Array.isArray(typed.pageTranscriptions) &&
         typed.pageTranscriptions.length > 0
@@ -697,7 +682,7 @@ export const ScanStructureWorkspace: React.FC<ScanStructureWorkspaceProps> = ({
               Document scanné précédent retrouvé
             </h2>
             <p className="mt-1.5 text-sm text-[var(--foreground-muted)]">
-              Souhaitez-vous garder{" "}
+              Veux-tu garder{" "}
               <strong className="font-semibold text-[var(--foreground)]">
                 {pendingScanPrompt.title}
               </strong>{" "}

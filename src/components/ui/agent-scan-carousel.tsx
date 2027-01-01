@@ -767,7 +767,7 @@ export default function AgentScanCarousel({
         tabIndex={0}
         role="region"
         aria-roledescription="carousel"
-        aria-label="Animation de scan et retranscription page par page. Faites glisser ou utilisez les flèches du clavier."
+        aria-label="Animation de scan et retranscription page par page. Fais glisser ou utilise les flèches du clavier."
         style={{ height: STAGE_H }}
       >
         <div className="asc-fade">

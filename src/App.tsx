@@ -1,3 +1,12 @@
+import { onDemand, preloadScreens } from "./lib/onDemand.tsx";
+import { IS_CLOUD } from "./cloud/net";
+import { useLinkedCalendars } from "./cloud/LinkedCalendarBar.tsx";
+import { loadProfileIdentity } from "./lib/profileIdentity.ts";
+import { weakPoints } from "./lib/mistakes.ts";
+import { ChatWelcome, LearnModeToggle, loadLearnMode, saveLearnMode, type LearnMode } from "./components/ChatWelcome.tsx";
+import { AssistantNote } from "./cloud/AssistantNote.tsx";
+import { SHOW_EXAMPLES } from "./lib/examples.ts";
+import { silentStream, speechNeedsWholeMic } from "./lib/browserSpeech";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, isSameDay, parse } from "date-fns";
 import {
@@ -25,8 +34,6 @@ import AiStatus, {
   type AiStatusState,
   type AiWorkType,
 } from "./components/AiStatus";
-import { AnalyticsDashboard } from "./components/AnalyticsDashboard";
-import { AnnalsArchive } from "./components/AnnalsArchive";
 import { OfflineSyncCapsule } from "./components/OfflineSyncCapsule";
 import {
   enqueueOfflineAction,
@@ -34,46 +41,23 @@ import {
   isCurrentlyOffline,
   OFFLINE_XP_FLUSH_EVENT,
 } from "./lib/offlineSyncQueue";
-import { CameraScannerModal } from "./components/CameraScannerModal";
-import { MediaAnalysisModal } from "./components/MediaAnalysisModal";
-import { MathFormulaModal } from "./components/ui/MathFormulaModal";
 import {
   CHAT_SUGGESTIONS,
   ChatSuggestionsBar,
   type ChatSuggestionItem,
   type SuggestionId,
 } from "./components/ChatSuggestionsBar";
-import { FlashcardDeckPreviewModal } from "./components/FlashcardDeckPreviewModal";
-import { QuizPreviewModal } from "./components/QuizPreviewModal";
-import { FichePreviewModal } from "./components/FichePreviewModal";
-import {
-  FLASHCARD_QA_STYLE_LABELS,
-  FlashcardsAiConfigurator,
-  type FlashcardsAiConfigPayload,
-  type FlashcardsAiPreset,
-} from "./components/FlashcardsAiConfigurator";
-import {
-  QuizAiConfigurator,
-  type QuizAiConfigPayload,
-  type QuizAiPreset,
-} from "./components/QuizAiConfigurator";
-import {
-  FICHE_SECTION_LABELS,
-  FicheAiConfigurator,
-  type FicheAiConfigPayload,
-  type FicheAiPreset,
-} from "./components/FicheAiConfigurator";
-import {
-  SummaryAiConfigurator,
-  type SummaryAiConfigPayload,
-} from "./components/SummaryAiConfigurator";
+import { FLASHCARD_QA_STYLE_LABELS, type FlashcardsAiConfigPayload, type FlashcardsAiPreset } from "./components/FlashcardsAiConfigurator";
+import { type QuizAiConfigPayload, type QuizAiPreset } from "./components/QuizAiConfigurator";
+import { FICHE_SECTION_LABELS, type FicheAiConfigPayload, type FicheAiPreset } from "./components/FicheAiConfigurator";
+import { type SummaryAiConfigPayload } from "./components/SummaryAiConfigurator";
 import {
   autoAnnotateFlashcardDeck,
   autoAnnotateRevisionSheet,
   buildAnnotationPromptInstructions,
   buildEffectiveMarkerSettings,
 } from "./lib/autoAnnotate";
-import { LearningSpace, type LearningZoneId } from "./components/LearningSpace";
+import { type LearningZoneId } from "./components/LearningSpace";
 import {
   estimateQuizDurationMinutes,
   LEARNING_EXERCISE_LABELS,
@@ -86,7 +70,6 @@ import {
   type QuizQuestionItem,
   type RevisionSheet,
 } from "./types/learningSpace";
-import { DocumentDownloadModal } from "./components/DocumentDownloadModal";
 import { FileCard, type FormatFileProps } from "./components/ui/file-card-collections";
 import {
   inferFormatFileFromName,
@@ -121,16 +104,10 @@ import {
   type WorkspacePageId,
 } from "./components/SectionEmptyPage";
 import { SessionHistory } from "./components/SessionHistory";
-import { ShareResponseModal } from "./components/ShareResponseModal";
 import { ScientificMarkdown } from "./components/ScientificMarkdown";
-import { SharedResponsePage } from "./components/SharedResponsePage";
 import { StreamingText } from "./components/StreamingText";
 import { ScienceTableauSuggestion } from "./components/science/ScienceTableauSuggestion";
-import {
-  TableauWorkspace,
-  type TableauSeedPayload,
-} from "./components/TableauWorkspace";
-import { ProgressionSpace } from "./components/ProgressionSpace";
+import { type TableauSeedPayload } from "./components/TableauWorkspace";
 import {
   computeLevelMetrics,
   recordDailyCheckIn,
@@ -138,10 +115,7 @@ import {
   syncProgressionDivisionWithXp,
 } from "./lib/progressionStore";
 import { compileWhiteboardFromStream } from "./lib/whiteboard/whiteboard-compiler";
-import {
-  FullscreenPdfWorkspace,
-  type PdfFlashcardTriggerPayload,
-} from "./components/FullscreenPdfWorkspace";
+import { type PdfFlashcardTriggerPayload } from "./components/FullscreenPdfWorkspace";
 import { SelectionExplainTooltip } from "./components/SelectionExplainTooltip";
 import { VoiceStatusToastHost } from "./components/VoiceStatusToastHost";
 import {
@@ -155,38 +129,21 @@ import {
 } from "./lib/assistantVoiceStore";
 import { ScheduleNotificationsHost } from "./components/ScheduleNotificationsHost";
 import { dataUrlToBlobUrl } from "./lib/pdfBlobStore";
-import { apiFetch, cachedFetchJson } from "./lib/requestGuard";
+import { apiFetch, } from "./lib/requestGuard";
 import {
   PDF_DISCUSSIONS_UPDATED_EVENT,
   deletePdfDiscussion,
   loadPdfDiscussions,
   type PdfDiscussionThread,
 } from "./types/pdfChatHistory";
-import {
-  type ScheduleSlot,
-} from "./components/StudyWorkspaceModals";
-import { ProfileSettingsPage } from "./components/ProfileSettingsPage";
-import {
-  SubjectsManager,
-  addCourseDocumentToSubject,
-  loadSubjects,
-  type SubjectFolder,
-} from "./components/SubjectsManager";
+import { addCourseDocumentToSubject, type SubjectFolder } from "./lib/subjectsStore.ts";
 import { CourseDesignCard } from "./components/ui/course-design-cards";
-import {
-  CalendarDemo,
-  CALENDAR_STORAGE_KEY,
-  hydrateCalendarEvents,
-  ScheduleSlotChatBubble,
-  serializeCalendarEvents,
-  type CalendarData,
-  type CalendarEvent,
-} from "./components/ui/fullscreen-calendar";
+import { CALENDAR_STORAGE_KEY, hydrateCalendarEvents, serializeCalendarEvents, type CalendarData, type CalendarEvent } from "./lib/calendarData.ts";
+import { ScheduleSlotChatBubble } from "./components/ui/schedule-slot-bubble.tsx";
 import {
   type PomodoroActivationRequest,
   type PomodoroRound,
 } from "./components/ui/crestly-pomodoro";
-import { OverviewWidgetsDashboard } from "./components/OverviewWidgetsDashboard";
 import { ChatMoodRimLayer } from "./components/ChatMoodRimLayer";
 import { GlobalPomodoroExperience } from "./components/ConcentrationOverlayAndBubble";
 import {
@@ -195,20 +152,11 @@ import {
   setPomodoroConcentrationOpen,
 } from "./lib/pomodoroStore";
 import {
-  SlotWizardBubble,
-  TaskWizardBubble,
-  TimerWizardBubble,
-} from "./components/QuickCreationWizards";
-import {
   GlyphMoundComposerLayer,
   type ComposerVoiceMode,
 } from "./components/ui/glyph-mound-voice-input";
-import {
-  DEFAULT_KANBAN_CARDS,
-  DEFAULT_KANBAN_COLUMNS,
-  KanbanBoard,
-  type KanbanCard,
-} from "./components/ui/kanban-board";
+import type { KanbanCard } from "./components/ui/kanban-board";
+import { DEFAULT_KANBAN_CARDS, DEFAULT_KANBAN_COLUMNS } from "./lib/kanbanDefaults.ts";
 import { consumeChatStream } from "./lib/chatStream";
 import {
   type AttachedFile,
@@ -254,6 +202,34 @@ import {
   type OpenInTableauDetail,
 } from "./lib/pedagogicalEngine";
 
+const AnalyticsDashboard = onDemand(() => import("./components/AnalyticsDashboard"), "AnalyticsDashboard");
+const AnnalsArchive = onDemand(() => import("./components/AnnalsArchive"), "AnnalsArchive");
+const CameraScannerModal = onDemand(() => import("./components/CameraScannerModal"), "CameraScannerModal");
+const MediaAnalysisModal = onDemand(() => import("./components/MediaAnalysisModal"), "MediaAnalysisModal", { preload: false });
+const MathFormulaModal = onDemand(() => import("./components/ui/MathFormulaModal"), "MathFormulaModal", { preload: false });
+const FlashcardDeckPreviewModal = onDemand(() => import("./components/FlashcardDeckPreviewModal"), "FlashcardDeckPreviewModal");
+const QuizPreviewModal = onDemand(() => import("./components/QuizPreviewModal"), "QuizPreviewModal");
+const FichePreviewModal = onDemand(() => import("./components/FichePreviewModal"), "FichePreviewModal");
+const FlashcardsAiConfigurator = onDemand(() => import("./components/FlashcardsAiConfigurator"), "FlashcardsAiConfigurator");
+const QuizAiConfigurator = onDemand(() => import("./components/QuizAiConfigurator"), "QuizAiConfigurator");
+const FicheAiConfigurator = onDemand(() => import("./components/FicheAiConfigurator"), "FicheAiConfigurator");
+const SummaryAiConfigurator = onDemand(() => import("./components/SummaryAiConfigurator"), "SummaryAiConfigurator");
+const LearningSpace = onDemand(() => import("./components/LearningSpace"), "LearningSpace");
+const DocumentDownloadModal = onDemand(() => import("./components/DocumentDownloadModal"), "DocumentDownloadModal");
+const ShareResponseModal = onDemand(() => import("./components/ShareResponseModal"), "ShareResponseModal", { preload: false });
+const SharedResponsePage = onDemand(() => import("./components/SharedResponsePage"), "SharedResponsePage", { preload: false });
+const TableauWorkspace = onDemand(() => import("./components/TableauWorkspace"), "TableauWorkspace");
+const ProgressionSpace = onDemand(() => import("./components/ProgressionSpace"), "ProgressionSpace");
+const FullscreenPdfWorkspace = onDemand(() => import("./components/FullscreenPdfWorkspace"), "FullscreenPdfWorkspace", { preload: false });
+const ProfileSettingsPage = onDemand(() => import("./components/ProfileSettingsPage"), "ProfileSettingsPage");
+const SubjectsManager = onDemand(() => import("./components/SubjectsManager"), "SubjectsManager");
+const CalendarDemo = onDemand(() => import("./components/ui/fullscreen-calendar"), "CalendarDemo");
+const OverviewWidgetsDashboard = onDemand(() => import("./components/OverviewWidgetsDashboard"), "OverviewWidgetsDashboard");
+const SlotWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "SlotWizardBubble");
+const TaskWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "TaskWizardBubble");
+const TimerWizardBubble = onDemand(() => import("./components/QuickCreationWizards"), "TimerWizardBubble");
+const KanbanBoard = onDemand(() => import("./components/ui/kanban-board"), "KanbanBoard");
+
 const FLASHCARD_SUBJECT_COLOR_HEX: Record<CourseCardColorClass, string> = {
   blue: "#38bdf8",
   purple: "#8b5cf6",
@@ -298,10 +274,11 @@ const VALID_THINK_LEVELS = new Set<ThinkLevelId>([
   "max",
   "marathon",
 ]);
+/** Écrans dont le haut passerait sous le bouton « Menu » du téléphone. */
+const MENU_SPACE = new Set<string>(["tableau", "subjects", "tasks", "flashcards", "schedule", "profile"]);
 const STORAGE_KEY = "atelier_noir_sessions_v1";
 const XP_STORAGE_KEY = "atelier_noir_xp_v1";
 const KANBAN_STORAGE_KEY = "atelier_noir_kanban_v1";
-const SCHEDULE_STORAGE_KEY = "atelier_noir_schedule_v1";
 const SIDEBAR_THEME_STORAGE_KEY = "atelier_noir_sidebar_theme_v1";
 const SUBJECTS_STORAGE_KEY = "atelier_noir_subjects_chapters_v2";
 const DEFAULT_SESSION_TITLE = "Nouvelle discussion";
@@ -311,39 +288,13 @@ function loadStoredSubjectsCount(): number {
     const raw = localStorage.getItem(SUBJECTS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.length;
-      }
+      if (Array.isArray(parsed)) return parsed.length;
     }
   } catch {
     // ignore
   }
-  return 7;
+  return SHOW_EXAMPLES ? 7 : 0;
 }
-
-const DEFAULT_SCHEDULE: ScheduleSlot[] = [
-  {
-    id: "sch-1",
-    day: "Lun",
-    time: "18:00",
-    subject: "Mathématiques",
-    topic: "Suites numériques & récurrence",
-  },
-  {
-    id: "sch-2",
-    day: "Mer",
-    time: "17:30",
-    subject: "Physique-Chimie",
-    topic: "Acides, bases & titrages pH-métriques",
-  },
-  {
-    id: "sch-3",
-    day: "Sam",
-    time: "10:00",
-    subject: "Biologie · SVT",
-    topic: "Génétique & mitose/méiose",
-  },
-];
 
 function loadStoredXp(): number {
   try {
@@ -355,7 +306,7 @@ function loadStoredXp(): number {
   } catch {
     // ignore
   }
-  return 65;
+  return 0;
 }
 
 function loadStoredKanbanCards(): KanbanCard[] {
@@ -372,20 +323,7 @@ function loadStoredKanbanCards(): KanbanCard[] {
   } catch {
     // ignore
   }
-  return DEFAULT_KANBAN_CARDS;
-}
-
-function loadStoredSchedule(): ScheduleSlot[] {
-  try {
-    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as ScheduleSlot[];
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_SCHEDULE;
+  return SHOW_EXAMPLES ? DEFAULT_KANBAN_CARDS : [];
 }
 
 function loadStoredSidebarTheme(): SidebarThemeConfig {
@@ -444,6 +382,8 @@ function buildClientWorkspaceContext(cards: KanbanCard[]) {
 
   return {
     todayIso: format(new Date(), "yyyy-MM-dd"),
+    level: loadProfileIdentity().role,
+    weakPoints: weakPoints(),
     subjects: subjectsPayload,
     tasks: cards.map((c) => ({
       title: c.title,
@@ -1674,9 +1614,6 @@ export default function App() {
   const [kanbanCards, setKanbanCards] = useState<KanbanCard[]>(() =>
     loadStoredKanbanCards()
   );
-  const [scheduleSlots] = useState<ScheduleSlot[]>(() =>
-    loadStoredSchedule()
-  );
   const [sidebarTheme, setSidebarTheme] = useState<SidebarThemeConfig>(() =>
     loadStoredSidebarTheme()
   );
@@ -1714,6 +1651,13 @@ export default function App() {
       ),
     };
   });
+  const [learnMode, setLearnMode] = useState<LearnMode>(loadLearnMode);
+  const learnModeRef = useRef(learnMode);
+  const changeLearnMode = (mode: LearnMode) => {
+    learnModeRef.current = mode;
+    setLearnMode(mode);
+    saveLearnMode(mode);
+  };
   const [flashcardsAiOpen, setFlashcardsAiOpen] = useState(false);
   const [flashcardsAiPreset, setFlashcardsAiPreset] =
     useState<FlashcardsAiPreset | null>(null);
@@ -1766,9 +1710,6 @@ export default function App() {
   );
   const [selectedPdfHistoryThread, setSelectedPdfHistoryThread] =
     useState<PdfDiscussionThread | null>(null);
-  const [autoTaskDraft, setAutoTaskDraft] = useState("");
-  const [autoTaskLoading, setAutoTaskLoading] = useState(false);
-  const [autoTaskError, setAutoTaskError] = useState<string | null>(null);
   const [sharedSnapshots, setSharedSnapshots] = useState<
     SharedResponseSnapshot[]
   >([]);
@@ -1915,13 +1856,6 @@ export default function App() {
     }
   }, [kanbanCards]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(scheduleSlots));
-    } catch {
-      // ignore
-    }
-  }, [scheduleSlots]);
 
   useEffect(() => {
     try {
@@ -2188,21 +2122,6 @@ export default function App() {
     };
     window.addEventListener("popstate", syncUrlShare);
     return () => window.removeEventListener("popstate", syncUrlShare);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void cachedFetchJson<{ shares?: SharedResponseSnapshot[] }>(
-      "/api/shares",
-      60_000
-    ).then((data) => {
-      if (active && data && Array.isArray(data.shares)) {
-        setSharedSnapshots(data.shares);
-      }
-    });
-    return () => {
-      active = false;
-    };
   }, []);
 
   function updateSession(
@@ -3068,7 +2987,11 @@ export default function App() {
     updateLiveDisplay("");
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Sur téléphone, la dictée du navigateur a besoin du micro pour elle seule.
+      const speechOnly = speechNeedsWholeMic();
+      const stream = speechOnly
+        ? silentStream()
+        : await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
       const preferredTypes = [
@@ -3144,15 +3067,18 @@ export default function App() {
             const allFinal = joinTranscriptSegments(srAccumulatedFinal, sessionFinal);
             const combined = joinTranscriptSegments(allFinal, interimPart);
             if (combined) {
+              if (speechOnly) audioLevelRef.current = 0.3 + Math.random() * 0.4;
               srHasWords = true;
               speechDetectedRef.current = true;
               lastSpeechAtRef.current = Date.now();
               updateLiveDisplay(combined);
             }
           };
-          rec.onerror = () => {
-            // Live WS / rolling fallback handle errors silently
-          };
+          rec.onerror = ((ev?: { error?: string }) => {
+            if (speechOnly && /not-allowed/.test(ev?.error ?? "")) {
+              setVoiceError("Accès au micro refusé. Autorise le micro dans les réglages du navigateur.");
+            }
+          }) as () => void;
           rec.onend = () => {
             if (sessionFinal) {
               srAccumulatedFinal = joinTranscriptSegments(srAccumulatedFinal, sessionFinal);
@@ -3234,10 +3160,13 @@ export default function App() {
       const resolvedMime = recorder.mimeType || supportedType || "audio/webm";
 
       // Connect real-time WebSocket transcription bridge
+      // Le pont en direct n'existe que dans la version AI Studio.
       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
       const wsUrl = `${wsProto}://${window.location.host}/api/live-transcribe`;
-      const ws = new WebSocket(wsUrl);
+      const ws = IS_CLOUD ? null : new WebSocket(wsUrl);
       liveWsRef.current = ws;
+      if (!ws) wsFallback = true;
+      if (ws) {
 
       ws.onmessage = (evt) => {
         try {
@@ -3332,6 +3261,7 @@ export default function App() {
           startRollingFallback(resolvedMime);
         }
       };
+      }
 
       // Capture 16kHz PCM + real-time RMS amplitude (64ms frames)
       try {
@@ -3369,7 +3299,7 @@ export default function App() {
               lastSpeechAtRef.current = Date.now();
             }
 
-            if (!wsFallback) {
+            if (ws && !wsFallback) {
               const b64 = encodePcm16kBase64(channel, audioCtx.sampleRate);
               if (ws.readyState === WebSocket.OPEN && wsReady) {
                 ws.send(JSON.stringify({ audio: b64 }));
@@ -3458,9 +3388,9 @@ export default function App() {
             finishDictationTransition(liveText, capturedMode);
             return;
           }
-        } else if (liveWsRef.current) {
+        } else {
           try {
-            liveWsRef.current.close();
+            liveWsRef.current?.close();
           } catch {
             // ignore
           }
@@ -3501,7 +3431,10 @@ export default function App() {
           return;
         }
 
-        if (blob.size > 0) {
+        if (speechOnly && !liveTranscriptRef.current.trim()) {
+          setVoiceError((prev) => prev ?? "Je n'ai rien entendu. Réessaie en parlant près du micro.");
+        }
+        if (blob.size > 0 && !speechOnly) {
           await transcribeAudioBlob(blob, resolvedMime, capturedMode);
         } else {
           setLiveTranscriptText("");
@@ -3776,7 +3709,6 @@ export default function App() {
 
   function handleSelectSuggestion(item: ChatSuggestionItem) {
     if (item.id === "flashcards") {
-      setAutoTaskError(null);
       setQuizAiOpen(false);
       setFicheAiOpen(false);
       setSummaryAiOpen(false);
@@ -3793,7 +3725,6 @@ export default function App() {
     }
 
     if (item.id === "quiz") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setFicheAiOpen(false);
       setSummaryAiOpen(false);
@@ -3810,7 +3741,6 @@ export default function App() {
     }
 
     if (item.id === "creer-fiche") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setQuizAiOpen(false);
       setSummaryAiOpen(false);
@@ -3827,7 +3757,6 @@ export default function App() {
     }
 
     if (item.id === "fiche") {
-      setAutoTaskError(null);
       setFlashcardsAiOpen(false);
       setQuizAiOpen(false);
       setFicheAiOpen(false);
@@ -3849,7 +3778,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setSlotWizardOpen(false);
       setTimerWizardOpen(false);
-      setAutoTaskError(null);
       setTaskWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "preparer-tache" : null);
@@ -3865,7 +3793,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setTaskWizardOpen(false);
       setTimerWizardOpen(false);
-      setAutoTaskError(null);
       setSlotWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "planifier-seance" : null);
@@ -3881,7 +3808,6 @@ export default function App() {
       setSummaryAiOpen(false);
       setTaskWizardOpen(false);
       setSlotWizardOpen(false);
-      setAutoTaskError(null);
       setTimerWizardOpen((prev) => {
         const next = !prev;
         setActiveSuggestionId(next ? "lancer-timer" : null);
@@ -3923,130 +3849,6 @@ export default function App() {
         el.setSelectionRange(nextInput.length, nextInput.length);
       }
     });
-  }
-
-  async function handleAutoCreateTasks(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (!activeSession || autoTaskLoading) return;
-    const instruction = autoTaskDraft.trim() || input.trim();
-    const recentMsgs = activeSession.messages
-      .slice(-4)
-      .filter((m) => m.text.trim().length > 0)
-      .map((m) => `${m.role === "user" ? "Élève" : "Assistant"}: ${m.text.slice(0, 320)}`)
-      .join("\n");
-
-    if (!instruction && !recentMsgs) {
-      setAutoTaskError("Indiquez ce qu'il faut planifier ou réviser.");
-      return;
-    }
-
-    setAutoTaskLoading(true);
-    setAutoTaskError(null);
-
-    try {
-      const subjects = loadSubjects().map((s) => s.name);
-      const response = await apiFetch("/api/tasks/auto", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instruction,
-          recentContext: recentMsgs,
-          subjects,
-        }),
-      });
-      const data = (await response.json()) as {
-        tasks?: Array<{
-          title: string;
-          subject: string;
-          description?: string;
-          priority?: string;
-          dueDate?: string;
-          subtasks?: string[];
-        }>;
-        error?: string;
-      };
-
-      if (!response.ok || !Array.isArray(data.tasks) || data.tasks.length === 0) {
-        throw new Error(
-          data.error || "Aucune tâche n'a pu être créée automatiquement."
-        );
-      }
-
-      const now = Date.now();
-      const createdCards: KanbanCard[] = data.tasks.map((t, idx) => {
-        const cleanPriority =
-          t.priority === "high" || t.priority === "low" || t.priority === "medium"
-            ? t.priority
-            : "medium";
-        return {
-          id: `auto-task-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-          title: t.title,
-          description: t.description,
-          columnId: "backlog",
-          priority: cleanPriority,
-          tag: t.subject,
-          dueDate: t.dueDate,
-          subtasks: Array.isArray(t.subtasks)
-            ? t.subtasks
-                .filter((st) => typeof st === "string" && st.trim().length > 0)
-                .map((st, sIdx) => ({
-                  id: `sub-${now}-${idx}-${sIdx}`,
-                  title: st.trim(),
-                  done: false,
-                }))
-            : undefined,
-        };
-      });
-
-      setKanbanCards((prev) => [...createdCards, ...prev]);
-      setXp((prev) => prev + 15);
-
-      const actionTasks = createdCards.map((c) => ({
-        title: c.title,
-        subject: c.tag || "Révisions",
-        description: c.description,
-        priority: c.priority,
-        columnId: "backlog" as const,
-        dueDate: c.dueDate,
-      }));
-
-      const summaryList = createdCards
-        .map(
-          (c) =>
-            `- **${c.title}**${c.tag ? ` (${c.tag})` : ""}${
-              c.dueDate ? ` · échéance ${c.dueDate}` : ""
-            }`
-        )
-        .join("\n");
-
-      const confirmMsg: ChatMessage = {
-        id: `auto-msg-${now}`,
-        role: "assistant",
-        text: `${createdCards.length} tâche${
-          createdCards.length > 1 ? "s ont été créées" : " a été créée"
-        } automatiquement dans votre tableau :\n${summaryList}`,
-        statusState: "done",
-        actions: [{ kind: "create_tasks", tasks: actionTasks }],
-        createdAt: now,
-      };
-
-      updateSession(activeSession.id, (s) => ({
-        ...s,
-        messages: [...s.messages, confirmMsg],
-        updatedAt: now,
-      }));
-
-      setAutoTaskDraft("");
-      setActiveSuggestionId(null);
-    } catch (err) {
-      setAutoTaskError(
-        err instanceof Error
-          ? err.message
-          : "Impossible de créer la tâche automatiquement."
-      );
-    } finally {
-      setAutoTaskLoading(false);
-    }
   }
 
   function handleGenerateAiFlashcardsFromConfig(cfg: FlashcardsAiConfigPayload) {
@@ -4311,7 +4113,7 @@ export default function App() {
         targetSessionId,
         assistantMsgId,
         {
-          text: `Le quiz **${newQuiz.title}** (${parsedQuestions.length} questions · ~${newQuiz.durationMinutes} min) a été créé et enregistré dans votre **Espace d'apprentissage → Quizz**.`,
+          text: `Le quiz **${newQuiz.title}** (${parsedQuestions.length} questions · ~${newQuiz.durationMinutes} min) a été créé et enregistré dans ton **Espace d'apprentissage → Quizz**.`,
           statusState: "done",
           statusDetail: undefined,
           elapsed,
@@ -4505,7 +4307,7 @@ export default function App() {
         {
           text: `La fiche **${newSheet.title}** (${newSheet.sections.length} section${
             newSheet.sections.length > 1 ? "s" : ""
-          }) a été générée et enregistrée dans votre **Espace d'apprentissage → Fiche**.`,
+          }) a été générée et enregistrée dans ton **Espace d'apprentissage → Fiche**.`,
           statusState: "done",
           statusDetail: undefined,
           elapsed,
@@ -5028,6 +4830,7 @@ export default function App() {
           voiceAssistant: Boolean(options?.speakReply),
           prompt: trimmed,
           history: priorHistory,
+          learnMode,
           workspaceContext: buildClientWorkspaceContext(kanbanCards),
           markerSettings: options?.markerSettingsOverride ?? markerSettings,
           attachments: currentAttachments.map((a) => ({
@@ -5434,6 +5237,7 @@ export default function App() {
           thinkingLevel: currentSession.thinkingLevel ?? "balanced",
           prompt: userMsg.text,
           history: priorHistory,
+          learnMode: learnModeRef.current,
           workspaceContext: buildClientWorkspaceContext(kanbanCardsRef.current),
           markerSettings,
           attachments: (userMsg.attachments ?? []).map((a) => ({
@@ -5746,6 +5550,10 @@ export default function App() {
     [messages]
   );
 
+  useEffect(preloadScreens, []);
+
+  const linkedCalendars = useLinkedCalendars(calendarData, setCalendarData, activePage === "schedule");
+
   const { level, xpIntoLevel, xpForNextLevel, xpProgressPercent } =
     computeLevelMetrics(xp);
   const completedTasksCount = kanbanCards.filter(
@@ -5798,18 +5606,6 @@ export default function App() {
           : "breathing";
   const isOrbButtonActive = orbButtonState !== "breathing";
 
-  if (activeSharePageId) {
-    const cached =
-      sharedSnapshots.find((item) => item.id === activeSharePageId) ?? null;
-    return (
-      <SharedResponsePage
-        shareId={activeSharePageId}
-        initialSnapshot={cached}
-        onBackToApp={handleBackFromSharePage}
-      />
-    );
-  }
-
   const isLight = themeMode === "light";
   const themeActionColors = useMemo(
     () => getThemeActionColors(themePalette, themeMode),
@@ -5832,6 +5628,18 @@ export default function App() {
     return () =>
       window.removeEventListener(OPEN_IN_TABLEAU_EVENT, onOpenInTableau);
   }, []);
+
+  if (activeSharePageId) {
+    const cached =
+      sharedSnapshots.find((item) => item.id === activeSharePageId) ?? null;
+    return (
+      <SharedResponsePage
+        shareId={activeSharePageId}
+        initialSnapshot={cached}
+        onBackToApp={handleBackFromSharePage}
+      />
+    );
+  }
 
   return (
     <main className="relative flex h-screen w-full overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
@@ -5906,7 +5714,9 @@ export default function App() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="flex h-full w-full min-w-0 flex-1 flex-col items-center"
+          className={`flex h-full w-full min-w-0 flex-1 flex-col items-center ${
+            MENU_SPACE.has(activePage) ? "max-md:pt-14" : ""
+          }`}
         >
       {activePage === "tableau" ? (
         <TableauWorkspace
@@ -5985,12 +5795,17 @@ export default function App() {
           onAwardXp={handleAwardXp}
         />
       ) : activePage === "schedule" ? (
-        <CalendarDemo
-          calendarData={calendarData}
-          onCalendarDataChange={setCalendarData}
-          themePalette={themePalette}
-          themeMode={themeMode}
-        />
+        <>
+          {linkedCalendars.bar}
+          <div className="min-h-0 w-full flex-1">
+            <CalendarDemo
+              calendarData={linkedCalendars.data}
+              onCalendarDataChange={linkedCalendars.change}
+              themePalette={themePalette}
+              themeMode={themeMode}
+            />
+          </div>
+        </>
       ) : activePage === "tasks" ? (
         <KanbanBoard
           columns={DEFAULT_KANBAN_COLUMNS}
@@ -6109,6 +5924,22 @@ export default function App() {
             ref={chatScrollRef}
             className="no-scrollbar h-full w-full overflow-y-auto px-4 pt-20 pb-56 sm:px-8"
           >
+            {messages.length === 0 && (
+              <ChatWelcome
+                firstName={loadProfileIdentity().firstName}
+                dueCards={flashcardsCounts.due}
+                accentHex={themeActionColors.accentHex}
+                onStart={(text, mode) => {
+                  changeLearnMode(mode);
+                  setInput(text);
+                  textareaRef.current?.focus();
+                }}
+                onReview={() => {
+                  setLearningZoneRequest({ id: Date.now(), zone: "flashcards" });
+                  setActivePage("flashcards");
+                }}
+              />
+            )}
             {messages.length > 0 && (
               <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
                 {messages.map((msg) => (
@@ -6143,7 +5974,7 @@ export default function App() {
           </div>
 
           {/* Floating Transparent Composer Dock at Bottom */}
-          <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 bg-transparent px-4 pt-2 pb-6 sm:px-8">
+          <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 bg-transparent px-4 pt-2 pb-3 sm:px-8">
             <div className="relative mx-auto w-full max-w-4xl">
               {activeSession?.archived && (
                 <div className="pointer-events-auto mb-3 flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]/95 px-4 py-2.5 text-xs text-[var(--foreground-muted)] backdrop-blur-md">
@@ -6347,7 +6178,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => removeAttachment(file.id)}
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={`Retirer ${file.name}`}
                         className={`absolute top-1.5 right-1.5 cursor-pointer rounded-full p-0.5 transition-colors ${
                           isLight
                             ? "text-[#12141a]/50 hover:bg-black/10 hover:text-[#12141a]"
@@ -6401,8 +6232,8 @@ export default function App() {
                     }
                   >
                     {voiceCaptureMode === "assistant"
-                      ? "Parlez à l'assistant…"
-                      : "Parlez maintenant…"}
+                      ? "Parle à l'assistant…"
+                      : "Parle maintenant…"}
                   </span>
                 ) : (
                   <p className="m-0 whitespace-pre-wrap">
@@ -6443,14 +6274,16 @@ export default function App() {
                   }
                 }}
                 onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  // Au clavier, Entrée envoie. Sur un écran tactile, elle va à la ligne.
+                  const sends = e.ctrlKey || e.metaKey || (!e.shiftKey && matchMedia("(pointer: fine)").matches);
+                  if (e.key === "Enter" && sends && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void handleSubmit();
                   }
                 }}
-                placeholder="Poser une question… (Entrée : ligne · Ctrl + Entrée : envoyer)"
+                placeholder="Écris ta question…"
                 aria-label="Zone de saisie du message"
-                className={`no-scrollbar relative z-10 min-h-[48px] w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 focus:outline-none ${
+                className={`no-scrollbar relative z-10 min-h-[48px] w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 outline-none! ${
                   isLight
                     ? "text-[#12141a] placeholder:text-[#12141a]/45"
                     : "text-white placeholder:text-white/40"
@@ -6471,8 +6304,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  aria-label="Upload files"
-                  title="Upload files"
+                  aria-label="Joindre un fichier"
+                  title="Joindre un fichier"
                   className={`flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                     isLight
                       ? "text-[#12141a]/70 hover:bg-black/[0.06] hover:text-[#12141a] focus-visible:ring-black/20"
@@ -6488,6 +6321,12 @@ export default function App() {
                   onChange={handleModelChange}
                   thinkingLevel={selectedThinkingLevel}
                   onThinkingLevelChange={handleThinkingLevelChange}
+                />
+
+                <LearnModeToggle
+                  mode={learnMode}
+                  accentHex={themeActionColors.accentHex}
+                  onChange={changeLearnMode}
                 />
 
                 <button
@@ -6558,8 +6397,8 @@ export default function App() {
                   }
                   aria-label={
                     isRecording && voiceCaptureMode === "dictation"
-                      ? "Stop voice recording"
-                      : "Start voice input"
+                      ? "Arrêter la dictée"
+                      : "Dicter un message"
                   }
                   title={
                     isRecording && voiceCaptureMode === "dictation"
@@ -6606,7 +6445,7 @@ export default function App() {
                     isAiSpeaking
                       ? "Couper la réponse vocale"
                       : isRecording && voiceCaptureMode === "assistant"
-                        ? "Envoyer votre question vocale"
+                        ? "Envoyer ta question vocale"
                         : "Parler à l'assistant (réponse à l'oral)"
                   }
                   title={
@@ -6614,8 +6453,8 @@ export default function App() {
                       ? "Réponse vocale en cours · Cliquer pour couper"
                       : isRecording && voiceCaptureMode === "assistant"
                         ? assistantFollowUpSecLeft !== null
-                          ? `À l'écoute (${assistantFollowUpSecLeft} s pour continuer) · Parlez ou cliquez pour arrêter`
-                          : "À l'écoute · Parlez puis faites une pause (ou cliquez pour envoyer)"
+                          ? `À l'écoute (${assistantFollowUpSecLeft} s pour continuer) · Parle ou clique pour arrêter`
+                          : "À l'écoute · Parle puis fais une pause (ou clique pour envoyer)"
                         : "Assistant vocal direct dans le chat"
                   }
                   style={
@@ -6659,8 +6498,8 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={!canSend}
-                    aria-label="Envoyer le message (Ctrl + Entrée)"
-                    title="Envoyer (Ctrl + Entrée)"
+                    aria-label="Envoyer le message"
+                    title="Envoyer"
                     className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-30 ${
                       isLight
                         ? "bg-[#12141a] text-white hover:opacity-85"
@@ -6673,6 +6512,7 @@ export default function App() {
               </div>
             </div>
           </form>
+              <AssistantNote refresh={isSending} />
             </div>
           </div>
         </div>
@@ -6993,9 +6833,9 @@ export default function App() {
                     void handleSubmit();
                   }
                 }}
-                placeholder="Rédigez votre message complet… (Entrée : à la ligne · Ctrl + Entrée : envoyer)"
+                placeholder="Rédige ton message complet… (Entrée : à la ligne · Ctrl + Entrée : envoyer)"
                 aria-label="Zone de rédaction grand écran"
-                className={`no-scrollbar relative z-10 flex-1 w-full resize-none bg-transparent text-[15px] leading-7 focus:outline-none ${
+                className={`no-scrollbar relative z-10 flex-1 w-full resize-none bg-transparent text-[15px] leading-7 outline-none! ${
                   isLight
                     ? "text-[#12141a] placeholder:text-[#12141a]/45"
                     : "text-white placeholder:text-white/40"

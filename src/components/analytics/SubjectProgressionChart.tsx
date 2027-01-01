@@ -111,7 +111,7 @@ export const SubjectProgressionChart: React.FC<{
           Aucune matière configurée
         </p>
         <p className="an-faint max-w-md text-[12px]">
-          Ajoutez vos matières et chapitres pour suivre leur progression interactive jour après jour.
+          Ajoute tes matières et chapitres pour suivre leur progression interactive jour après jour.
         </p>
         {onNavigateSubjects && (
           <button
@@ -134,10 +134,10 @@ export const SubjectProgressionChart: React.FC<{
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-[var(--an-text)]">
             <span>Progression interactive par matière</span>
-            <InfoDot text="Cliquez sur les matières pour comparer leurs courbes, changez d'indicateur ou survolez la chronologie." />
+            <InfoDot text="Clique sur les matières pour comparer leurs courbes, change d'indicateur ou survole la chronologie." />
           </h2>
           <p className="an-faint mt-0.5 text-[12px]">
-            Comparez l&apos;évolution de chaque discipline sur la période sélectionnée
+            Compare l&apos;évolution de chaque discipline sur la période sélectionnée
           </p>
         </div>
 

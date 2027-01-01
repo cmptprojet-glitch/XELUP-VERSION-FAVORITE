@@ -1,3 +1,4 @@
+import { SHOW_EXAMPLES } from "../lib/examples.ts";
 import {
   autoAnnotateQuizDeck,
   autoAnnotateRevisionSheet,
@@ -556,7 +557,7 @@ export const DEFAULT_QUIZZES: QuizDeck[] = [
         id: "q-m4",
         type: "ordering",
         prompt:
-          "Remettez dans l'ordre les étapes pour étudier une suite $u_{n+1} = a u_n + b$ ($a \\neq 1$) :",
+          "Remets dans l'ordre les étapes pour étudier une suite $u_{n+1} = a u_n + b$ ($a \\neq 1$) :",
         orderItems: [
           "Résoudre l'équation du point fixe l = al + b",
           "Poser la suite auxiliaire vn = un - l et montrer qu'elle est géométrique",
@@ -626,7 +627,7 @@ export const DEFAULT_QUIZZES: QuizDeck[] = [
       {
         id: "q-pc3",
         type: "matching",
-        prompt: "Associez chaque grandeur ou méthode à sa définition exacte :",
+        prompt: "Associe chaque grandeur ou méthode à sa définition exacte :",
         pairs: [
           { left: "Réaction support de titrage", right: "Rapide, totale et unique" },
           { left: "Équivalence", right: "Réactifs en proportions stœchiométriques" },
@@ -641,7 +642,7 @@ export const DEFAULT_QUIZZES: QuizDeck[] = [
         type: "advanced_study",
         prompt:
           "On prélève $V_A = 10\\,\\text{mL}$ d'une solution diluée $10$ fois d'acide fort, dosée par $C_B = 0{,}10\\,\\text{mol/L}$ avec $V_{BE} = 15\\,\\text{mL}$. Quelle était la concentration initiale de la solution mère ?",
-        hint: "Calculez d'abord la concentration de la solution diluée avec CA·VA = CB·VBE, puis appliquez le facteur de dilution.",
+        hint: "Calcule d'abord la concentration de la solution diluée avec CA·VA = CB·VBE, puis applique le facteur de dilution.",
         trap: "Oublier de multiplier par 10 à la fin pour remonter à la solution mère !",
         correctAnswer: "1,5 mol/L",
         explanation:
@@ -757,7 +758,7 @@ export const DEFAULT_QUIZZES: QuizDeck[] = [
       {
         id: "q-ph3",
         type: "matching",
-        prompt: "Associez chaque instance de la 2e topique freudienne à son rôle :",
+        prompt: "Associe chaque instance de la 2e topique freudienne à son rôle :",
         pairs: [
           { left: "Le Ça", right: "Pulsions inconscientes gouvernées par le principe de plaisir" },
           { left: "Le Surmoi", right: "Intériorisation des interdits moraux et parentaux" },
@@ -824,8 +825,8 @@ export function loadRevisionSheets(): RevisionSheet[] {
     const alreadyMigrated = localStorage.getItem(STRUCTURED_LEARNING_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw) as RevisionSheet[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        if (!alreadyMigrated) {
+      if (Array.isArray(parsed)) {
+        if (SHOW_EXAMPLES && !alreadyMigrated) {
           const upgraded = mergeSeedItemsById(parsed, annotatedDefaults).map(
             (s) => autoAnnotateRevisionSheet(scrubCornellFromSheet(s), true)
           );
@@ -841,7 +842,7 @@ export function loadRevisionSheets(): RevisionSheet[] {
   } catch {
     // ignore
   }
-  return annotatedDefaults;
+  return SHOW_EXAMPLES ? annotatedDefaults : [];
 }
 
 export function saveRevisionSheets(sheets: RevisionSheet[]) {
@@ -866,8 +867,8 @@ export function loadQuizzes(): QuizDeck[] {
     const alreadyMigrated = localStorage.getItem(STRUCTURED_LEARNING_SEED_FLAG) === "1";
     if (raw) {
       const parsed = JSON.parse(raw) as QuizDeck[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const source = alreadyMigrated
+      if (Array.isArray(parsed)) {
+        const source = alreadyMigrated || !SHOW_EXAMPLES
           ? parsed
           : mergeSeedItemsById(parsed, annotatedDefaults).map((q) =>
               autoAnnotateQuizDeck(q, true)
@@ -890,7 +891,7 @@ export function loadQuizzes(): QuizDeck[] {
   } catch {
     // ignore
   }
-  return annotatedDefaults;
+  return SHOW_EXAMPLES ? annotatedDefaults : [];
 }
 
 export function saveQuizzes(quizzes: QuizDeck[]) {

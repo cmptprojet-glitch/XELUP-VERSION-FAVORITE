@@ -6,16 +6,8 @@ import {
   startOfDay,
 } from "date-fns";
 import { fr } from "date-fns/locale";
-import {
-  loadSubjects,
-  type SubjectFolder,
-} from "../components/SubjectsManager";
-import {
-  inferSubjectColor,
-  inferSubjectLabel,
-  type CalendarData,
-  type CalendarEvent,
-} from "../components/ui/fullscreen-calendar";
+import { loadSubjects, type SubjectFolder } from "./subjectsStore.ts";
+import { inferSubjectColor, inferSubjectLabel, type CalendarData, type CalendarEvent } from "./calendarData.ts";
 import { type KanbanCard } from "../components/ui/kanban-board";
 import {
   ANNALS_CATALOG,
